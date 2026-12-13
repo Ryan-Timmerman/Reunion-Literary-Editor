@@ -60,56 +60,58 @@ Dropped sub-items are struck through (~~like this~~) rather than deleted so the 
 
 | ID | Feature | Area | Port | 👥 | Schema | Status |
 |---|---|---|---|---|---|---|
-| F-01 | Create universe | Universe | 🟡 | 👥 | ✘ R-03 | ❓ |
-| F-02 | Open / switch universe | Universe | 🟡 | 👥 | ✘ R-03 | ❓ |
-| F-03 | Reopen last universe on startup | Universe | 🟢 | | ✘ R-10 | ❓ |
+| F-01 | Create universe | Universe | 🟡 | 👥 | ✘ R-03 | 🔁 |
+| F-02 | Open / switch universe | Universe | 🟡 | 👥 | ✘ R-03 | 🔁 |
+| F-03 | Reopen last universe on startup | Universe | 🟢 | | ✘ R-10 | ✅ |
 | F-04 | ~~Password-encrypted universes~~ | Universe | — | | — | ❌ |
-| F-05 | "Be careful with data" warning mode | Universe | 🟢 | | ✘ R-10 | ❓ |
-| F-06 | Start screen (no universe open) | Universe | 🟢 | | UI | ❓ |
-| F-10 | Text Library plot tree | Text Library | 🟢 | | ✔ | ❓ |
-| F-11 | Create / delete plot elements | Text Library | 🟢 | 👥 | ◐ R-01 R-07 | ❓ |
-| F-12 | Edit name / description / tag | Text Library | 🟢 | 👥 | ✔ R-04 | ❓ |
-| F-13 | Drag-drop reorder & re-parent | Text Library | 🟡 | 👥 | ✔ R-02 | ❓ |
-| F-14 | Scene story text (one per scene) | Text Library | 🟢 | | ✔ R-08 | ❓ |
-| F-16 | Plot element context actions | Text Library | 🟡 | | UI | ❓ |
-| F-17 | Export book manuscript | Text Library | 🟡 | | ◐ R-07 R-10 | ❓ |
-| F-18 | Per-element statistics | Text Library | 🟡 | | ✔ R-11 | ❓ |
-| F-20 | Six reference concept categories | Reference Topics | 🟢 | | ✔ R-07 | ❓ |
-| F-21 | Concept list & editing | Reference Topics | 🟢 | 👥 | ✔ | ❓ |
-| F-22 | Concept context actions | Reference Topics | 🟡 | | UI | ❓ |
-| F-23 | Filter concepts by book | Reference Topics | 🟢 | | ◐ R-05 | ❓ |
-| F-24 | Concept ↔ Book linking | Reference Topics | 🟢 | | ◐ R-05 | ❓ |
-| F-25 | Quick Add Concept (F1) | Reference Topics | 🟡 | 👥 | ✔ | ❓ |
-| F-30 | Scratchpad topics | Scratchpad | 🟢 | 👥 | ✔ | ❓ |
-| F-40 | Planning documents on any element | Documents | 🟢 | 👥 | ✔ R-07 | ❓ |
+| F-05 | Protect production universes from test builds | Universe | 🟢 | | ✘ R-10 | 🔁 |
+| F-06 | Start screen (no universe open) | Universe | 🟢 | | UI | 🔁 |
+| F-110 | Universe templates & views | Universe | 🟢 | | ✘ A.12 | ✅ |
+| F-111 | Universe structure administration (admin) | Universe | 🟢 | 👥 | ✘ A.12 | ✅ |
+| F-10 | Text Library plot tree | Text Library | 🟢 | | ✔ | ✅ |
+| F-11 | Create / delete plot elements | Text Library | 🟢 | 👥 | ◐ R-01 R-07 | ✅ |
+| F-12 | Edit name / description / tag | Text Library | 🟢 | 👥 | ✔ R-04 | ✅ |
+| F-13 | Drag-drop reorder & re-parent | Text Library | 🟡 | 👥 | ✔ R-02 | ✅ |
+| F-14 | Scene story text (one per scene) | Text Library | 🟢 | | ✔ R-08 | ✅ |
+| F-16 | Plot element context actions | Text Library | 🟡 | | UI | 🔁 |
+| F-17 | Export book manuscript | Text Library | 🟡 | | ◐ R-07 R-10 | 🔁 |
+| F-18 | Per-element statistics | Text Library | 🟡 | | ✔ R-11 | 🔁 |
+| F-20 | Six reference concept categories | Reference Topics | 🟢 | | ✔ R-07 | ✅ |
+| F-21 | Concept list & editing | Reference Topics | 🟢 | 👥 | ✔ | ✅ |
+| F-22 | Concept context actions | Reference Topics | 🟡 | | UI | 🔁 |
+| F-23 | Filter concepts by book | Reference Topics | 🟢 | | ◐ R-05 | ✅ |
+| F-24 | Concept ↔ Book linking | Reference Topics | 🟢 | | ◐ R-05 | ✅ |
+| F-25 | Quick Add Concept (F1) | Reference Topics | 🟡 | 👥 | ✔ | 🔁 |
+| F-30 | Scratchpad topics | Scratchpad | 🟢 | 👥 | ✔ | ✅ |
+| F-40 | Planning documents on any element | Documents | 🟢 | 👥 | ✔ R-07 | ✅ |
 | F-41 | Rich-text document editor (browser-native) | Documents | 🟡 | 👥 | ✔ | 🔁 |
 | F-42 | Each document in its own browser tab | Documents | 🟢 | | UI | 🔁 |
-| F-43 | Manual save & unsaved-changes prompt | Documents | 🟡 | 👥 | ✔ R-09 | ❓ |
-| F-44 | Autosave & restore on open | Documents | 🟡 | 👥 | ✘ R-10 | ❓ |
-| F-45 | Live word count / pages / read time | Documents | 🟢 | | UI | ❓ |
-| F-46 | Document export | Documents | 🟡 | | UI | ❓ |
-| F-47 | Document version history & diff | Documents | 🟢 | 👥 | ◐ R-04 R-10 | ❓ |
-| F-48 | Quick Open Document (F2) | Documents | 🟡 | | ✔ | ❓ |
-| F-50 | Document's outgoing references | Cross-references | 🟢 | | ◐ R-01 R-05 | ❓ |
-| F-51 | Add reference via type-ahead search | Cross-references | 🟢 | | ◐ R-05 | ❓ |
-| F-52 | Backlinks ("what references this") | Cross-references | 🟢 | | ◐ R-05 | ❓ |
-| F-53 | Auto-suggest references from text | Cross-references | 🟢 | | ✔ | ❓ |
-| F-54 | Find documents referencing an object | Cross-references | 🟢 | | ◐ R-05 | ❓ |
-| F-60 | Global search | Search | 🟡 | 👥 | ✘ R-12 | ❓ |
-| F-70 | Composite visual tags | Tags & appearance | 🟢 | | ✔ | ❓ |
-| F-71 | Tag-colored rows | Tags & appearance | 🟢 | | UI | ❓ |
-| F-72 | Color theme manager | Tags & appearance | 🟢 | 👥 | ✘ R-10 | ❓ |
-| F-80 | Universe statistics | Statistics | 🟢 | | ✔ R-11 R-13 | ❓ |
-| F-81 | Export daily counts (universe) | Statistics | 🟡 | | ✔ R-11 R-13 | ❓ |
-| F-90 | AutoSave manager | Recovery & audit | 🟢 | 👥 | ✘ R-10 | ❓ |
-| F-91 | Delete log viewer | Recovery & audit | 🟢 | 👥 | ✔ R-04 | ❓ |
-| F-92 | Historical document library | Recovery & audit | 🟢 | 👥 | ✔ | ❓ |
-| F-100 | Two-click confirm delete | UI conventions | 🟢 | | UI | ❓ |
-| F-101 | Explicit "Apply" for metadata edits | UI conventions | 🟢 | 👥 | UI R-04 | ❓ |
-| F-102 | Global keyboard shortcuts | UI conventions | 🟡 | | UI | ❓ |
+| F-43 | Manual save & unsaved-changes prompt | Documents | 🟡 | 👥 | ✔ R-09 | 🔁 |
+| F-44 | Autosave & restore on open | Documents | 🟡 | 👥 | ✘ R-10 | 🔁 |
+| F-45 | Live word count / pages / read time | Documents | 🟢 | | UI | ✅ |
+| F-46 | Document export | Documents | 🟡 | | UI | 🔁 |
+| F-47 | Document version history & diff | Documents | 🟢 | 👥 | ◐ R-04 R-10 | ✅ |
+| F-48 | Quick Open Document (F2) | Documents | 🟡 | | ✔ | 🔁 |
+| F-50 | Document's outgoing references | Cross-references | 🟢 | | ◐ R-01 R-05 | ✅ |
+| F-51 | Add reference via type-ahead search | Cross-references | 🟢 | | ◐ R-05 | ✅ |
+| F-52 | Backlinks ("what references this") | Cross-references | 🟢 | | ◐ R-05 | ✅ |
+| F-53 | Auto-suggest references from text | Cross-references | 🟢 | | ✔ | ✅ |
+| F-54 | Find documents referencing an object | Cross-references | 🟢 | | ◐ R-05 | ✅ |
+| F-60 | Global search | Search | 🟡 | 👥 | ✘ R-12 | ✅ |
+| F-70 | Composite visual tags | Tags & appearance | 🟢 | | ✔ | ✅ |
+| F-71 | Tag-colored rows | Tags & appearance | 🟢 | | UI | ✅ |
+| F-72 | Color theme manager | Tags & appearance | 🟢 | 👥 | ✘ R-10 | 🔁 |
+| F-80 | Universe statistics | Statistics | 🟢 | | ✔ R-11 R-13 | ✅ |
+| F-81 | Export daily counts (universe) | Statistics | 🟡 | | ✔ R-11 R-13 | 🔁 |
+| F-90 | AutoSave manager | Recovery & audit | 🟢 | 👥 | ✘ R-10 | ✅ |
+| F-91 | Delete log viewer | Recovery & audit | 🟢 | 👥 | ✔ R-04 | ✅ |
+| F-92 | Historical document library | Recovery & audit | 🟢 | 👥 | ✔ | ✅ |
+| F-100 | Two-click confirm delete | UI conventions | 🟢 | | UI | ✅ |
+| F-101 | Explicit "Apply" for metadata edits | UI conventions | 🟢 | 👥 | UI R-04 | ✅ |
+| F-102 | Global keyboard shortcuts | UI conventions | 🟡 | | UI | 🔁 |
 | F-103 | Tools as separate tabs/pages | UI conventions | 🟢 | | UI | 🔁 |
-| F-104 | Type-ahead pickers ("first N of M") | UI conventions | 🟢 | | UI | ❓ |
-| F-107 | Soft delete everywhere | UI conventions | 🟢 | 👥 | ✔ | ❓ |
+| F-104 | Type-ahead pickers ("first N of M") | UI conventions | 🟢 | | UI | ✅ |
+| F-107 | Soft delete everywhere | UI conventions | 🟢 | 👥 | ✔ | ✅ |
 | F-108 | Point-in-time ("as of") reads & time-travel utility | UI conventions | 🟢 | | ✔ R-11 | ✅ |
 
 Implied web/multi-user capabilities that TRWEdit3 never needed are listed separately in [W-xx](#implied-web--multi-user-capabilities-not-in-trwedit3).
@@ -121,11 +123,11 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 ### F-01 Create universe — 🟡 👥
 - F-01.1 File › New… opens a save dialog for a `*.trwedit` file, then asks for an optional password.
 - F-01.2 *(test)* A new universe starts empty: no plot elements, concepts, topics, delete-log entries, or edit history.
-- **Web:** becomes "New universe"; no file dialog. The creator becomes the owner and picks the initial sharing: private (default), groups, or everyone (see W-03).
+- **Web:** becomes "New universe"; no file dialog. The creator picks a **template** or copies the structure of an existing universe (F-110), becomes the owner, and picks the initial sharing: private (default), groups, or everyone (see W-03).
 
 ### F-02 Open / switch universe — 🟡 👥
 - F-02.1 File › Open… picks a `*.trwedit` file; the window title shows the file path.
-- F-02.2 Opening reloads every navigator (Text Library, Reference Topics, Scratchpad) and applies the universe's colors.
+- F-02.2 Opening reloads every navigator (Text Library, Reference Topics, Scratchpad) and applies the universe's colors. In the new design these navigators are the universe's **views** (F-110).
 - **Web:** becomes a universe list/picker showing the universes the user can access (W-03).
 
 ### F-03 Reopen last universe on startup — 🟢
@@ -136,14 +138,46 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - ~~F-04.1 Password prompt on every open/create; SQLCipher encryption.~~
 - **Decision:** data protection is enforced at the account level (W-01–W-03). Encrypted `.trw3` files still matter for **import** (see W-07).
 
-### F-05 "Be careful with data" warning mode — 🟢
-- F-05.1 If the DB carries a `beCareful` flag, the menu bar turns salmon as a warning (e.g. when working on a production copy).
+### F-05 Protect production universes from test builds — 🟢 · 🔁
+- F-05.1 Today: if the DB carries a `beCareful` flag, the menu bar turns salmon as a warning. **Original intent:** avoid accidentally editing a production universe while testing a beta build of the app.
 - F-05.2 *(test)* The flag is off for new universes.
-- **Web:** a banner/theme accent per universe; possibly tie it to environment (staging vs prod) instead.
+- **Rework (decided):** protection depends on *which build is running*, not just a flag.
+  - F-05.3 **Release channel:** every build knows its channel, **Stable**, **Beta**, or **Dev**, from its version (a SemVer pre-release suffix such as `1.4.0-beta.2` means Beta; local developer builds are Dev).
+  - F-05.4 **Protected universes:** the universe setting `IsProtected` (replaces `BeCarefulWithData`; off for new universes) marks a production universe. Owners and Managers can set it.
+  - F-05.5 **Non-stable build + protected universe:** the universe opens **read-only** under a prominent banner ("Beta build: this is a protected production universe"). Editing requires an explicit **"Unlock for this session"**. Stable builds behave normally.
+  - F-05.6 **Instance label:** the server can show a label and color on every page (configuration: `InstanceLabel`, `InstanceColor`, e.g. "BETA SERVER"), so a test server is obvious at a glance.
+  - F-05.7 Works the same in the local apps: a beta local app opening a downloaded copy of a protected universe gets the read-only default.
+  - F-05.8 The importer maps TRWEdit3's `beCareful` row to `IsProtected = true` (B.3).
 
 ### F-06 Start screen — 🟢
 - F-06.1 Logo plus "↑ Get Started" hint when no universe is loaded.
 - **Web:** landing/dashboard page listing universes.
+
+### F-110 Universe templates & views — ✅ (new)
+- F-110.1 **A universe's structure** is its views, node types, child rules, reference types, and reference rules, plus its default tag palette and default settings; never content. One C# model, `UniverseStructure`, represents it everywhere (A.12).
+- F-110.2 **Creating a universe starts by choosing a template** from a global (server-wide) list. Built-in templates ship with the app:
+  - **TRWEdit3 Classic**: the TRWEdit3 layout (A.9); also used by the `.trw3` importer (W-07).
+  - **Blank**: the universe root plus planning documents, for building a structure from scratch.
+- F-110.3 **Advanced settings:** before creating, the creator can modify the chosen structure (views, types, rules, colors). The changes apply only to the new universe and are **never saved back to the template**.
+- F-110.4 **Copy structure from an existing universe** is the other starting point, for any universe the user can at least view. Only the structure is copied, never content.
+- F-110.5 **No live link:** a universe receives a copy, so later template edits don't change existing universes. `Universes.CreatedFromTemplateId` / `CreatedFromUniverseId` record the origin for information only.
+- F-110.6 **Views** replace TRWEdit3's fixed tabs. Each view is one tab of the universe UI with its own URL (F-103), and has a **kind** that selects its UI:
+  - **Tree**: a hierarchy with drag-drop reorder and re-parent, create-child actions, and a side panel for the selected node (F-10, F-13).
+  - **TabbedLists**: one sub-tab per node type, each a Tag / Name / Description grid with a side panel (F-20, F-21).
+  - **List**: one Tag / Name / Description grid of every type in the view (a type column appears only when the view has several types) (F-30).
+  - More kinds (e.g. board, timeline) can be added later (⏳).
+  - A view can optionally **filter by a reference type**, the general form of F-23 (in TRWEdit3 Classic: Reference Topics filtered by `appearsIn` → Book).
+- F-110.7 **Where nodes appear:** a node type's `ViewId` names the view where its nodes appear at the top level; a child rule's `ChildDisplay` says how a child appears under its parent: `Nested` (tree child), `DocumentsPanel` (in the parent's documents panel), `EditButton` (a single document opened from the parent, like Story Text), or `Hidden`.
+- F-110.8 **TRWEdit3 Classic views:** Text Library (Tree: Series › Book › Chapter › Scene), Reference Topics (TabbedLists: People, Places, Items, Events, Factions, Concepts), Scratchpad (**List**: Topics; flat, as in TRWEdit3).
+- F-110.9 Local apps ship the built-in templates; templates created on a server aren't included in universe downloads.
+
+### F-111 Universe structure administration — ✅ (new) 👥
+- F-111.1 **After creation, only server admins can view or edit a universe's structure.** Normal users, owners included, see only its effects (views, tree levels, create buttons, tabs).
+- F-111.2 Structure edits follow Q-02: configuration isn't versioned, types and views are **archived, never deleted**, and child-count limits apply to new writes only.
+- F-111.3 Admins can **create a template from any universe's structure**, and create, edit, duplicate, and archive templates.
+- F-111.4 **Built-in templates are read-only** (admins can duplicate them), so app updates can refresh them safely.
+- F-111.5 Structures are validated on save (A.12); invalid structures can't be saved as templates or applied to universes.
+- F-111.6 In the local single-user apps, the local user acts as admin.
 
 ---
 
@@ -156,6 +190,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - F-10.4 Scenes show an inline "✏ Edit" button that opens their story text.
 - F-10.5 Selecting a node opens a right-hand "Planning: <name>" panel with its planning documents (F-40) and Export Manuscript / Stats buttons.
 - **Web:** a standard tree component. Load the whole tree eagerly or lazily (the desktop app loads eagerly).
+- **New design:** a **Tree** view (F-110.6); the hierarchy comes from the universe's structure (TRWEdit3 Classic template).
 
 ### F-11 Create / delete plot elements — 🟢 👥
 - F-11.1 "▼ Create <ChildType> below" adds a child of the next level. Creating a Scene auto-creates its story-text document.
@@ -204,6 +239,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 
 ### F-20 Six reference concept categories — 🟢 · *(node-type config)*
 - F-20.1 Left-side tabs: **People, Places, Items, Events, Factions, Concepts**, each with the same list editor.
+- **New design:** a **TabbedLists** view (F-110.6) in the TRWEdit3 Classic template.
 
 ### F-21 Concept list & editing — 🟢 👥
 - F-21.1 Grid with Tag, Name, Description columns; each row tinted by its tag.
@@ -241,6 +277,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - F-30.2 Selecting a topic opens a "Topic Documents" panel (F-40, purpose `ScratchpadDoc`).
 - F-30.3 Deleting a topic cascades to its documents and cross-references.
 - F-30.4 *(test)* New topics are named **"New Document"** (probably meant to be "New Topic"; see Observed Bugs).
+- **New design:** a **List** view (F-110.6) in the TRWEdit3 Classic template; it stays **flat** (no Topic → Topic rule).
 
 ---
 
@@ -271,11 +308,13 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - F-43.3 "Changed" detection ignores whitespace and letter case (works around editor reformatting).
 - F-43.4 *(test)* Every save creates a **new immutable revision** (the old one is kept for history) and clears that document's autosave.
 - **Web:** `beforeunload` only allows a generic browser prompt, not a 3-way dialog. Continuous autosave-to-draft usually replaces this pattern.
+- **Rework (decided):** an explicit **Save** creates a revision (with the W-04.1 optimistic check). Continuous draft autosave (F-44) replaces the Yes/No/Cancel prompt, so closing never loses work; a generic `beforeunload` warning appears only if the latest changes haven't reached the draft yet.
 
 ### F-44 Autosave & restore on open — 🟡 👥
 - F-44.1 Every 1 minute, unsaved content goes to a separate autosave slot (only if it changed); the toolbar shows "Autosaved at HH:MM".
 - F-44.2 *(test)* Opening a document that has an autosave asks whether to load the autosave (Yes) or the saved version (No).
-- **Web:** a debounced background save to the server works fine. **👥:** decide whether autosaves are **per user** (private drafts) or shared, and what happens when user B saves while user A has an autosave.
+- **Web:** a debounced background save to the server works fine. **👥:** decided by W-04.2: autosaves are **private drafts per user**; a draft based on an outdated revision warns on open.
+- **Rework (decided):** frequent debounced background saves to the user's draft (replacing the fixed 1-minute timer), "Saved draft at HH:MM" in the toolbar, and an offer to load the draft when opening the document.
 
 ### F-45 Live word count / pages / read time — 🟢
 - F-45.1 Status bar refreshed every second: word count with delta since opening ("12,345 (+250)").
@@ -369,6 +408,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - F-72.4 *(test)* An unparseable stored color must not break loading: it falls back to the default, and the UI still refreshes.
 - F-72.5 *(test)* Setting a color key that doesn't exist is rejected.
 - **Web:** CSS custom properties, and a native `<input type=color>` or JS picker replaces PixiEditor.ColorPicker (WPF-only). **👥:** decide whether the palette is **per universe** (shared meaning of tag colors) or **per user** (personal theme). Probably the tag palette per universe and the UI theme per user.
+- **Rework (decided):** split three ways. The **tag palette** is per universe (`TagPalette`), editable by the universe's Owner and Managers. **Node-type and view colors** are part of the universe structure, so after creation only server admins change them (F-111). The **UI theme** is a per-user preference.
 
 ---
 
@@ -560,8 +600,9 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 | Table | Key columns | Notes |
 |---|---|---|
 | `Universes` | `Id`, `OwnerUserId`, `Name`, `CreatedAt`, `CreatedBy` | Scope for everything below (R-03). Access comes from the owner plus `UniverseGrants` (W-03). In local mode: one implicit user. |
-| `NodeTypes` | `Id`, `UniverseId`, `Name`, `PluralName`, `DefaultNewName`, `HasDocument`, `IsSystem`, appearance (`ColorHex`, `Icon`, default tag as the four R-15 columns), `Navigator`, `SortOrder`, `ManuscriptRole` | R-07. "Document-bearing" is a capability: Story Text and Planning Document are just node types with `HasDocument = true`. **Not versioned** (Q-02): add `IsArchived` instead of deleting, since historical revisions keep referencing the type. |
-| `NodeTypeChildRules` | `Id`, `ParentNodeTypeId`, `ChildNodeTypeId`, **`MinChildren`**, **`MaxChildren`** (NULL = unlimited), `AutoCreate`, `ChildrenOrdering` (Manual/Alphabetical), `CreateLabel`, appearance overrides | Replaces `DocumentChildrenTypes`; unique on `(Parent, Child)`. Scene → Story Text = min 1 / max 1 / auto-create (R-08). |
+| `NodeTypes` | `Id`, `UniverseId`, `Name`, `PluralName`, `DefaultNewName`, `HasDocument`, `IsSystem`, appearance (`ColorHex`, `Icon`, default tag as the four R-15 columns), `ViewId` (replaces the earlier `Navigator` enum, see `UniverseViews`), `SortOrder`, `ManuscriptRole` | R-07. "Document-bearing" is a capability: Story Text and Planning Document are just node types with `HasDocument = true`. **Not versioned** (Q-02): add `IsArchived` instead of deleting, since historical revisions keep referencing the type. |
+| `UniverseViews` | `Id`, `UniverseId`, `Key`, `Name`, `Icon`, `SortOrder`, `Kind` (Tree / TabbedLists / List), `FilterReferenceTypeId`, `IsArchived` | The universe's tabs and the UI each uses (F-110.6). **Not versioned** (Q-02). |
+| `NodeTypeChildRules` | `Id`, `ParentNodeTypeId`, `ChildNodeTypeId`, **`MinChildren`**, **`MaxChildren`** (NULL = unlimited), `AutoCreate`, `ChildrenOrdering` (Manual/Alphabetical), **`ChildDisplay`** (Nested / DocumentsPanel / EditButton / Hidden), `CreateLabel`, appearance overrides | Replaces `DocumentChildrenTypes`; unique on `(Parent, Child)`. Scene → Story Text = min 1 / max 1 / auto-create (R-08). |
 | `Nodes` | **`Id`** (globally unique), `UniverseId`, `NodeTypeId`, `CreatedAt`, `CreatedBy` | **Identity only, immutable.** One table for all node types (R-01). A node's type never changes. |
 | `NodeRevisions` | `Id`, `NodeId` → `Nodes`, **`ParentNodeId` → `Nodes`**, `Name`, `Description`, `TagShape`, `TagFill`, `TagStroke`, `TagBackground` (R-15), `Sort` (string fractional key, R-16), `IsDeleted`, `ValidFrom`, `ValidTo`, `EditedBy` | Metadata history. The parent is a *node ID*, so moves are versioned and a snapshot resolves the parent's revision valid at the same `t` (R-02). Delete = closing the last live revision with a tombstone revision (`IsDeleted = true`) so the delete log has time and author. |
 | `DocumentRevisions` | `Id`, `NodeId` → `Nodes`, `Contents` (HTML), `WordCount`, `ValidFrom`, `ValidTo`, `EditedBy` | Content history, **independent of metadata revisions** (R-09, R-13). Only for nodes whose type `HasDocument`. |
@@ -586,7 +627,7 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 | R-04 | **Attribution & concurrency**: `EditedBy` on every revision row; writes fail if the current revision changed since it was read (enforced by the partial unique index). | S | ✅ Decided |
 | R-05 | **`ReferenceTypes` table** plus `ReferenceTypeId` on references; concept↔book links and cross-references become two seeded reference types. | S | ✅ Decided |
 | R-06 | *(Merged into R-07: unique `(Parent, Child)` on `NodeTypeChildRules`.)* | — | — |
-| R-07 | **Node-type & child-rule configuration** (*not versioned*: snapshots use the current configuration, Q-02): `NodeTypes` gets default appearance (color, icon, default tag), naming (`DefaultNewName`, `PluralName`), `HasDocument`, `Navigator`, `SortOrder`, `ManuscriptRole`, `IsSystem`. `NodeTypeChildRules` gets **`MinChildren` / `MaxChildren`**, `AutoCreate`, ordering, create label, and appearance overrides. | S–M | ✅ Decided |
+| R-07 | **Node-type & child-rule configuration** (*not versioned*: snapshots use the current configuration, Q-02): `NodeTypes` gets default appearance (color, icon, default tag), naming (`DefaultNewName`, `PluralName`), `HasDocument`, `ViewId`, `SortOrder`, `ManuscriptRole`, `IsSystem`. `NodeTypeChildRules` gets **`MinChildren` / `MaxChildren`**, `AutoCreate`, ordering, **`ChildDisplay`**, create label, and appearance overrides. **Views** (`UniverseViews`) replace the fixed navigators, and a universe's whole configuration is created from a **template** (F-110, A.12); after creation only server admins edit it (F-111). | S–M | ✅ Decided |
 | R-08 | **Story Text is its own node type** with `HasDocument = true`, attached to Scene via a child rule with min 1 / max 1 / auto-create. Planning Document is likewise a document-bearing node type allowed under many parents with no max. | S | ✅ Decided |
 | R-09 | **Separate content history**: `DocumentRevisions` keyed by `NodeId` with its own validity, independent of metadata revisions; drop `DocumentId`/`DocumentRowId` from nodes. | S | ✅ Decided |
 | R-10 | **New tables for remaining TRWEdit3 data**: `DocumentVersionTags`, `DocumentAutoSaves`, `UniverseSettings`, `TagPalette`, `UserPreferences`, and a minimal `Users`. Detailed in [R-10 schema additions](#r-10-schema-additions). | S | ✅ Decided |
@@ -613,7 +654,7 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 | `Users` | `Id`, `DisplayName`, `CreatedAt` | no | W-01, R-04 | Minimal identity for `EditedBy`/`CreatedBy` columns; sign-in data lives in server-only ASP.NET Core Identity tables (W-01, A.2). Local apps have one local user; mapping a local user to a server account on upload is a merge-session question. |
 | `DocumentVersionTags` | `Id`, `DocumentRevisionId`, `Text`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-47.2 | Labels attach to an immutable revision row. Versioned so relabeling keeps history. |
 | `DocumentAutoSaves` | `Id`, `NodeId` → `Nodes`, `UserId` → `Users`, `BaseDocumentRevisionId`, `Contents`, `WordCount`, `SavedAt` | no (scratch data) | F-44, F-90 | **One draft per user per document** (unique `NodeId, UserId`). `BaseDocumentRevisionId` records which saved revision the draft started from, so the UI can warn "someone saved a newer version since your draft." Deleted when that user saves. |
-| `UniverseSettings` | `Id`, `UniverseId`, `Key`, `Value`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-05, F-17, F-45, F-80 | Key/value with known keys defined in code: `BeCarefulWithData` (false), `ManuscriptAuthorName`, `WordsPerPage` (350), `WordsPerMinute` (357), `TypicalBookLength` (100,000). Versioned so historical statistics can use the assumptions in force at the time. |
+| `UniverseSettings` | `Id`, `UniverseId`, `Key`, `Value`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-05, F-17, F-45, F-80 | Key/value with known keys defined in code: `IsProtected` (false; replaces `BeCarefulWithData`, F-05), `ManuscriptAuthorName`, `WordsPerPage` (350), `WordsPerMinute` (357), `TypicalBookLength` (100,000). Versioned so historical statistics can use the assumptions in force at the time. |
 | `TagPalette` | `Id`, `UniverseId`, `Slot` (0–9), `ColorHex`, `Label`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-70, F-72 | Shared per universe so tag colors mean the same thing for every collaborator. `Label` is new and optional (e.g. "red = needs revision"). Defaults are the TRWEdit3 palette. |
 | `UserPreferences` | `Id`, `UserId`, `Key`, `Value`, `UpdatedAt` | no | F-03, F-23, theme | Known keys: `LastUniverseId`, `TimeZone`, `UiTheme` / color overrides, per-universe book-filter selection (F-23.2). Not part of a universe, so it isn't included in a universe download. |
 
@@ -681,18 +722,18 @@ The local single-user app is effectively T3 with one user.
 ### Feature ↔ schema notes
 - **Covered by the target model:** the plot tree, concept lists, topics, planning documents, story text, revision history, soft delete and delete log (tombstone revisions), the historical library, point-in-time statistics (F-108), concept↔book links and cross-references (R-05).
 - **Deferred to future sessions:** offline merge behavior (W-13.4) and UI planning. Tenancy (R-03), access control (W-01–W-03) and concurrent editing (W-04 / Q-08) are decided. All other R-xx and Q-xx items are decided.
-- **Default node types seeded per new universe** (system types are marked `IsSystem`; the user can configure the rest):
+- **Node types of the TRWEdit3 Classic template** (one of the built-in templates, F-110; full definition in A.9; system types are marked `IsSystem`):
 
   | Node type | Allowed under | Min/Max | Document? |
   |---|---|---|---|
   | Universe root | — | — | no |
-  | Series | Universe | 0 / ∞ | no |
+  | Series | Universe (Text Library view) | 0 / ∞ | no |
   | Book | Series | 0 / ∞ | no |
   | Chapter | Book | 0 / ∞ | no |
   | Scene | Chapter | 0 / ∞ | no |
   | **Story Text** | Scene | **1 / 1, auto-create** | yes |
-  | Person, Place, Item, Event, Faction, Concept | Universe (Reference Topics navigator) | 0 / ∞ | no |
-  | Topic | Universe (Scratchpad navigator) | 0 / ∞ | no |
+  | Person, Place, Item, Event, Faction, Concept | Universe (Reference Topics view) | 0 / ∞ | no |
+  | Topic | Universe (Scratchpad view) | 0 / ∞ | no |
   | **Planning Document** | Series, Book, Chapter, Scene, the six concept types, Topic | 0 / ∞ | yes |
 
   Seeded reference types: **"references" / "referenced by"** (cross-references, F-50–F-54) and **"appears in" / "features"** (concept↔book, F-23/F-24).
@@ -707,14 +748,14 @@ These don't exist in the desktop app; they're listed so they can be curated alon
 | W-02 | Groups & membership | **Decided:** server admins, groups with members and group admins, invite links. See details below | ✅ |
 | W-03 | Universe sharing & permissions | **Decided:** owner + grants to users, groups, or everyone; roles None/Viewer/Editor/Manager/Owner; per-user overrides; audited admin self-grant; RLS. See details below | ✅ |
 | W-04 | Concurrent editing strategy | **Decided:** one editor at a time; optimistic concurrency + presence + soft lock, no real-time CRDT. See details below | ✅ |
-| W-05 | Presence & live updates | "Who's here / who's editing", push tree and list changes (SignalR) | ❓ |
-| W-06 | Change attribution | "Edited by" in history, delete log, and autosaves | ❓ |
+| W-05 | Presence & live updates | "Who's here / who's editing", push tree and list changes (SignalR) | ✅ |
+| W-06 | Change attribution | "Edited by" in history, delete log, and autosaves | ✅ |
 | W-07 | Import `.trw3` files | **Required** (testing at minimum). See details below. | ✅ |
-| W-08 | Universe backup / export | Full download of a universe for portability; same file format as W-13 | ❓ |
-| W-09 | Server administration | Users, groups, universe access, audit (see W-02.6, W-03.7); quotas and usage reporting are optional extras | ❓ |
-| W-10 | Restore version / undelete | Fills the gaps in F-47.5 and F-91.2 | ❓ |
-| W-11 | Comments / review notes | A common collaborative-writing need; optional | ❓ |
-| W-12 | Responsive / mobile layout | Desktop app assumes a ≥1000px window | ❓ |
+| W-08 | Universe backup / export | Full download of a universe for portability; same file format as W-13 | ✅ |
+| W-09 | Server administration | Users, groups, universe access, audit (see W-02.6, W-03.7); quotas and usage reporting are optional extras | ✅ |
+| W-10 | Restore version / undelete | Fills the gaps in F-47.5 and F-91.2 | ✅ |
+| W-11 | Comments / review notes | A common collaborative-writing need; optional | ⏳ |
+| W-12 | Responsive / mobile layout | Desktop app assumes a ≥1000px window | ✅ |
 | W-13 | Offline round trip | Download a universe, edit it in the local app, re-upload. **Wanted.** See details below | ✅ |
 
 ### W-01–W-03 Accounts, groups, and sharing (decided)
@@ -788,7 +829,7 @@ One editor at a time per document, built on what Appendix A already provides. Re
 - W-07.8 Large files: run the import as a background job with progress; set upload size limits. Uploaded files are untrusted SQLite databases, so open them read-only in an isolated temp location.
 - W-07.9 **ID mapping:** TRWEdit3 IDs are per type (Series #3 and Concept #3 can coexist), so the importer builds a `(legacy type, legacy ID) → new Node GUID` map and uses it for parents, documents, concept-book links, and cross-references.
 - W-07.10 **Preserve history timestamps:** TRWEdit3 revisions are imported as `NodeRevisions` / `DocumentRevisions` with their original edit times as `ValidFrom`, and the next revision's time as `ValidTo`. This is why the schema uses application-managed validity rather than DB temporal tables (R-11).
-- W-07.11 **Structural mapping:** each imported universe gets the default node types and reference types (see [Feature ↔ schema notes](#feature--schema-notes)); a scene's `StoryText` document becomes its Story Text child node; every other document becomes a Planning Document child node.
+- W-07.11 **Structural mapping:** each imported universe is created from the built-in **TRWEdit3 Classic** template (F-110, A.9); a scene's `StoryText` document becomes its Story Text child node; every other document becomes a Planning Document child node.
 - W-07.12 Imports work in both deployment modes (server upload and opening a file in the local app).
 - Related existing code: `DataMigrator` project.
 
@@ -859,10 +900,28 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 | `Id` | uuid PK | |
 | `OwnerUserId` | uuid FK → `Users` | Exactly one owner (W-03.1); changed only by an ownership transfer. In local mode: the local user. |
 | `RootNodeId` | uuid FK → `Nodes` | The node of the system type "Universe". |
+| `CreatedFromTemplateId` | uuid ∅ | Template the structure was copied from (F-110.5); information only, no live link, no FK (templates may be archived, and downloads don't carry them). |
+| `CreatedFromUniverseId` | uuid ∅ | Universe the structure was copied from, if any; information only. |
 | `CreatedAt` | ts | |
 | `CreatedBy` | uuid FK → `Users` | |
 
 ### Configuration (not versioned)
+
+These tables hold the universe's **structure** (F-110.1). They're created from a template or another universe's structure (A.12), and after creation only server admins edit them (F-111).
+
+**`UniverseViews`** — the universe's tabs and the UI each one uses (F-110.6).
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `UniverseId` | uuid FK → `Universes` | |
+| `Key` | text | Template-local key, unique per universe; also the URL segment (`/universe/{id}/view/{key}`). |
+| `Name` | text | Tab label ("Text Library"). |
+| `Icon` | text ∅ | |
+| `SortOrder` | int | Tab order. |
+| `Kind` | int (enum) | `0 Tree`, `1 TabbedLists`, `2 List`. New kinds may be added. |
+| `FilterReferenceTypeId` | uuid ∅ FK → `ReferenceTypes` | Optional "filter by referenced target" control (general form of F-23): lists only nodes with a live reference of this type to the selected targets. |
+| `IsArchived` | bool | Hidden tab; nodes of its types stay intact. |
 
 **`NodeTypes`**
 
@@ -870,14 +929,14 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 |---|---|---|
 | `Id` | uuid PK | |
 | `UniverseId` | uuid FK → `Universes` | Types are per universe. |
-| `SystemKey` | text ∅ | Stable key for seeded types (`universe`, `series`, `book`, `chapter`, `scene`, `storyText`, `person`, `place`, `item`, `event`, `faction`, `concept`, `topic`, `planningDocument`); NULL for user-created types. Unique per universe when not NULL. Code may rely on `SystemKey`, never on names. |
-| `IsSystem` | bool | System types (`universe`, `storyText`, `planningDocument`) can be renamed and recolored but not archived. |
+| `SystemKey` | text ∅ | Stable key for well-known types (TRWEdit3 Classic: `universe`, `series`, `book`, `chapter`, `scene`, `storyText`, `person`, `place`, `item`, `event`, `faction`, `concept`, `topic`, `planningDocument`); NULL for other types. Unique per universe when not NULL. Code may rely on `SystemKey`, never on names, and must cope with a universe that lacks any key except `universe` (other templates may omit them). |
+| `IsSystem` | bool | System types (`universe` always; `storyText` and `planningDocument` when present) can be renamed and recolored but not archived. |
 | `Name` | text | Singular display name ("Person"). |
 | `PluralName` | text | "People". |
 | `DefaultNewName` | text | Name given to new nodes ("New Person"). |
 | `HasDocument` | bool | Nodes of this type carry rich-text content (`DocumentRevisions`). |
-| `Navigator` | int (enum) | Where nodes appear: `0 Hidden`, `1 TextLibrary` (tree), `2 ReferenceTopics` (tabbed lists), `3 Scratchpad` (list), `4 DocumentsPanel` (listed in the owner's documents panel). New values may be added for user-defined areas. |
-| `SortOrder` | int | Order of types within a navigator (e.g. tab order). |
+| `ViewId` | uuid ∅ FK → `UniverseViews` | The view where nodes of this type appear **at the top level** (as children of the universe root). NULL for types that only appear under other nodes (shown according to the child rule's `ChildDisplay`). Replaces the earlier fixed `Navigator` enum. |
+| `SortOrder` | int | Order of types within their view (e.g. sub-tab order in a TabbedLists view, order of create buttons). |
 | `ColorHex` | text | Type color (`#RRGGBB` or `#AARRGGBB`). |
 | `Icon` | text ∅ | Icon name, UI-defined. |
 | `DefaultTagShape`, `DefaultTagFill`, `DefaultTagStroke`, `DefaultTagBackground` | int (0–9) | Default tag for new nodes (A.7). |
@@ -895,6 +954,7 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 | `MaxChildren` | int ∅ | NULL = unlimited. |
 | `AutoCreate` | bool | Create `MinChildren` children automatically when the parent is created. |
 | `ChildrenOrdering` | int (enum) | `0 Manual` (by `Sort`), `1 Alphabetical` (by `Name`, ignores `Sort`). |
+| `ChildDisplay` | int (enum) | How children of this type appear under the parent: `0 Nested` (child nodes in a Tree view), `1 DocumentsPanel` (listed in the parent's documents panel), `2 EditButton` (a single document opened from the parent's "✏ Edit" button; requires `MaxChildren = 1` and a document-bearing child type), `3 Hidden`. `Nested` only has an effect in Tree views. |
 | `CreateLabel` | text ∅ | Button text, e.g. "Create Chapter below"; UI default if NULL. |
 | `ColorHex`, `Icon` | text ∅ | Optional appearance overrides for children in this context. |
 
@@ -1098,6 +1158,24 @@ None of these tables exist in the local apps' databases or in universe downloads
 
 Also server only: the ASP.NET Core Identity tables (accounts, passkeys, external logins, the server-admin role), with `Guid` keys equal to `Users.Id`.
 
+### Templates (global, not part of any universe)
+
+**`UniverseTemplates`** — exists on the server and in each local app's database; not included in universe downloads (A.10). Rules: F-110, F-111, A.12.
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | Built-in templates use fixed, well-known IDs so app updates can find and refresh them. |
+| `Key` | text ∅ | Stable key for built-ins (`trwedit3Classic`, `blank`); NULL for admin-created templates. Unique when not NULL. |
+| `Name` | text | |
+| `Description` | text | |
+| `IsBuiltIn` | bool | Read-only; refreshed from the app's embedded definitions on startup. Admins can duplicate but not edit them. |
+| `IsArchived` | bool | Hidden from the create-universe list. |
+| `Definition` | text (JSON) | A serialized `UniverseStructure` (A.12). |
+| `DefinitionVersion` | int | Format version of `Definition`, so older definitions can be upgraded when the format changes. |
+| `SourceUniverseId` | uuid ∅ | Universe this template was created from, if any; information only. |
+| `CreatedAt`, `UpdatedAt` | ts | |
+| `CreatedBy` | uuid ∅ FK → `Users` | NULL for built-ins. |
+
 ## A.3 Indexes and constraints
 
 | Table | Index / constraint | Purpose |
@@ -1121,6 +1199,9 @@ Also server only: the ASP.NET Core Identity tables (accounts, passkeys, external
 | `GroupMemberships` | unique `(GroupId, UserId)` WHERE `ValidTo IS NULL`; `(UserId, ValidTo)` | One live membership; a user's groups. |
 | `Groups` | unique `(Name)` | |
 | `Invites` | unique `(TokenHash)` | |
+| `UniverseViews` | unique `(UniverseId, Key)` | |
+| `NodeTypes` | `(ViewId)` | Types shown at the top level of a view. |
+| `UniverseTemplates` | unique `(Key)` WHERE `Key IS NOT NULL` | |
 
 Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Server.
 
@@ -1130,7 +1211,7 @@ Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Ser
 
 | Action | Rows written |
 |---|---|
-| **Create universe** | `Universes` (`OwnerUserId` = creator); root `Nodes` + `NodeRevisions` (system type `universe`); seed configuration, palette, and settings (A.9). On the server: the chosen initial `UniverseGrants` (W-03.5) and the recomputed `UniverseAccess` rows. |
+| **Create universe** | Take the chosen `UniverseStructure` (from a template, or copied from an existing universe, possibly modified in Advanced settings; F-110) and validate it (A.12). Insert `Universes` (`OwnerUserId` = creator, `CreatedFromTemplateId` / `CreatedFromUniverseId`); materialize the structure into `UniverseViews`, `NodeTypes`, `NodeTypeChildRules`, `ReferenceTypes`, `ReferenceTypeRules`, `TagPalette`, and `UniverseSettings` with fresh UUIDv7 IDs; insert the root `Nodes` + `NodeRevisions` (type `universe`). On the server: the chosen initial `UniverseGrants` (W-03.5) and the recomputed `UniverseAccess` rows. |
 | *(all content rows)* | Every row inserted into `NodeRevisions`, `DocumentRevisions`, `NodeReferences`, `DocumentVersionTags`, and `DocumentAutoSaves` copies `UniverseId` from its node; a reference's two endpoints must be in the same universe. |
 | **Create node** | Validate the child rule: the parent type allows the child type, and `MaxChildren` isn't exceeded (counting non-deleted children of that type at `now`). Insert `Nodes` + first `NodeRevisions` (`Name = DefaultNewName`, default tag, `Sort` after the last sibling). If the type `HasDocument`, insert an empty `DocumentRevisions` row. Then, for each child rule of the new type with `AutoCreate` and `MinChildren > 0`, create that many children recursively (e.g. Scene → Story Text). |
 | **Edit metadata** (name, description, tag) | Optimistic check: the client sends the revision ID it edited; close it with `UPDATE … WHERE Id = @expected AND ValidTo IS NULL`. Zero rows affected → conflict error. Then insert the new revision. |
@@ -1144,6 +1225,8 @@ Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Ser
 | **Change setting / palette slot** | Close + insert. |
 | **Undelete** *(W-10, optional)* | Close the tombstone and insert a revision with `IsDeleted = false`; references are *not* restored automatically. |
 | **Change sharing** *(server)* | Requires `Manager` or higher on the universe, or server admin. Close the live `UniverseGrants` row for that audience (if any) and insert the new one; recompute `UniverseAccess` for the universe. An admin granting themselves access sets `IsAdminSelfGrant`. |
+| **Edit universe structure** *(server admin; local user in local apps; F-111)* | Validate the resulting structure (A.12). Update the configuration rows in place (not versioned, Q-02); never delete a view, type, or reference type that anything uses: set `IsArchived` instead. |
+| **Save structure as template** *(admin)* | Serialize the universe's configuration into a `UniverseStructure` and insert a `UniverseTemplates` row (`SourceUniverseId` set). Template-local keys come from `SystemKey`/`Key` where present, otherwise are generated. |
 | **Transfer ownership** *(server)* | Owner or server admin. Update `Universes.OwnerUserId`; recompute `UniverseAccess`. |
 | **Change group membership / add or disable a user** *(server)* | Close + insert `GroupMemberships` rows as needed; recompute `UniverseAccess` for that user. |
 
@@ -1216,41 +1299,56 @@ One search abstraction with two implementations (R-12). Both index **every** `Do
 - Always filter by universe, and on the server to universes the user can read (W-03; RLS applies to search queries too, A.11).
 - Start with English (porter stemming), matching TRWEdit3; a per-universe language is the `SearchLanguage` setting.
 
-## A.9 Seed data for a new universe
+## A.9 Built-in templates
+
+Built-in templates ship with the app as embedded `UniverseStructure` definitions (A.12) and are written to `UniverseTemplates` on startup (`IsBuiltIn = true`). Two are built in.
+
+### TRWEdit3 Classic (`trwedit3Classic`)
+Reproduces TRWEdit3's layout; the `.trw3` importer always uses it (B.4).
+
+**Views:**
+
+| Key | Name | Kind | SortOrder | Top-level types | Filter |
+|---|---|---|---|---|---|
+| `textLibrary` | Text Library | Tree | 1 | series | — |
+| `referenceTopics` | Reference Topics | TabbedLists | 2 | person, place, item, event, faction, concept | `appearsIn` (by Book, F-23) |
+| `scratchpad` | Scratchpad | List | 3 | topic | — |
 
 **Node types** (colors from TRWEdit3's defaults; default tag 0/0/0/0 for all):
 
-| SystemKey | Name / Plural | DefaultNewName | HasDocument | Navigator | SortOrder | ColorHex | ManuscriptRole | IsSystem |
+| SystemKey | Name / Plural | DefaultNewName | HasDocument | View | SortOrder | ColorHex | ManuscriptRole | IsSystem |
 |---|---|---|---|---|---|---|---|---|
-| `universe` | Universe / Universes | (universe name) | no | Hidden | 0 | — | None | yes |
-| `series` | Series / Series | New Series | no | TextLibrary | 1 | `#FFBB6655` | None | no |
-| `book` | Book / Books | New Book | no | TextLibrary | 2 | `#FFCC8877` | Manuscript | no |
-| `chapter` | Chapter / Chapters | New Chapter | no | TextLibrary | 3 | `#FFEEAA99` | Chapter | no |
-| `scene` | Scene / Scenes | New Scene | no | TextLibrary | 4 | `#FFFFCCBB` | Section | no |
-| `storyText` | Story Text / Story Texts | Story Text | **yes** | Hidden (opened from its scene) | 5 | `#FFFFCCBB` | Text | yes |
-| `person` | Person / People | New Person | no | ReferenceTopics | 1 | `#859900` | None | no |
-| `place` | Place / Places | New Place | no | ReferenceTopics | 2 | `#2AA198` | None | no |
-| `item` | Item / Items | New Item | no | ReferenceTopics | 3 | `#CB4B16` | None | no |
-| `event` | Event / Events | New Event | no | ReferenceTopics | 4 | `#DC322F` | None | no |
-| `faction` | Faction / Factions | New Faction | no | ReferenceTopics | 5 | `#B58900` | None | no |
-| `concept` | Concept / Concepts | New Concept | no | ReferenceTopics | 6 | `#839496` | None | no |
-| `topic` | Topic / Topics | New Topic | no | Scratchpad | 1 | `#90EE90` | None | no |
-| `planningDocument` | Planning Document / Planning Documents | New Document | **yes** | DocumentsPanel | 1 | `#D2B48C` | None | yes |
+| `universe` | Universe / Universes | (universe name) | no | — (root) | 0 | — | None | yes |
+| `series` | Series / Series | New Series | no | textLibrary | 1 | `#FFBB6655` | None | no |
+| `book` | Book / Books | New Book | no | — (nested) | 2 | `#FFCC8877` | Manuscript | no |
+| `chapter` | Chapter / Chapters | New Chapter | no | — (nested) | 3 | `#FFEEAA99` | Chapter | no |
+| `scene` | Scene / Scenes | New Scene | no | — (nested) | 4 | `#FFFFCCBB` | Section | no |
+| `storyText` | Story Text / Story Texts | Story Text | **yes** | — (Edit button on its scene) | 5 | `#FFFFCCBB` | Text | yes |
+| `person` | Person / People | New Person | no | referenceTopics | 1 | `#859900` | None | no |
+| `place` | Place / Places | New Place | no | referenceTopics | 2 | `#2AA198` | None | no |
+| `item` | Item / Items | New Item | no | referenceTopics | 3 | `#CB4B16` | None | no |
+| `event` | Event / Events | New Event | no | referenceTopics | 4 | `#DC322F` | None | no |
+| `faction` | Faction / Factions | New Faction | no | referenceTopics | 5 | `#B58900` | None | no |
+| `concept` | Concept / Concepts | New Concept | no | referenceTopics | 6 | `#839496` | None | no |
+| `topic` | Topic / Topics | New Topic | no | scratchpad | 1 | `#90EE90` | None | no |
+| `planningDocument` | Planning Document / Planning Documents | New Document | **yes** | — (documents panel) | 1 | `#D2B48C` | None | yes |
 
 TRWEdit3's tab order was People, Places, Items, Events, Factions, Concepts, which these `SortOrder` values reproduce. `New Topic` deliberately fixes TRWEdit3's "New Document" bug for topics.
 
 **Child rules** (all `Manual` ordering):
 
-| Parent | Child | Min | Max | AutoCreate | CreateLabel |
-|---|---|---|---|---|---|
-| universe | series | 0 | ∞ | no | Create Series below |
-| series | book | 0 | ∞ | no | Create Book below |
-| book | chapter | 0 | ∞ | no | Create Chapter below |
-| chapter | scene | 0 | ∞ | no | Create Scene below |
-| scene | storyText | **1** | **1** | **yes** | — |
-| universe | person, place, item, event, faction, concept (one rule each) | 0 | ∞ | no | Create New Person, … |
-| universe | topic | 0 | ∞ | no | Create New Topic |
-| series, book, chapter, scene, person, place, item, event, faction, concept, topic (one rule each) | planningDocument | 0 | ∞ | no | Create New Planning Document |
+| Parent | Child | Min | Max | AutoCreate | ChildDisplay | CreateLabel |
+|---|---|---|---|---|---|---|
+| universe | series | 0 | ∞ | no | Nested | Create Series below |
+| series | book | 0 | ∞ | no | Nested | Create Book below |
+| book | chapter | 0 | ∞ | no | Nested | Create Chapter below |
+| chapter | scene | 0 | ∞ | no | Nested | Create Scene below |
+| scene | storyText | **1** | **1** | **yes** | **EditButton** | — |
+| universe | person, place, item, event, faction, concept (one rule each) | 0 | ∞ | no | Nested | Create New Person, … |
+| universe | topic | 0 | ∞ | no | Nested | Create New Topic |
+| series, book, chapter, scene, person, place, item, event, faction, concept, topic (one rule each) | planningDocument | 0 | ∞ | no | **DocumentsPanel** | Create New Planning Document |
+
+No Topic → Topic rule: the Scratchpad stays flat, as in TRWEdit3.
 
 **Reference types:**
 
@@ -1265,16 +1363,24 @@ TRWEdit3's tab order was People, Places, Items, Events, Factions, Concepts, whic
 
 | Key | Default | Used by |
 |---|---|---|
-| `BeCarefulWithData` | `false` | F-05 warning banner |
+| `IsProtected` | `false` | F-05 production protection |
 | `ManuscriptAuthorName` | `""` (prompt on first export) | F-17 title page |
 | `WordsPerPage` | `350` | F-45, F-47, F-80 |
 | `WordsPerMinute` | `357` | F-45 read time, F-80 |
 | `TypicalBookLength` | `100000` | F-80 assumptions |
 | `SearchLanguage` | `english` | A.8 |
 
+### Blank (`blank`)
+A starting point for building a structure in Advanced settings.
+- **Views:** one Tree view, `main` ("Main").
+- **Node types:** `universe` (root) and `planningDocument` (as above), plus nothing else; the creator adds types in Advanced settings.
+- **Child rules:** universe → planningDocument (DocumentsPanel), so the universe itself can hold notes.
+- **Reference types:** `crossReference` (planningDocument → any).
+- **Tag palette and settings:** the same defaults as TRWEdit3 Classic.
+
 ## A.10 Download / upload format (W-13, W-08)
 
-A universe download is a **single SQLite file using exactly this schema**. It contains one universe and everything that belongs to it: configuration, nodes, all revisions, references, settings, palette, version tags, and the users referenced by `EditedBy`/`CreatedBy` (as `Id` + `DisplayName` only). Autosaves, user preferences, and all [access-control tables](#access-control-server-only) (groups, grants, invites, Identity data) are excluded. `Universes.OwnerUserId` is kept. The local app opens the file directly. Re-upload merge rules are deferred (W-13.4).
+A universe download is a **single SQLite file using exactly this schema**. It contains one universe and everything that belongs to it: configuration, nodes, all revisions, references, settings, palette, version tags, and the users referenced by `EditedBy`/`CreatedBy` (as `Id` + `DisplayName` only). Autosaves, user preferences, `UniverseTemplates`, and all [access-control tables](#access-control-server-only) (groups, grants, invites, Identity data) are excluded. The universe's own structure (views, types, rules) is included, as with all its configuration. `Universes.OwnerUserId` is kept. The local app opens the file directly. Re-upload merge rules are deferred (W-13.4).
 
 ## A.11 Row-level security (PostgreSQL)
 
@@ -1293,8 +1399,12 @@ The server enforces W-03 in the database as a **backstop** behind the app's own 
 
 | Table(s) | Command | Policy |
 |---|---|---|
-| Content tables: `Nodes`, `NodeRevisions`, `DocumentRevisions`, `NodeReferences`, `DocumentVersionTags`, `UniverseSettings`, `TagPalette`, `NodeTypes`, `NodeTypeChildRules` (via `NodeTypes`), `ReferenceTypes`, `ReferenceTypeRules` (via `ReferenceTypes`) | `SELECT` | `UniverseId IN (SELECT UniverseId FROM UniverseAccess WHERE UserId = uid)` |
-| Same tables | `INSERT`, `UPDATE` | `WITH CHECK` / `USING`: the same lookup with `Role >= 2` (Editor); configuration tables require `Role >= 3` (Manager) |
+| Content tables: `Nodes`, `NodeRevisions`, `DocumentRevisions`, `NodeReferences`, `DocumentVersionTags`, `UniverseSettings`, `TagPalette`, and the structure tables `UniverseViews`, `NodeTypes`, `NodeTypeChildRules` (via `NodeTypes`), `ReferenceTypes`, `ReferenceTypeRules` (via `ReferenceTypes`) | `SELECT` | `UniverseId IN (SELECT UniverseId FROM UniverseAccess WHERE UserId = uid)` |
+| Content tables | `INSERT`, `UPDATE` | `WITH CHECK` / `USING`: the same lookup with `Role >= 2` (Editor) |
+| `UniverseSettings`, `TagPalette` | `INSERT`, `UPDATE` | `Role >= 3` (Manager) |
+| Structure tables | `INSERT` | The universe's Owner (`Role = 4`, needed while creating the universe) or admin |
+| Structure tables | `UPDATE` | Admin only (F-111) |
+| `UniverseTemplates` | `SELECT` / write | Every signed-in user can read; only admins write (built-ins are written by the startup refresh, which connects as `reunion_owner`) |
 | `DocumentAutoSaves` | all | `UserId = uid` **and** the universe is readable |
 | `Universes` | `SELECT` | readable via `UniverseAccess`, **or** `current_setting('app.is_admin', true) = 'true'`. Admins see every universe's row (metadata), but the content-table policies have no admin exception, so content stays hidden until an audited self-grant adds a `UniverseAccess` row (W-03.6). |
 | `UniverseGrants` | `SELECT` / write | readable universes, or admin; writes need `Role >= 3` or admin |
@@ -1306,7 +1416,34 @@ The server enforces W-03 in the database as a **backstop** behind the app's own 
 - **Fast:** each query does one indexed lookup in `UniverseAccess` (PostgreSQL turns the `IN (SELECT …)` into a semi-join); evaluating the full grant rules per row would be far slower. The denormalized `UniverseId` on content tables avoids joining through `Nodes`.
 - **Portable model:** the EF model stays provider-neutral; the role setup, `ENABLE ROW LEVEL SECURITY`, and `CREATE POLICY` statements live only in the PostgreSQL migrations assembly (R-14).
 
+**Admin-only structure reads** (F-111.1) are an app-level rule: normal users must be able to read their universe's structure rows, because the UI is built from them. The app simply doesn't offer structure screens to non-admins.
+
 **Tests** (with `Testcontainers.PostgreSql`): a user without access gets zero rows from another user's private universe through EF *and* through raw SQL; a connection without `app.user_id` gets zero rows from every content table; a Viewer can't write; an admin sees universe metadata but no content until self-granting; revoking a grant or group membership removes access in the same transaction.
+
+## A.12 Universe structures and templates
+
+**`UniverseStructure`** is one C# model (in `Core`) for a universe's whole configuration (F-110.1). It's used for every structure operation: template → new universe, Advanced settings editing, copying another universe's structure, saving a universe as a template, admin structure editing, and the importer.
+
+**Contents** (serialized as JSON in `UniverseTemplates.Definition`):
+- `views[]`: `key`, `name`, `icon`, `sortOrder`, `kind`, `filterReferenceTypeKey`.
+- `nodeTypes[]`: `key`, `systemKey`, `isSystem`, names, `hasDocument`, `viewKey`, `sortOrder`, appearance, default tag, `manuscriptRole`.
+- `childRules[]`: `parentKey`, `childKey`, `min`, `max`, `autoCreate`, `ordering`, `childDisplay`, `createLabel`, appearance overrides.
+- `referenceTypes[]` and `referenceRules[]`: `key`, `systemKey`, labels, appearance; rules by source/target type key (null = any).
+- `tagPalette[10]` and `settings{}`: defaults copied into the new universe.
+- Everything references other parts by **template-local keys**, never by database IDs. Creating a universe generates fresh UUIDv7 IDs and maps keys to them; saving a universe as a template maps IDs back to keys.
+
+**Validation** (on every save of a template, before creating a universe, and on admin structure edits):
+1. Exactly one node type with `systemKey = universe`; it has no view and is never a child.
+2. Every key reference (view, type, reference type) resolves; keys are unique within their list.
+3. Every node type is reachable: it has a view, or is the child in at least one rule.
+4. `EditButton` rules have `max = 1` and a document-bearing child type; `min <= max`.
+5. **No auto-create cycles:** following rules with `autoCreate` and `min > 0` from any type must never return to a type already on the path (otherwise creating a node would create children forever).
+6. `Nested` rules under a type whose top-level view isn't a Tree are reported as warnings (they have no effect).
+7. A view's `filterReferenceTypeKey` must name a reference type in the structure.
+
+**Applying a structure to an existing universe** (admin edits, F-111) never deletes rows that history refers to: removed views, types, and reference types are archived (Q-02).
+
+**Built-in definitions** live as embedded resources; on startup the app writes or refreshes the `IsBuiltIn` rows from them (connecting as `reunion_owner` on PostgreSQL). Changes to the definition format bump `DefinitionVersion`, and the app upgrades older stored definitions when reading them.
 
 ---
 
@@ -1316,7 +1453,7 @@ Reference code in the TRWEdit repository: `TRWEdit.Database/CreationScripts.cs` 
 
 ## B.1 Opening the file
 - SQLite, optionally **SQLCipher-encrypted** (password entered at open; blank = unencrypted). A wrong password fails with SQLite error 26 (`SQLITE_NOTADB`).
-- `dbInfo(keyName, keyValue)`: `version` (expect `3.1.4`; older files were upgraded in steps from 1.1 to 3.1.4, see `DatabaseCreator.cs`). The mere **presence** of a `beCareful` row means `BeCarefulWithData = true`.
+- `dbInfo(keyName, keyValue)`: `version` (expect `3.1.4`; older files were upgraded in steps from 1.1 to 3.1.4, see `DatabaseCreator.cs`). The mere **presence** of a `beCareful` row means `IsProtected = true` (F-05).
 - Accept both `.trw3` and `.trwedit` extensions. Open read-only from an isolated temporary copy.
 - Timestamps were written from `DateTime.UtcNow` via Microsoft.Data.Sqlite (TEXT, `yyyy-MM-dd HH:mm:ss.FFFFFFF`); read them as UTC.
 
@@ -1341,10 +1478,10 @@ Every legacy table is append-only. `id` is the **row/revision** ID; `<table>Id` 
 | `crossReferences` | `documentsId` (source document, logical), then exactly one target: an object pair (`seriesRowID`/`seriesId`, `booksRowID`/`booksId`, `chaptersRowID`/`chaptersId`, `scenesRowID`/`scenesId`, `conceptsRowID`/`conceptsId`, `scratchpadsRowID`/`scratchpadsId`) or a document pair (`<table>DocMapId`/`<table>DocMapDocumentID`); `editTime`, `active` | `NodeReferences` of type `crossReference` from the source document's node to the target object's node, or to the target document's node. Each (source, target) pair's history becomes link lifetimes. |
 | `conceptBookLink` | `conceptsId`, `booksId`, `editTime`, `active` | `NodeReferences` of type `appearsIn` (concept → book), with history |
 | `appStyles` | `tag` (key) and `value`. Keys: `Concept`, `Person`, `Place`, `Item`, `Faction`, `Event`, `Series`, `Book`, `Chapter`, `Scene`, `InvalidConcept`, `TagCategory0`–`TagCategory9`, `Category{PlotElement,Concept,Scratchpad,PlotElementDoc,ConceptDoc,ScratchpadDoc}{Foreground,Background}` | Type keys → `NodeTypes.ColorHex`; `TagCategoryN` → `TagPalette` slot N; `Category…` keys are UI chrome (ignore, or use as reference-type appearance) |
-| `dbInfo` | `version`, `beCareful` | `UniverseSettings.BeCarefulWithData` |
+| `dbInfo` | `version`, `beCareful` | `UniverseSettings.IsProtected` |
 
 ## B.4 Algorithm
-1. Create the universe with seed data (A.9), named after the file.
+1. Create the universe from the built-in **TRWEdit3 Classic** template (A.9), named after the file. The importer relies on that template's `SystemKey`s (`series`, `person`, `storyText`, …), so it always uses the built-in definition, never an edited copy.
 2. Build a map **`(legacy table, logical ID) → new node GUID`** for every object table and for every docMap `documentsId`.
 3. For each logical object, read its rows **ordered by `id`**. Each row becomes a revision: `ValidFrom = editTime` (clamped so it always increases), `ValidTo` = the next row's `ValidFrom`, and the last row stays open. `active = 0` → tombstone (`IsDeleted = true`). Parent = the mapped node of the parent's logical ID (series → universe root; story text and planning documents → their owner).
 4. Tags: decode the legacy int as `fill = tag % 10`, `stroke = (tag / 10) % 10`, `shape = (tag / 100) % 10`, `background = (tag / 1000) % 10`.
