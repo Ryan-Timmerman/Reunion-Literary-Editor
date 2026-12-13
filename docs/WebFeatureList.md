@@ -1,0 +1,1124 @@
+# TRWEdit Web — Candidate Feature List
+
+Source: analysis of the **TRWEdit3** WPF project (UI only). The SmithHtmlEditor is treated as one black-box feature (F-41).
+The new data model is specified in this document ([Appendix A](#appendix-a--target-schema-specification)); importing TRWEdit3 files is specified in [Appendix B](#appendix-b--importing-trwedit3-trw3-files).
+
+Target assumptions used for flags: **a brand-new .NET solution** (stack TBD in a future planning session; EF Core likely), **multi-user, collaborative, multi-tenant server hosted in an LXC container (Linux) on Proxmox-style VMs, plus local single-user apps**.
+
+Decisions so far:
+- Data protection is enforced at the **account level**; no per-universe passwords.
+- Multiple documents and tools are handled by **browser tabs and OS window management**: every document and tool gets its own URL.
+- Documents use **browser-supported rich-text editing** (no WPF editor port).
+- WPF-era debugging tools are excluded from the list.
+- **Importing existing `.trw3` files is required** (for testing at minimum), see W-07.
+- **The entire UI is rebuilt from scratch**; UI technology and layout will be planned in a future session. Portability flags describe the *behavior* to rebuild, not code to port.
+- **Two deployment modes:** a hosted multi-user server and local single-user apps, from one data model (R-14).
+- **Schema direction decided:** single `Nodes` table with global IDs, links to node identities, and time-resolved snapshots (see [Target temporal model](#target-temporal-model-proposal)).
+
+> **Schema note:** the new schema models everything as a tree of **nodes** with user-configurable node types that can reference other nodes. The fixed TRWEdit3 types below (Series/Book/Chapter/Scene, the six concept types, Topics) and many behaviors (allowed children, documents per node, tags, cross-references, concept↔book links) become **node-type configuration** rather than hard-coded features. Items marked *(node-type config)* are expected to be expressed that way.
+
+> **For the implementing session:** this file plus the old TRWEdit repository are the only inputs; the ReunionEditor/Uno solution will no longer exist.
+> - **What to build:** the F-xx features with status ✅/🔁/❓ (❌ = don't build), plus the W-xx items marked ✅.
+> - **Data model:** [Appendix A](#appendix-a--target-schema-specification) is authoritative. The "Schema Analysis" section explains *why* each choice was made; where its summary tables differ from Appendix A, Appendix A wins.
+> - **Importer:** [Appendix B](#appendix-b--importing-trwedit3-trw3-files), with the TRWEdit repo's `TRWEdit.Database` project as reference code.
+> - **Still undecided (don't guess; plan first):** tech stack and UI, tenancy (R-03), real-time co-editing (Q-08), offline merge rules (W-13.4).
+
+Items marked *(test)* are behaviors confirmed by the unit tests in `TRWEdit3.Tests` / `TRWEdit.Database.Tests`.
+
+## How to curate
+
+Refer to items by ID. Examples:
+- `keep F-13`, `drop F-106`, `rework F-60: results open the document`
+- `drop F-17.3` (sub-item), `merge F-54 into F-50`, `split F-47`
+- `add: <description>` → I'll assign the next free ID in the right section
+- `defer F-53` → moves to "Later" status
+- Schema recommendations work the same way: `keep R-05`, `drop R-15`, `rework R-07: no ManuscriptRole`
+
+Status values: ❓ Undecided · ✅ Keep · 🔁 Rework · ⏳ Later · ❌ Drop
+Dropped sub-items are struck through (~~like this~~) rather than deleted so the history stays readable.
+
+## Legend
+
+| Flag | Meaning |
+|---|---|
+| 🟢 | **Direct** — standard web UI; ports cleanly |
+| 🟡 | **Rework** — feasible, but relies on a desktop idiom (windows, hotkeys, clipboard, file dialogs, local files) whose mechanism/UX must change |
+| 🔴 | **Hard** — no direct web equivalent: needs a replacement component, new infrastructure, or a Windows-only dependency removed |
+| 👥 | **Multi-user impact** — semantics change with several users/tenants (conflicts, ownership, permissions, attribution) |
+| **Schema** ✔ | The original node schema already stored what this feature needs (assessed before the R-xx decisions; with R-01–R-17 decided, Appendix A covers every feature except tenancy-dependent ones) |
+| **Schema** ◐ | Partly stored; see the linked R-xx recommendation |
+| **Schema** ✘ | Not stored yet; see the linked R-xx recommendation |
+| **Schema** UI | Pure UI/server logic; no persistent data needed |
+
+---
+
+## Summary
+
+| ID | Feature | Area | Port | 👥 | Schema | Status |
+|---|---|---|---|---|---|---|
+| F-01 | Create universe | Universe | 🟡 | 👥 | ✘ R-03 | ❓ |
+| F-02 | Open / switch universe | Universe | 🟡 | 👥 | ✘ R-03 | ❓ |
+| F-03 | Reopen last universe on startup | Universe | 🟢 | | ✘ R-10 | ❓ |
+| F-04 | ~~Password-encrypted universes~~ | Universe | — | | — | ❌ |
+| F-05 | "Be careful with data" warning mode | Universe | 🟢 | | ✘ R-10 | ❓ |
+| F-06 | Start screen (no universe open) | Universe | 🟢 | | UI | ❓ |
+| F-10 | Text Library plot tree | Text Library | 🟢 | | ✔ | ❓ |
+| F-11 | Create / delete plot elements | Text Library | 🟢 | 👥 | ◐ R-01 R-07 | ❓ |
+| F-12 | Edit name / description / tag | Text Library | 🟢 | 👥 | ✔ R-04 | ❓ |
+| F-13 | Drag-drop reorder & re-parent | Text Library | 🟡 | 👥 | ✔ R-02 | ❓ |
+| F-14 | Scene story text (one per scene) | Text Library | 🟢 | | ✔ R-08 | ❓ |
+| F-16 | Plot element context actions | Text Library | 🟡 | | UI | ❓ |
+| F-17 | Export book manuscript | Text Library | 🟡 | | ◐ R-07 R-10 | ❓ |
+| F-18 | Per-element statistics | Text Library | 🟡 | | ✔ R-11 | ❓ |
+| F-20 | Six reference concept categories | Reference Topics | 🟢 | | ✔ R-07 | ❓ |
+| F-21 | Concept list & editing | Reference Topics | 🟢 | 👥 | ✔ | ❓ |
+| F-22 | Concept context actions | Reference Topics | 🟡 | | UI | ❓ |
+| F-23 | Filter concepts by book | Reference Topics | 🟢 | | ◐ R-05 | ❓ |
+| F-24 | Concept ↔ Book linking | Reference Topics | 🟢 | | ◐ R-05 | ❓ |
+| F-25 | Quick Add Concept (F1) | Reference Topics | 🟡 | 👥 | ✔ | ❓ |
+| F-30 | Scratchpad topics | Scratchpad | 🟢 | 👥 | ✔ | ❓ |
+| F-40 | Planning documents on any element | Documents | 🟢 | 👥 | ✔ R-07 | ❓ |
+| F-41 | Rich-text document editor (browser-native) | Documents | 🟡 | 👥 | ✔ | 🔁 |
+| F-42 | Each document in its own browser tab | Documents | 🟢 | | UI | 🔁 |
+| F-43 | Manual save & unsaved-changes prompt | Documents | 🟡 | 👥 | ✔ R-09 | ❓ |
+| F-44 | Autosave & restore on open | Documents | 🟡 | 👥 | ✘ R-10 | ❓ |
+| F-45 | Live word count / pages / read time | Documents | 🟢 | | UI | ❓ |
+| F-46 | Document export | Documents | 🟡 | | UI | ❓ |
+| F-47 | Document version history & diff | Documents | 🟢 | 👥 | ◐ R-04 R-10 | ❓ |
+| F-48 | Quick Open Document (F2) | Documents | 🟡 | | ✔ | ❓ |
+| F-50 | Document's outgoing references | Cross-references | 🟢 | | ◐ R-01 R-05 | ❓ |
+| F-51 | Add reference via type-ahead search | Cross-references | 🟢 | | ◐ R-05 | ❓ |
+| F-52 | Backlinks ("what references this") | Cross-references | 🟢 | | ◐ R-05 | ❓ |
+| F-53 | Auto-suggest references from text | Cross-references | 🟢 | | ✔ | ❓ |
+| F-54 | Find documents referencing an object | Cross-references | 🟢 | | ◐ R-05 | ❓ |
+| F-60 | Global search | Search | 🟡 | 👥 | ✘ R-12 | ❓ |
+| F-70 | Composite visual tags | Tags & appearance | 🟢 | | ✔ | ❓ |
+| F-71 | Tag-colored rows | Tags & appearance | 🟢 | | UI | ❓ |
+| F-72 | Color theme manager | Tags & appearance | 🟢 | 👥 | ✘ R-10 | ❓ |
+| F-80 | Universe statistics | Statistics | 🟢 | | ✔ R-11 R-13 | ❓ |
+| F-81 | Export daily counts (universe) | Statistics | 🟡 | | ✔ R-11 R-13 | ❓ |
+| F-90 | AutoSave manager | Recovery & audit | 🟢 | 👥 | ✘ R-10 | ❓ |
+| F-91 | Delete log viewer | Recovery & audit | 🟢 | 👥 | ✔ R-04 | ❓ |
+| F-92 | Historical document library | Recovery & audit | 🟢 | 👥 | ✔ | ❓ |
+| F-100 | Two-click confirm delete | UI conventions | 🟢 | | UI | ❓ |
+| F-101 | Explicit "Apply" for metadata edits | UI conventions | 🟢 | 👥 | UI R-04 | ❓ |
+| F-102 | Global keyboard shortcuts | UI conventions | 🟡 | | UI | ❓ |
+| F-103 | Tools as separate tabs/pages | UI conventions | 🟢 | | UI | 🔁 |
+| F-104 | Type-ahead pickers ("first N of M") | UI conventions | 🟢 | | UI | ❓ |
+| F-107 | Soft delete everywhere | UI conventions | 🟢 | 👥 | ✔ | ❓ |
+| F-108 | Point-in-time ("as of") reads & time-travel utility | UI conventions | 🟢 | | ✔ R-11 | ✅ |
+
+Implied web/multi-tenant capabilities that TRWEdit3 never needed are listed separately in [W-xx](#implied-web--multi-tenant-capabilities-not-in-trwedit3).
+
+---
+
+## Universe (file-level)
+
+### F-01 Create universe — 🟡 👥
+- F-01.1 File › New… opens a save dialog for a `*.trwedit` file, then asks for an optional password.
+- F-01.2 *(test)* A new universe starts empty: no plot elements, concepts, topics, delete-log entries, or edit history.
+- **Web:** becomes "New universe" inside a tenant; no file dialog. Needs an owner and initial permissions (see W-03).
+
+### F-02 Open / switch universe — 🟡 👥
+- F-02.1 File › Open… picks a `*.trwedit` file; the window title shows the file path.
+- F-02.2 Opening reloads every navigator (Text Library, Reference Topics, Scratchpad) and applies the universe's colors.
+- **Web:** becomes a universe list/picker scoped to the user's tenant(s) and permissions.
+
+### F-03 Reopen last universe on startup — 🟢
+- F-03.1 The last path is stored in local user settings and reopened automatically.
+- **Web:** store "last universe" as a server-side per-user preference.
+
+### F-04 ~~Password-encrypted universes~~ — ❌ Dropped
+- ~~F-04.1 Password prompt on every open/create; SQLCipher encryption.~~
+- **Decision:** data protection is enforced at the account level (W-01–W-03). Encrypted `.trw3` files still matter for **import** (see W-07).
+
+### F-05 "Be careful with data" warning mode — 🟢
+- F-05.1 If the DB carries a `beCareful` flag, the menu bar turns salmon as a warning (e.g. when working on a production copy).
+- F-05.2 *(test)* The flag is off for new universes.
+- **Web:** a banner/theme accent per universe; possibly tie it to environment (staging vs prod) instead.
+
+### F-06 Start screen — 🟢
+- F-06.1 Logo plus "↑ Get Started" hint when no universe is loaded.
+- **Web:** landing/dashboard page listing universes.
+
+---
+
+## Text Library (plot hierarchy)
+
+### F-10 Text Library plot tree — 🟢 · *(node-type config)*
+- F-10.1 Fixed hierarchy: **Universe › Series › Book › Chapter › Scene** (the Universe root is not editable).
+- F-10.2 Each node shows its tag icon, name, and description in gray italics ("Name - description"), with the background tinted by its tag.
+- F-10.3 Nodes with unsaved edits show in orange bold.
+- F-10.4 Scenes show an inline "✏ Edit" button that opens their story text.
+- F-10.5 Selecting a node opens a right-hand "Planning: <name>" panel with its planning documents (F-40) and Export Manuscript / Stats buttons.
+- **Web:** a standard tree component. Load the whole tree eagerly or lazily (the desktop app loads eagerly).
+
+### F-11 Create / delete plot elements — 🟢 👥
+- F-11.1 "▼ Create <ChildType> below" adds a child of the next level. Creating a Scene auto-creates its story-text document.
+- F-11.2 "⌦ Delete <Type>" (two-click confirm, F-100) cascades to all descendants, their documents, cross-references, and (for books) concept-book links.
+- F-11.3 *(test)* New elements are named **"New Series" / "New Book" / "New Chapter" / "New Scene"** with an empty description and tag 0, appended at the end of their siblings. Scenes can't have children; the Universe root can't be edited, deleted, or exported. *(node-type config)*
+- **👥:** a cascading delete while another user edits a child scene needs a policy (block, warn, or soft-delete with restore).
+
+### F-12 Edit name / description / tag — 🟢 👥
+- F-12.1 A bottom editor with tag popup, Name, and Description; an orange **Apply** button appears when dirty (F-101).
+- **👥:** needs optimistic concurrency (row version) to catch two users renaming the same element.
+
+### F-13 Drag-drop reorder & re-parent — 🟡 👥
+- F-13.1 Drag onto a sibling of the same type to reorder (insert after); drag onto a different parent of the same type to move there.
+- F-13.2 Drag onto an element of the parent type (e.g. Scene → Chapter) to move into it at position 0.
+- F-13.3 Live drop indicator: green underline when valid, red background when invalid.
+- F-13.4 Moves are transactional; sort keys are permuted, never created.
+- F-13.5 *(test, regression)* After a move and a reload, the element must appear **only** in its new location (an earlier bug left it in both).
+- **Web:** needs a JS drag-drop library (SortableJS, or a tree with DnD built in), plus keyboard/touch alternatives ("Move up/down/to…"). **👥:** concurrent reorders need server-side validation and a push refresh to other viewers.
+
+### F-14 Scene story text — 🟢 · *(node-type config)*
+- F-14.1 Every scene has exactly one "Story Text" document (purpose `StoryText`), separate from its planning documents.
+- F-14.3 **Schema (decided, R-08):** Story Text is its own document-bearing node type attached to Scene by a child rule with min 1 / max 1 / auto-create; planning documents are a separate node type.
+- F-14.2 Story text is what manuscript export (F-17) and the story word counts (F-80) use.
+
+### F-16 Plot element context actions — 🟡
+- F-16.1 Right-click › "Find documents that reference this" (→ F-54).
+- F-16.2 Right-click › "View Concept List" (books only → F-24 in the concepts-for-book direction).
+- **Web:** right-click menus are possible but non-standard; prefer a "⋯" action menu on each node.
+
+### F-17 Export book manuscript — 🟡
+- F-17.1 Books only: builds an HTML manuscript from all chapters and scenes.
+- F-17.2 Title page: book title, **author name hard-coded as "Bryan Carpenter"**, and "about N words" (rounded to 100 below 10k words, otherwise to 500).
+- F-17.3 Each chapter starts on a new page with "Chapter N"; scenes are separated by a centered "#".
+- F-17.4 Manuscript formatting: Courier New, double-spaced, 0.5" first-line indent, straight quotes → curly quotes, double spaces and non-breaking spaces removed.
+- F-17.5 Output goes to the **clipboard** as rich HTML with a plain-text fallback ("Paste directly into word processor").
+- **Web:** generate a downloadable **.docx** (e.g. OpenXML SDK, which runs on Linux), plus HTML/PDF if wanted, instead of using the clipboard. The author name becomes a per-user or per-universe setting. For large books, run it as a background job.
+
+### F-18 Per-element statistics — 🟡
+- F-18.1 A "Stats" button shows a word-count/pages/read-time summary for the element.
+- F-18.2 "Export Daily Counts" rebuilds historical snapshots per edit day and copies a CSV (one column per child element, story word count) to the **clipboard**.
+- **Web:** offer it as a CSV download, or better, render a chart. Historical reconstruction is expensive, so cache it or run it as a background job.
+
+---
+
+## Reference Topics (worldbuilding concepts)
+
+### F-20 Six reference concept categories — 🟢 · *(node-type config)*
+- F-20.1 Left-side tabs: **People, Places, Items, Events, Factions, Concepts**, each with the same list editor.
+
+### F-21 Concept list & editing — 🟢 👥
+- F-21.1 Grid with Tag, Name, Description columns; each row tinted by its tag.
+- F-21.2 Selecting a row opens a "Planning Documents: <name>" panel (F-40).
+- F-21.3 "✦ Create New <Type>" and "⌦ Delete <Type>". Delete cascades to documents, cross-references, and book links.
+- F-21.4 Name/Description/Tag editor with Apply (same as F-12).
+- F-21.5 *(test)* New concepts are named **"New Person" / "New Place" / "New Item" / "New Event" / "New Faction" / "New Concept"**, with an empty description and tag 0, appended to the end of the list.
+
+### F-22 Concept context actions — 🟡
+- F-22.1 Right-click › "Find all documents referencing this" (→ F-54).
+- F-22.2 Right-click › "Books this concept references…" (→ F-24).
+
+### F-23 Filter concepts by book — 🟢
+- F-23.1 A "Filter" tab lists every book with a checkbox; **Apply** limits all six lists to concepts linked to a checked book.
+- F-23.2 The Filter tab header turns goldenrod while a filter is active.
+- **Web:** a multi-select filter chip/dropdown above the list; remember it per user.
+
+### F-24 Concept ↔ Book linking — 🟢 · *(node-type config)*
+- F-24.1 From a concept: an "Added" and a "Not Added" list of books; "+" adds a link, "⌦" removes it (with an "OK?" confirm).
+- F-24.2 From a book: the same UI, tabbed by concept type, listing concepts.
+- F-24.3 Feeds the book filter (F-23).
+
+### F-25 Quick Add Concept (F1) — 🟡 👥
+- F-25.1 **F1** from the main window or any document editor opens a small non-modal window.
+- F-25.2 Fields: Concept Type, Name, Description, and a full tag editor; a live preview shows how the item will look.
+- F-25.3 Rejects a duplicate name within the same type (case-insensitive), then refreshes all concept lists.
+- **Web:** F1 opens browser help in most browsers, so pick another shortcut (e.g. Ctrl+Shift+K) and use a modal/side drawer. **👥:** do the duplicate check server-side (unique constraint) and push list refreshes to other users.
+
+---
+
+## Scratchpad
+
+### F-30 Scratchpad topics — 🟢 👥 · *(node-type config)*
+- F-30.1 A free-form "Topic" list (Tag / Name / Description grid with tag tinting), with create/delete and a Name/Description/Tag editor.
+- F-30.2 Selecting a topic opens a "Topic Documents" panel (F-40, purpose `ScratchpadDoc`).
+- F-30.3 Deleting a topic cascades to its documents and cross-references.
+- F-30.4 *(test)* New topics are named **"New Document"** (probably meant to be "New Topic"; see Observed Bugs).
+
+---
+
+## Documents & Editor
+
+### F-40 Planning documents on any element — 🟢 👥 · *(node-type config)*
+- F-40.1 Series, Books, Chapters, Scenes, Concepts, and Topics can each own any number of named documents.
+- F-40.2 Per document: inline-editable name (saves on lost focus), "✏ Write" (opens the editor), and "⌦ Delete".
+- F-40.3 "✦ Create New Planning Document" adds one named "New Document".
+
+### F-41 Rich-text document editor (browser-native) — 🟡 👥 · 🔁
+- F-41.1 Today: a WYSIWYG HTML editor (SmithHtmlEditor, WPF-only), used for both editing and read-only viewing (history, autosaves, library).
+- **Decision:** use browser-supported rich-text editing (`contenteditable`-based) instead of porting the WPF editor.
+- F-41.2 Formatting toolbar scope: *to be curated*. The stored HTML only needs paragraphs plus basic inline formatting for manuscript export (F-17) and word counts (F-45).
+- F-41.3 **Imported HTML compatibility:** documents imported from `.trw3` (W-07) carry the old editor's markup quirks (`<P>` casing, `&nbsp;`, nested spans). The import or the editor needs a normalization/sanitization pass, and HTML must be sanitized server-side anyway (XSS) because content is shared between users.
+- F-41.4 Read-only rendering of documents (history, autosave compare, library) is plain HTML display.
+- **👥:** still open: the concurrent-editing strategy (W-04) decides how F-43/F-44/F-47 behave.
+
+### F-42 Each document in its own browser tab — 🟢 · 🔁
+- F-42.1 Today: each document opens in its own page-sized window, and several can be open side by side.
+- F-42.2 Today: reopening an already-open document focuses its existing window.
+- **Decision:** every document has a stable URL and "Write"/"Edit" open it in a new browser tab; side-by-side viewing uses OS window management.
+- F-42.3 *(Optional)* Dedupe: focus an already-open tab for the same document (BroadcastChannel can detect it, but browsers can't reliably focus another tab, so a "this document is already open in another tab" notice is the realistic version).
+
+### F-43 Manual save & unsaved-changes prompt — 🟡 👥
+- F-43.1 "Save Document" button; saving clears the autosave.
+- F-43.2 On close with changes: "Save before quitting?" **Yes** (save) / **No** (keep as autosave) / **Cancel**.
+- F-43.3 "Changed" detection ignores whitespace and letter case (works around editor reformatting).
+- F-43.4 *(test)* Every save creates a **new immutable revision** (the old one is kept for history) and clears that document's autosave.
+- **Web:** `beforeunload` only allows a generic browser prompt, not a 3-way dialog. Continuous autosave-to-draft usually replaces this pattern.
+
+### F-44 Autosave & restore on open — 🟡 👥
+- F-44.1 Every 1 minute, unsaved content goes to a separate autosave slot (only if it changed); the toolbar shows "Autosaved at HH:MM".
+- F-44.2 *(test)* Opening a document that has an autosave asks whether to load the autosave (Yes) or the saved version (No).
+- **Web:** a debounced background save to the server works fine. **👥:** decide whether autosaves are **per user** (private drafts) or shared, and what happens when user B saves while user A has an autosave.
+
+### F-45 Live word count / pages / read time — 🟢
+- F-45.1 Status bar refreshed every second: word count with delta since opening ("12,345 (+250)").
+- F-45.2 Pages at 350 words/page, with delta.
+- F-45.3 Time to read at 357 wpm ("< 1 Minute" … "> 1 day. You really should split up this document").
+- **Web:** compute client-side. Note that the old editor's word counter is culture-aware (it has Chinese-specific counting); make sure server-side stats (F-80) use the same algorithm.
+
+### F-46 Document export — 🟡
+- F-46.1 Plain text to a `.txt` file (save dialog).
+- F-46.2 Plain text to the clipboard.
+- F-46.3 HTML to the clipboard (rich, with plain-text fallback).
+- F-46.4 Manuscript-formatted HTML to the clipboard (same formatting as F-17.4).
+- **Web:** file exports become downloads. Copying to the clipboard works through the async Clipboard API (`ClipboardItem` with `text/html`), but only on HTTPS and on a user gesture.
+
+### F-47 Document version history & diff — 🟢 👥
+- F-47.1 "View History" lists every saved version with Date, Time, Words, and Pages.
+- F-47.2 Editable **Version** label per revision (e.g. "Draft 2", "Sent to editor"), highlighted when set.
+- F-47.3 "Changes" bar per revision showing the unchanged / added / removed proportion versus the previous revision.
+- F-47.4 Tabs: read-only **Contents** of the selected revision, and **Change from Previous** (diff-match-patch pretty HTML).
+- F-47.5 *(Gap: there is no "restore this version" action.)*
+- F-47.6 *(test)* Version labels are stored per revision and persist.
+- **Web:** diff-match-patch exists for .NET and JS. Today it computes diffs for every revision up front; on the web, compute them lazily per selection. **👥:** show *who* made each revision.
+
+### F-48 Quick Open Document (F2) — 🟡
+- F-48.1 **F2** opens a type-ahead search over all document display names (top 10 matches plus total count), then "Open Document".
+- F-48.2 Display text format: **"<ParentType> <ParentName> - <DocumentName>"** (e.g. "Series Stormlight - Outline"), so you can search by owner or document name.
+- **Web:** a Ctrl+K style command palette is the natural equivalent; avoid bare function keys.
+
+---
+
+## Cross-references
+
+> Schema: references fit `DocumentNodeReferences` (a document is a type-12 node), but they need a reference kind to stay separate from concept↔book links (R-05) and globally unique node IDs (R-01). The v4 adapter's cross-reference storage is unimplemented, and the last commit skipped migrating them.
+
+### F-50 Document's outgoing references — 🟢 · *(node-type config)*
+- F-50.1 Each editor has a **References** tab, "What this document references:", listing entries with a type badge (color-coded by category, darker when it points at a *document* rather than an object), tag, object name, document purpose, and document name.
+- F-50.2 "X" removes a reference (two-click confirm).
+- F-50.3 Reference targets can be any plot element, concept, or topic, or any of their documents (22 reference types).
+
+### F-51 Add reference via type-ahead search — 🟢
+- F-51.1 A search box with a popup of up to 25 matches across plot elements, concepts, topics, and all document names; the selected match previews next to the **Add** button.
+- F-51.2 Already-added targets can't be added again.
+- **Web:** today the whole database is queried on every keystroke; debounce and search server-side with an index.
+
+### F-52 Backlinks ("What references this document") — 🟢
+- F-52.1 A read-only list of the documents that reference the current document.
+
+### F-53 Auto-suggest references from text — 🟢
+- F-53.1 An **Auto** button tokenizes the document's plain text, strips punctuation and the most common English words, and matches the remaining words against every referenceable name.
+- F-53.2 A dialog groups the suggestions into tabs (People, Places, Things, Concepts, Events, Factions, Books, Plot Elements, Documents, Other) with checkboxes; OK bulk-adds the checked ones.
+- F-53.3 The common-word stop list is a bundled resource (the most frequent English words) *(test: it loads)*.
+- **Web:** run it server-side; a modal or side panel replaces the window.
+
+### F-54 Find documents referencing an object — 🟢
+- F-54.1 Reached from the plot tree or concept list context menus; opens a list of referencing documents.
+- F-54.2 *(Gap: you can't open a document from this list yet; there's a code comment saying so.)*
+
+---
+
+## Search
+
+### F-60 Global search — 🟡 👥
+- F-60.1 Menu **Search…** opens a non-modal window with search text plus scope checkboxes:
+  - General: Planning Documents, Names and Descriptions
+  - Plot Elements: Series, Books, Chapters, Scenes, Story Text
+  - Concepts: People, Places, Items, Events, Factions, Concepts
+  - Scratchpad: Topics
+- F-60.2 Two result tabs: **Documents** (element type, element name, purpose, document name, excerpt) and **Names and Descriptions**.
+- F-60.3 *(Gap: results are raw auto-generated grids and you can't click through to open them.)*
+- F-60.4 *(test)* Name/description search matches **either** field; document results include an excerpt; deleted items never appear in search or pickers.
+- F-60.5 **Decided (Q-07): searching across every version of every document.** The search UI defaults to **latest versions only**, with an option to include all historical revisions (and deleted items). Historical hits show the revision's date and open that revision read-only, e.g. in the history viewer (F-47) or the time-travel view (F-108).
+- **Web:** the UI is easy. The backend is 🟡 because full-text search was dropped in v4; you'll need a search strategy (PostgreSQL `tsvector`, SQL Server FTS, or an external engine like Meilisearch in its own container). **👥:** results must be filtered by tenant and permissions.
+
+---
+
+## Tags & Appearance
+
+### F-70 Composite visual tags — 🟢 · *(node-type config)*
+- F-70.1 Every plot element, concept, and topic has a tag encoded as 4 digits: **fill color, stroke color, shape, background color** (10 options each).
+- F-70.2 10 shapes: circle, square, diamond, and 7 triangle orientations.
+- F-70.3 Popup tag editor with four visual selectors; the tag icon appears in the tree, grids, reference lists, link managers, and quick-add.
+- **Web:** render tags as inline SVG; the picker becomes a popover.
+
+### F-71 Tag-colored rows — 🟢
+- F-71.1 Rows and tree labels get a translucent background from the tag's background color.
+
+### F-72 Color theme manager — 🟢 👥
+- F-72.1 Tools › Manage Colors: **33** named colors *(test)*: the 6 concept-type colors, 4 plot-level colors, accent/background colors per reference category, and the 10-color tag palette.
+- F-72.2 Each color has a picker and a preview (as text on light, text on black, and as a background); "Default" resets one color, "Set all to Default" resets all, and **Apply Colors** updates the whole UI live.
+- F-72.3 Colors are stored **in the universe file**.
+- F-72.4 *(test)* An unparseable stored color must not break loading: it falls back to the default, and the UI still refreshes.
+- F-72.5 *(test)* Setting a color key that doesn't exist is rejected.
+- **Web:** CSS custom properties, and a native `<input type=color>` or JS picker replaces PixiEditor.ColorPicker (WPF-only). **👥:** decide whether the palette is **per universe** (shared meaning of tag colors) or **per user** (personal theme). Probably the tag palette per universe and the UI theme per user.
+
+---
+
+## Statistics
+
+### F-80 Universe statistics — 🟢
+- F-80.1 Menu **Stats** opens a collapsible tree summary:
+  - word count, pages, and read time for each plot element down the hierarchy
+  - planning document count and words
+  - concept count, documents, and words per concept type
+  - topic count, documents, and words
+  - totals, plus the share of words that is story text vs story plans vs concept plans vs topics
+- F-80.2 An "Assumptions" section: 100k-word book, 350 words/page, 357 wpm (plus a Brandon Sanderson comparison joke).
+- **Web:** a dashboard page; charts are a natural upgrade.
+
+### F-81 Export daily counts (universe) — 🟡
+- F-81.1 Rebuilds a snapshot for every day with edits, then writes `daily.csv` with story/plan words and documents, per-type concept counts, topic counts, and totals.
+- F-81.2 Currently writes **into the process working directory** with no prompt.
+- **Web:** offer it as a CSV download or a progress chart. It's computationally heavy (one full snapshot per day), so precompute or run it as a background job.
+
+---
+
+## Recovery & Audit Tools
+
+### F-90 AutoSave manager — 🟢 👥
+- F-90.1 Tools › Manage AutoSaves lists every pending autosave in the universe.
+- F-90.2 Side-by-side read-only views of the current document and the autosave.
+- F-90.3 "Overwrite current doc with autosave" or "Delete auto save".
+- **👥:** scope it to the user's own autosaves, or show other users' autosaves to admins only.
+
+### F-91 Delete log viewer — 🟢 👥
+- F-91.1 Tools › Show Delete Log: a grid of deletion time and item details (type badge).
+- F-91.2 *(Gap: there's no undelete.)*
+- **👥:** add "deleted by"; restore would be a natural web feature (W-10).
+
+### F-92 Historical document library — 🟢 👥
+- F-92.1 Tools › Show Historical Document Library: three panes: every document that ever existed (type badge, ID, owning object, **[DELETED]** marker), its revisions by edit time and name, and a read-only viewer.
+- F-92.2 Contents are lazy-loaded per revision.
+- **Web:** fine; paginate it, since it lists every document ever. **👥:** limit by permissions.
+
+---
+
+## UI Conventions (cross-cutting)
+
+### F-100 Two-click confirm delete — 🟢
+- F-100.1 The first click turns the button into "CONFIRM?" (or custom text) for 1 second; a second click within that window performs the delete.
+
+### F-101 Explicit "Apply" for metadata edits — 🟢 👥
+- F-101.1 Edits to name/description/tag aren't saved until **Apply** (an orange button that appears only when dirty).
+- **Web:** keep it, or switch to auto-save-on-blur. **👥:** either way, use optimistic concurrency.
+
+### F-102 Global keyboard shortcuts — 🟡
+- F-102.1 F1 opens Quick Add Concept (main window and editors); F2 opens Quick Open Document (main window).
+- **Web:** browsers reserve F1 (and sometimes others); remap and show a shortcut help overlay.
+
+### F-103 Tools as separate tabs/pages — 🟢 · 🔁
+- F-103.1 Today: Search, Stats, Colors, History, Historical Library, element stats, and the reference finder are non-modal windows that can be open alongside the main window.
+- **Decision:** each tool is a routable page (with its context in the URL, e.g. `/universe/{id}/search?q=…`) that can open in its own tab. Small pickers (tag editor, quick add, link managers) stay as in-page dialogs.
+
+### F-104 Type-ahead pickers — 🟢
+- F-104.1 Text box with a popup list showing "Showing first N of M matches" and a red "No results found"; used for concepts, documents, and reference targets.
+
+---
+
+### F-107 Soft delete everywhere — 🟢 👥
+- F-107.1 *(test)* Deleting anything (plot element, concept, topic, document) marks it inactive instead of erasing it; its name and contents are preserved.
+- F-107.2 *(test)* Every deletion writes a delete-log entry with time and object type (shown in F-91).
+- F-107.3 *(test)* Deleted items disappear from lists, search, and pickers, but stay visible in history views (F-92) and point-in-time reads (F-108).
+- **Web:** this is the foundation for undelete (W-10). **👥:** record who deleted it.
+
+### F-108 Point-in-time ("as of") reads — 🟢
+- F-108.1 *(test)* The whole universe can be read **as it existed at any timestamp**: elements, concepts, documents, and links. Items deleted later still show up when you look at an earlier time.
+- F-108.2 *(test)* The list of distinct edit timestamps across the universe is available in order; it drives the daily-count exports (F-18.2, F-81).
+- F-108.3 **Decided (Q-06): expose a "view universe as of <date>" utility**, read-only. It's not a first-class feature, so put it in a secondary spot (e.g. a Tools menu), not the main navigation. Uses:
+  - satisfying curiosity about progress (word counts, how much existed then)
+  - seeing how the universe was structured at a point in time (tree, concepts, links)
+  - tracking down an old idea in a document that was later rewritten or deleted (pairs with all-versions search, F-60.5)
+- F-108.4 The time-travel view should make it obvious it's a historical, read-only view (banner with the date, no edit controls), and allow jumping from an item to its revision history (F-47) or opening the document text as of that date.
+
+## Schema Analysis & Recommendations (R-xx)
+
+Analyzed (historical): the original `ReunionEditor.LocalDb` EF Core project, since superseded (its tables are recorded in [Appendix C](#appendix-c--superseded-reunioneditor-schema-for-the-record)), plus how TRWEdit's EF Core "v4" adapter (`TRWEdit.Database/EfCore/*`) maps TRWEdit3 data onto those same tables.
+
+### Design goals (decided)
+1. **Point-in-time consistency:** the whole universe, including every parent link, reference, and document, can be examined as of any timestamp, and links are always consistent within that snapshot.
+2. **Every node is uniquely addressable** in a single nodes table, regardless of type.
+3. **Correct server-side temporal queries** from the start; no in-memory workarounds.
+4. **Two deployment modes from one model:** a shared multi-user server and local single-user apps.
+5. **Full-text search** in both modes.
+6. Node types, parent/child rules, and reference types are **user-configurable data**, not code.
+7. **References are snapshottable** (configuration is not: node types, child rules, and reference types always show their *current* settings, even in past snapshots; see Q-02) exactly like nodes and documents: a snapshot at `t` shows the links that existed at `t`.
+8. **Offline round trip:** a universe can be downloaded, edited offline in the local app, and re-uploaded (W-13). How offline changes are *merged* is deferred to a future session; the schema only has to make it possible (global IDs, full history, timestamps on everything).
+9. **All timestamps are UTC** in storage and on the wire; conversion to local time happens only in the UI (see [Timestamps](#timestamps-utc)).
+
+### How today's schema falls short of those goals
+- **Revisions without a separate identity.** Each `DocumentNodes` row is a revision (`Id`) of a logical node (`NodeId`), but `NodeId` is allocated as `MAX+1` *per node type*, so it isn't unique in the table, and lookups by `NodeId` alone can cross types.
+- **Links pin revision rows.** `(ParentRowId, ParentNodeId)`, `(NodeArowId, NodeAid)`, and `(DocumentRowId, DocumentId)` point at a specific *revision* of the target. A snapshot at time *t* then shows the child linked to whatever parent revision existed when the **child** was last written, not the parent as it was at *t* (e.g. a renamed parent shows its old name). Pinned rows make snapshots inconsistent rather than consistent.
+- **Node and document revisions are coupled one-to-one** even though they change independently: saving text adds a document revision while the node keeps pointing at the first one.
+- **"Current revision" is computed in memory** (`GroupBy(NodeId)` after `.ToList()`), a temporary workaround for a NuGet issue.
+
+### Target temporal model (summary; full spec in [Appendix A](#appendix-a--target-schema-specification))
+The key rule: **every link references a stable identity (a node ID), never a revision row. Point-in-time consistency comes from resolving every table at the same timestamp `t`.**
+Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means current). A row is visible at `t` when `ValidFrom <= t AND (ValidTo IS NULL OR ValidTo > t)`. A change closes the current row (`ValidTo = now`) and inserts the new one in one transaction.
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `Universes` | `Id`, `TenantId`, `Name`, `CreatedAt`, `CreatedBy` | Scope for everything below (R-03). In local mode: one implicit tenant/user. |
+| `NodeTypes` | `Id`, `UniverseId`, `Name`, `PluralName`, `DefaultNewName`, `HasDocument`, `IsSystem`, appearance (`ColorHex`, `Icon`, default tag as the four R-15 columns), `Navigator`, `SortOrder`, `ManuscriptRole` | R-07. "Document-bearing" is a capability: Story Text and Planning Document are just node types with `HasDocument = true`. **Not versioned** (Q-02): add `IsArchived` instead of deleting, since historical revisions keep referencing the type. |
+| `NodeTypeChildRules` | `Id`, `ParentNodeTypeId`, `ChildNodeTypeId`, **`MinChildren`**, **`MaxChildren`** (NULL = unlimited), `AutoCreate`, `ChildrenOrdering` (Manual/Alphabetical), `CreateLabel`, appearance overrides | Replaces `DocumentChildrenTypes`; unique on `(Parent, Child)`. Scene → Story Text = min 1 / max 1 / auto-create (R-08). |
+| `Nodes` | **`Id`** (globally unique), `UniverseId`, `NodeTypeId`, `CreatedAt`, `CreatedBy` | **Identity only, immutable.** One table for all node types (R-01). A node's type never changes. |
+| `NodeRevisions` | `Id`, `NodeId` → `Nodes`, **`ParentNodeId` → `Nodes`**, `Name`, `Description`, `TagShape`, `TagFill`, `TagStroke`, `TagBackground` (R-15), `Sort` (string fractional key, R-16), `IsDeleted`, `ValidFrom`, `ValidTo`, `EditedBy` | Metadata history. The parent is a *node ID*, so moves are versioned and a snapshot resolves the parent's revision valid at the same `t` (R-02). Delete = closing the last live revision with a tombstone revision (`IsDeleted = true`) so the delete log has time and author. |
+| `DocumentRevisions` | `Id`, `NodeId` → `Nodes`, `Contents` (HTML), `WordCount`, `ValidFrom`, `ValidTo`, `EditedBy` | Content history, **independent of metadata revisions** (R-09, R-13). Only for nodes whose type `HasDocument`. |
+| `DocumentVersionTags` | `Id`, `DocumentRevisionId`, `Text`, `ValidFrom`, `ValidTo`, `EditedBy` | Labels attach to an immutable revision row, which is the one place pinning a revision is correct (F-47.2). |
+| `ReferenceTypes` | `Id`, `UniverseId`, `Name`, `ForwardLabel`, `ReverseLabel`, allowed source/target node types, appearance | R-05: e.g. "references" / "referenced by", "appears in" / "features". **Not versioned** (Q-02); archive rather than delete. |
+| `NodeReferences` | `Id`, `SourceNodeId` → `Nodes`, `TargetNodeId` → `Nodes`, `ReferenceTypeId`, `ValidFrom`, `ValidTo`, `CreatedBy`, `EndedBy` | **Snapshottable** like everything else: each row is one lifetime of a link. Removing a reference closes it (`ValidTo`, `EndedBy`), and re-adding inserts a new row, so a snapshot at `t` returns exactly the links that existed at `t` (goal 7). Unique on `(Source, Target, Type)` where `ValidTo IS NULL`. |
+| `Users`, `DocumentAutoSaves`, `UniverseSettings`, `TagPalette`, `UserPreferences` | see [R-10 schema](#r-10-schema-additions) | |
+
+**Why application-managed `ValidFrom`/`ValidTo` rather than database temporal tables:** EF Core's built-in temporal support (`TemporalAsOf`) is **SQL Server-only**, it wouldn't work in local SQLite apps, and system-versioned tables **don't allow writing past timestamps**, which the `.trw3` importer needs to preserve TRWEdit3's history (W-07.5). The same SQL works on SQLite, PostgreSQL, and SQL Server.
+
+**Indexes that make it fast:** partial/filtered unique index `NodeRevisions(NodeId) WHERE ValidTo IS NULL` (exactly one current revision per node; doubles as an optimistic-concurrency guard, R-04); `NodeRevisions(ParentNodeId, ValidTo)`; `NodeRevisions(NodeId, ValidFrom)` for as-of lookups; the same pattern on `DocumentRevisions` and `NodeReferences`; `Nodes(UniverseId, NodeTypeId)`. Partial indexes are supported by SQLite, PostgreSQL, and SQL Server (filtered index).
+
+**ID type (decided by the offline round trip):** **UUIDv7 GUIDs** for every identity (`Nodes`, revisions, references, node types, reference types, universes, users). Rows created offline can't collide with rows created on the server, so a re-upload never has to renumber anything, and UUIDv7 values are time-ordered so they index well. Revision rows need GUIDs too, not just nodes, because offline revisions are uploaded as rows.
+
+### Recommendations
+
+| ID | Recommendation | Effort | Status |
+|---|---|---|---|
+| R-01 | **Globally unique node identity** in a single `Nodes` table (UUIDv7), separate from revisions; node type is fixed on the identity row. | S | ✅ Decided |
+| R-02 | **All links reference node IDs, never revision rows**; consistency comes from resolving parent, references, and content at the same timestamp. | S | ✅ Decided |
+| R-03 | **Tenancy & universe scoping**: `Universes.TenantId` plus `UniverseId` on nodes, node types, and reference types (child tables inherit scope through `Nodes`). The isolation strategy is deferred; see [Tenancy options](#tenancy-options-r-03-for-a-future-session). Local mode uses one implicit tenant. | S | ⏳ Later |
+| R-04 | **Attribution & concurrency**: `EditedBy` on every revision row; writes fail if the current revision changed since it was read (enforced by the partial unique index). | S | ✅ Decided |
+| R-05 | **`ReferenceTypes` table** plus `ReferenceTypeId` on references; concept↔book links and cross-references become two seeded reference types. | S | ✅ Decided |
+| R-06 | *(Merged into R-07: unique `(Parent, Child)` on `NodeTypeChildRules`.)* | — | — |
+| R-07 | **Node-type & child-rule configuration** (*not versioned*: snapshots use the current configuration, Q-02): `NodeTypes` gets default appearance (color, icon, default tag), naming (`DefaultNewName`, `PluralName`), `HasDocument`, `Navigator`, `SortOrder`, `ManuscriptRole`, `IsSystem`. `NodeTypeChildRules` gets **`MinChildren` / `MaxChildren`**, `AutoCreate`, ordering, create label, and appearance overrides. | S–M | ✅ Decided |
+| R-08 | **Story Text is its own node type** with `HasDocument = true`, attached to Scene via a child rule with min 1 / max 1 / auto-create. Planning Document is likewise a document-bearing node type allowed under many parents with no max. | S | ✅ Decided |
+| R-09 | **Separate content history**: `DocumentRevisions` keyed by `NodeId` with its own validity, independent of metadata revisions; drop `DocumentId`/`DocumentRowId` from nodes. | S | ✅ Decided |
+| R-10 | **New tables for remaining TRWEdit3 data**: `DocumentVersionTags`, `DocumentAutoSaves`, `UniverseSettings`, `TagPalette`, `UserPreferences`, and a minimal `Users`. Detailed in [R-10 schema additions](#r-10-schema-additions). | S | ✅ Decided |
+| R-11 | **Correct server-side temporal queries**: `ValidFrom`/`ValidTo` with the indexes above, translated to SQL by EF Core. No client-side grouping. Find and fix the NuGet issue behind the old workaround rather than working around it. | M | ✅ Decided |
+| R-12 | **Full-text search in both modes** behind one search abstraction: SQLite **FTS5** locally (with `snippet()`/`highlight()`), PostgreSQL **`tsvector` + GIN** with `ts_headline` on the server (or SQL Server Full-Text if that provider is chosen). **Index every document revision** (revisions are immutable, so each is indexed once at save time) plus node names/descriptions, tagged with `NodeId`, `ValidFrom`/`ValidTo`, and a deleted flag, so one index answers both "latest only" (default: `ValidTo IS NULL` and not deleted) and "all versions" queries (Q-07, F-60.5). Maintain the index in the same transaction as the revision write; scope results by tenant/universe and permissions. On PostgreSQL the `tsvector` can be a generated column on `DocumentRevisions`; on SQLite an external-content FTS5 table over `DocumentRevisions`. | M | ✅ Decided |
+| R-13 | **`WordCount` stored on each `DocumentRevision`** (and each autosave) at save time, so statistics are aggregates and there's one word-count algorithm. | S | ✅ Decided |
+| R-14 | **Two providers from one EF model**: SQLite for local single-user apps; a server database for the hosted system (**PostgreSQL recommended** for LXC and its FTS). Keep the model provider-neutral (no provider-specific column types, GUID IDs, app-managed temporal columns); put provider-specific pieces (FTS, partial-index SQL) behind interfaces; use **one migrations assembly per provider**, as EF Core requires. | M | ✅ Decided |
+| R-15 | **Structured tag columns**: `TagShape`, `TagFill`, `TagStroke`, `TagBackground` (small ints 0–9 referencing `TagPalette` slots for the colors) replace the 4-digit int on `NodeRevisions`; `NodeTypes` gets the same four columns for its default tag. The importer decodes the old int (`fill = d0`, `stroke = d1`, `shape = d2`, `background = d3`). | S | ✅ Decided |
+| R-16 | **String fractional sort keys** on `NodeRevisions`, with parent stored as `ParentNodeId` (adjacency list). Built-in hierarchy types were evaluated and rejected for this model; see [R-16 explained](#r-16-sort-keys-explained). | S | ✅ Decided |
+| R-17 | ~~Remove TRWEdit3 assumptions from the ReunionEditor project~~ | — | ⚪ Obsolete: that solution is being replaced by a new one; Appendix A has no legacy assumptions, and legacy mapping lives only in the importer (Appendix B) |
+
+### Timestamps (UTC)
+- **Rule:** every stored timestamp (`ValidFrom`, `ValidTo`, `CreatedAt`, `SavedAt`, `UpdatedAt`) is UTC; APIs exchange UTC (ISO-8601 with `Z`); the UI converts to the viewer's local time for display only.
+- **SQLite (local apps):** SQLite has no datetime type and EF Core stores `DateTime` as text without a time zone. Add a value converter that writes UTC and reads values back as `DateTimeKind.Utc`, and keep a fixed-width format so text ordering equals time ordering (or store Unix milliseconds as `INTEGER`).
+- **PostgreSQL (server):** map to `timestamp with time zone`; Npgsql requires `DateTimeKind.Utc` values for it, which enforces the rule.
+- **Write times come from the server clock** for online edits. Offline edits use the local device's UTC clock; how clock skew affects merging is for the merge session.
+- **"Per day" features use the viewer's time zone:** daily word-count exports (F-18.2, F-81) and "edits on day X" group UTC timestamps by the user's local day, so `UserPreferences` stores the user's IANA time zone (falling back to the browser/OS zone).
+- **Import:** TRWEdit3 wrote `DateTime.UtcNow` (the v4 layer asserts `Kind == Utc`), so imported times are treated as UTC; spot-check a few during import testing.
+
+### R-10 schema additions
+
+| Table | Columns | Versioned? | Features | Notes |
+|---|---|---|---|---|
+| `Users` | `Id`, `DisplayName`, `CreatedAt` | no | W-01, R-04 | Minimal identity for `EditedBy`/`CreatedBy` columns; authentication details belong to the tenancy/auth session. Local apps have one local user; mapping a local user to a server account on upload is a merge-session question. |
+| `DocumentVersionTags` | `Id`, `DocumentRevisionId`, `Text`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-47.2 | Labels attach to an immutable revision row. Versioned so relabeling keeps history. |
+| `DocumentAutoSaves` | `Id`, `NodeId` → `Nodes`, `UserId` → `Users`, `BaseDocumentRevisionId`, `Contents`, `WordCount`, `SavedAt` | no (scratch data) | F-44, F-90 | **One draft per user per document** (unique `NodeId, UserId`). `BaseDocumentRevisionId` records which saved revision the draft started from, so the UI can warn "someone saved a newer version since your draft." Deleted when that user saves. |
+| `UniverseSettings` | `Id`, `UniverseId`, `Key`, `Value`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-05, F-17, F-45, F-80 | Key/value with known keys defined in code: `BeCarefulWithData` (false), `ManuscriptAuthorName`, `WordsPerPage` (350), `WordsPerMinute` (357), `TypicalBookLength` (100,000). Versioned so historical statistics can use the assumptions in force at the time. |
+| `TagPalette` | `Id`, `UniverseId`, `Slot` (0–9), `ColorHex`, `Label`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-70, F-72 | Shared per universe so tag colors mean the same thing for every collaborator. `Label` is new and optional (e.g. "red = needs revision"). Defaults are the TRWEdit3 palette. |
+| `UserPreferences` | `Id`, `UserId`, `Key`, `Value`, `UpdatedAt` | no | F-03, F-23, theme | Known keys: `LastUniverseId`, `TimeZone`, `UiTheme` / color overrides, per-universe book-filter selection (F-23.2). Not part of a universe, so it isn't included in a universe download. |
+
+Where the remaining TRWEdit3 colors go: concept-type and plot-level colors become `NodeTypes.ColorHex`; reference-category accent/background colors become `ReferenceTypes` appearance (R-07, R-05). Only UI chrome colors are a per-user preference.
+
+### Tenancy options (R-03) for a future session
+The schema already scopes everything to a universe, and universes to a tenant (`Universes.TenantId`), so any of these can be chosen later:
+
+| Option | How it works | Pros | Cons |
+|---|---|---|---|
+| **T1 Shared database, tenant column** | All tenants in one database; EF Core global query filters on `TenantId`/`UniverseId`; optionally PostgreSQL **Row-Level Security** as a second guard | Cheapest to run; one migration; cross-tenant admin and reporting are easy | A missed filter leaks data (RLS mitigates); per-tenant backup/restore/delete means filtered dumps; one tenant's load affects others |
+| **T2 Schema per tenant** (PostgreSQL schemas) | One database, one schema per tenant, chosen per request | Stronger separation; per-tenant dump with `pg_dump -n` | EF Core model caching per schema is awkward; migrations run once per schema; little benefit over T1 or T3 |
+| **T3 Database per tenant** | Same server, one database per tenant; connection string resolved per request from a small catalog database | Strong isolation; trivial per-tenant backup, restore, export, and deletion; can move a tenant to another server | Migrations fan out to every database; connection pooling per database; more operational work as tenants grow |
+| **T4 Container (LXC) per tenant** | Full app stack plus database per tenant, provisioned on Proxmox | Strongest isolation; fits the Proxmox deployment; per-tenant versions and resources | Heaviest operations (provisioning, updates, monitoring per tenant); only sensible for a small number of tenants |
+| **Hybrid** | T1 for small or free tenants, T3/T4 for large or sensitive ones | Matches cost to need | Two code paths to test |
+
+Questions for that session: expected number and size of tenants; whether a user can belong to several tenants; per-tenant backup or "delete my data" requirements; the auth approach (W-01); and how universe downloads (W-13) interact with tenant boundaries. The local single-user app is effectively T3 with one tenant.
+
+### R-16 sort keys explained
+**What `Sort` is for.** Siblings under the same parent (chapters in a book, scenes in a chapter, items in a manually ordered list) are displayed in `Sort` order. In TRWEdit3, `Sort` is an integer first set to the row's ID, and a drag-drop move **permutes the existing values among all siblings** (`PlotElementVM.UpdateAfterMove`): moving the last of 20 scenes to the top rewrites the `Sort` of all 20.
+
+**Why that's a problem for the new design.**
+1. **History noise:** in an append-only model every rewritten sibling gets a new revision. One drag-drop creates 20 revisions, 19 of which say nothing meaningful, and they all show up in history and snapshots.
+2. **Concurrent and offline edits collide:** if a user reorders offline while someone on the server adds a scene to the same chapter, both sides have rewritten overlapping rows, so the merge sees conflicts on items nobody actually moved.
+3. **Write amplification:** a large chapter or a long concept list rewrites many rows per move.
+
+**The fix: give each item a key that sorts between its neighbors**, so a move writes exactly one revision (the moved item's).
+
+| Approach | Example | Pros | Cons |
+|---|---|---|---|
+| Integers with gaps | 1000, 2000, 3000; insert between 1000 and 2000 → 1500 | Simple, numeric | Gaps run out after ~10 inserts in the same spot, then siblings must be renumbered (the same problem, just rarer) |
+| Decimal/double midpoint | 1.0, 2.0 → 1.5 → 1.25 → … | Simple | A `double` runs out of precision after ~50 inserts at the same spot; decimals grow without a natural limit |
+| **String fractional index** (recommended; known as "fractional indexing", similar to Jira's LexoRank) | `"a0"`, `"a1"` → insert between → `"a0V"` | **Never runs out**: there's always a string between two others; plain ordinal string comparison; libraries exist for .NET and JS | Keys grow slowly with repeated inserts in the same spot (occasionally rebalance); needs **ordinal/binary collation** (SQLite's default `BINARY` is fine; PostgreSQL needs `COLLATE "C"` on the column) |
+
+**Built-in hierarchy types (evaluated, not chosen).** SQL Server's `hierarchyid` does exactly this kind of between-two-siblings key generation (`parent.GetDescendant(left, right)`), and PostgreSQL's `ltree` extension stores similar label paths. Neither fits this schema:
+1. **They encode the whole path from the root**, not just the position among siblings. Moving a chapter to another book changes the path of the chapter **and every scene, story text, and planning document under it**, so one move rewrites the entire subtree, which is the history-noise and offline-conflict problem again, only bigger.
+2. **Not portable:** `hierarchyid` is SQL Server-only (EF Core maps it only for SQL Server), `ltree` is PostgreSQL-only and doesn't generate in-between labels itself, and SQLite (local apps) has neither. R-14 needs SQLite + a server DB.
+3. **Their main benefit is fast subtree queries**, which the adjacency list (`ParentNodeId`) gets from `WITH RECURSIVE` common table expressions. All three databases support those, and they work as-of any timestamp by filtering each level on `ValidFrom`/`ValidTo`.
+
+**Decision:** keep the parent as `ParentNodeId` (adjacency list) plus a string fractional key for order among siblings. In effect it's `hierarchyid`'s `GetDescendant` behavior for one level only, implemented in the app so it works on every provider. If subtree reads become a bottleneck later, a derived (non-versioned) path or closure table can be added as a cache without changing the history model.
+
+**Implementation details.**
+- `Sort` becomes a string column on `NodeRevisions` (the key is part of the versioned metadata, so snapshots show the order at `t`).
+- **Ties:** two offline users can generate the same key for different items in the same spot; order ties by `NodeId` so every client agrees, and a later edit can separate them.
+- **Alphabetical lists** (child rules with `ChildrenOrdering = Alphabetical`) ignore `Sort` entirely.
+- **Import:** assign keys from TRWEdit3's existing order (e.g. evenly spaced keys).
+- **Rebalancing** (rewriting keys that have grown long) is rare and should be an explicit maintenance action, so it doesn't add history noise during normal editing.
+
+### Open questions (Q-xx)
+
+| ID | Question | Related | Answer |
+|---|---|---|---|
+| Q-01 | Adopt string fractional sort keys (R-16)? | R-16, F-13 | Use built-in DB support if suitable, else fractional keys → **fractional keys** (built-in types encode full paths and aren't portable; see R-16) |
+| Q-02 | Should node types, child rules, and reference types be **versioned** too, so a past snapshot shows the configuration in force then (e.g. "Person" before it was renamed "Character"), or do snapshots always use today's configuration? | R-07, R-05, F-108 | **Current configuration only.** Consequences: types are archived instead of deleted; child-count limits are enforced on write only, so historical snapshots may show counts that break a since-tightened rule; the UI should tolerate that |
+| Q-03 | Attribution & concurrency (R-04): record `EditedBy` on every row, and reject saves made from an out-of-date copy? Or defer the concurrency part to the merge session? | R-04, W-04, W-06 | **Both now** (R-04 ✅) |
+| Q-04 | Import scope (W-07.5): bring over full revision history and deleted items, or current state only? Pending autosaves? | W-07, F-47, F-107 | **Full revision history, deleted items, and cross-references; not autosaves** (see W-07.5) |
+| Q-05 | Structured tag columns (R-15), or keep the 4-digit encoded int? | R-15, F-70 | **Structured columns** (R-15 ✅) |
+| Q-06 | Expose point-in-time browsing ("view universe as of <date>") as a user feature, or keep it internal for statistics and history? | F-108.3 | **Expose as a secondary, read-only utility** for progress curiosity, past structure, and recovering old ideas (F-108.3) |
+| Q-07 | Should full-text search ever cover historical revisions, or only current content? | R-12, F-60 | **UI offers all-versions search, defaulting to latest only** (F-60.5, R-12) |
+| Q-08 | Real-time collaborative editing of the same document (W-04), or one editor at a time? Can be deferred to the UI and merge sessions. | W-04, F-41 | ⏳ Deferred to a future session |
+| Q-09 | Clean up the legacy assumptions in the new project now (R-17)? | R-17 | Obsolete: a brand-new solution replaces ReunionEditor |
+
+### Feature ↔ schema notes
+- **Covered by the target model:** the plot tree, concept lists, topics, planning documents, story text, revision history, soft delete and delete log (tombstone revisions), the historical library, point-in-time statistics (F-108), concept↔book links and cross-references (R-05).
+- **Deferred to future sessions:** tenancy (R-03), real-time co-editing (Q-08 / W-04), offline merge behavior (W-13.4), and UI planning. All other R-xx and Q-xx items are decided.
+- **Default node types seeded per new universe** (system types are marked `IsSystem`; the user can configure the rest):
+
+  | Node type | Allowed under | Min/Max | Document? |
+  |---|---|---|---|
+  | Universe root | — | — | no |
+  | Series | Universe | 0 / ∞ | no |
+  | Book | Series | 0 / ∞ | no |
+  | Chapter | Book | 0 / ∞ | no |
+  | Scene | Chapter | 0 / ∞ | no |
+  | **Story Text** | Scene | **1 / 1, auto-create** | yes |
+  | Person, Place, Item, Event, Faction, Concept | Universe (Reference Topics navigator) | 0 / ∞ | no |
+  | Topic | Universe (Scratchpad navigator) | 0 / ∞ | no |
+  | **Planning Document** | Series, Book, Chapter, Scene, the six concept types, Topic | 0 / ∞ | yes |
+
+  Seeded reference types: **"references" / "referenced by"** (cross-references, F-50–F-54) and **"appears in" / "features"** (concept↔book, F-23/F-24).
+
+## Implied Web / Multi-tenant Capabilities (not in TRWEdit3)
+
+These don't exist in the desktop app; they're listed so they can be curated alongside it.
+
+| ID | Capability | Notes | Status |
+|---|---|---|---|
+| W-01 | User accounts & authentication | ASP.NET Identity and/or OIDC (Keycloak/Authentik can run as another LXC) | ❓ |
+| W-02 | Tenants & membership | Tenant creation, invites, roles (owner/admin/member) | ❓ |
+| W-03 | Universe sharing & permissions | Per-universe roles: owner / editor / commenter / viewer | ❓ |
+| W-04 | Concurrent editing strategy | Locks vs optimistic concurrency vs real-time CRDT (see F-41) | ❓ |
+| W-05 | Presence & live updates | "Who's here / who's editing", push tree and list changes (SignalR) | ❓ |
+| W-06 | Change attribution | "Edited by" in history, delete log, and autosaves | ❓ |
+| W-07 | Import `.trw3` files | **Required** (testing at minimum). See details below. | ✅ |
+| W-08 | Universe backup / export | Full download of a universe for portability; same file format as W-13 | ❓ |
+| W-09 | Tenant administration | Quotas, usage, suspend/delete tenant | ❓ |
+| W-10 | Restore version / undelete | Fills the gaps in F-47.5 and F-91.2 | ❓ |
+| W-11 | Comments / review notes | A common collaborative-writing need; optional | ❓ |
+| W-12 | Responsive / mobile layout | Desktop app assumes a ≥1000px window | ❓ |
+| W-13 | Offline round trip | Download a universe, edit it in the local app, re-upload. **Wanted.** See details below | ✅ |
+
+### W-13 Offline round trip — ✅ Wanted
+- W-13.1 **Download:** export a universe, including its full history, node types, reference types, settings, and palette, as a file the local app opens directly. The natural format is the local app's own SQLite database (same schema, R-14), so "download" is producing a one-universe SQLite file.
+- W-13.2 **Edit offline** in the local single-user app; new rows get UUIDv7 IDs and UTC timestamps, so nothing collides with the server.
+- W-13.3 **Re-upload:** send the file back and apply the offline revisions to the server universe.
+- W-13.4 **Merge behavior is deferred** to a future session: conflicts, user mapping, clock skew, and what happens if the server universe changed meanwhile. The schema supports any approach because every change is an append-only, timestamped, attributed row with a global ID.
+- W-13.5 Related: W-07 (the `.trw3` importer is a one-way cousin of re-upload), W-08 (backup uses the same format), R-16 (fractional sort keys reduce reorder conflicts).
+
+### W-07 Import `.trw3` files — ✅ Required
+- W-07.1 Upload a TRWEdit3 universe file and convert it into a new universe (ReferenceNode tree) in the user's tenant.
+- W-07.2 **Extensions:** the tests create `*.trw3`, but the TRWEdit3 File dialogs filter on `*.trwedit`. Accept both.
+- W-07.3 **Schema versions:** files report a schema version (tests expect `3.1.4`), and the code also has a newer "v4" EF Core schema (`UsesV4Schema`). The importer should detect the version and reject unknown ones with a clear message.
+- W-07.4 **Encrypted files:** universes may be SQLCipher-encrypted (former F-04), so the import form needs a one-time password field used only to decrypt the upload. The Linux container needs a SQLCipher-capable SQLite provider for this.
+- W-07.5 **What to carry over (decided):** everything's current state **plus full revision history** (metadata and document text, original timestamps), **deleted items** (as tombstone revisions, so the delete log and historical library are complete), concept-book links, and **cross-references**. **Not** pending autosaves.
+  - Cross-references must be read from the v3 `crossReferences` table, because the v4 EF Core adapter never implemented them. Each TRWEdit3 reference (one of 22 types: object or object's document) becomes a `NodeReferences` row of type "references" from the source document's node (Story Text / Planning Document) to the target node, which is either the object itself or its document node.
+  - Concept-book links become `NodeReferences` of type "appears in", with their own history.
+  - History rows get `ValidTo` = the next revision's `ValidFrom`, and the current row stays open.
+- W-07.6 **HTML normalization** of imported documents (see F-41.3).
+- W-07.7 Import report: counts per type, warnings for anything skipped or unmappable, and a verification step (word counts before vs after) so the import is useful as a test.
+- W-07.8 Large files: run the import as a background job with progress; set upload size limits. Uploaded files are untrusted SQLite databases, so open them read-only in an isolated temp location.
+- W-07.9 **ID mapping:** TRWEdit3 IDs are per type (Series #3 and Concept #3 can coexist), so the importer builds a `(legacy type, legacy ID) → new Node GUID` map and uses it for parents, documents, concept-book links, and cross-references.
+- W-07.10 **Preserve history timestamps:** TRWEdit3 revisions are imported as `NodeRevisions` / `DocumentRevisions` with their original edit times as `ValidFrom`, and the next revision's time as `ValidTo`. This is why the schema uses application-managed validity rather than DB temporal tables (R-11).
+- W-07.11 **Structural mapping:** each imported universe gets the default node types and reference types (see [Feature ↔ schema notes](#feature--schema-notes)); a scene's `StoryText` document becomes its Story Text child node; every other document becomes a Planning Document child node.
+- W-07.12 Imports work in both deployment modes (server upload and opening a file in the local app).
+- Related existing code: `DataMigrator` project.
+
+---
+
+## Hosting Flags (Linux LXC)
+
+> **UI technology:** the existing UIs (TRWEdit3 WPF and the Uno template in ReunionEditor) are being discarded; the new UI will be planned from scratch in a future session. Flags on F-41 (rich text) and F-42 (per-document tabs) assume a browser-based client and should be revisited once that plan picks a technology. Local single-user apps (R-14) may need their own equivalents.
+
+
+Things in TRWEdit3 that can't run in a Linux container as-is:
+- **SmithHtmlEditor** (WPF) → replaced by browser-native rich text (F-41).
+- **PixiEditor.ColorPicker** (WPF) → replace (F-72).
+- **System.Windows.Clipboard / WinForms SaveFileDialog / MessageBox** → browser downloads, Clipboard API, and web dialogs (F-17, F-18, F-46, F-81).
+- **Local user settings** (`LastSavePath`) → server-side preferences (F-03).
+- **Writing files to the working directory** (`daily.csv`) → never in a container (F-81).
+- **SQLCipher** is only needed by the importer (W-07.4), to decrypt uploaded encrypted files.
+- Portable as-is: HtmlAgilityPack, DiffMatchPatch, and EF Core all run on Linux.
+
+## Observed Bugs (don't carry over)
+
+- Global search: the **Events** filter is wired to the *Items* checkbox (both doc and name searches).
+- Global search: the **Topics** and **Names and Descriptions** checkboxes have no effect.
+- Color manager: the Scratchpad *background* entry uses the *accent* key (`Category("Scratchpad", true)` appears twice).
+- Quick Add Concept: when the prompt is already open, it focuses that window and then opens a second one anyway (missing `return`).
+- Manuscript title page: the author name is hard-coded.
+- New scratchpad topics default to the name "New Document" instead of something like "New Topic" (F-30.4).
+- The File › New/Open dialogs use `*.trwedit`, while tests and existing files use `.trw3` (W-07.2).
+
+---
+
+# Appendix A — Target Schema Specification
+
+This appendix is the **authoritative, self-contained specification** of the new data model. It's written to be stack-neutral; notes for EF Core (the likely choice) are marked *EF:*. Nothing here depends on the ReunionEditor solution, which will be deleted; its old schema is summarized in Appendix C for the record only. The final stack is decided in a future planning session.
+
+## A.1 Conventions
+
+| Topic | Rule |
+|---|---|
+| Identifiers | Every identity column is a **UUIDv7** (`Guid`), generated by the application (not the DB) so offline clients can create rows. *EF:* `Guid.CreateVersion7()` (.NET 9+); mark keys `ValueGeneratedNever`. SQLite stores GUIDs as TEXT by default; canonical UUIDv7 text sorts in time order. |
+| Timestamps | **UTC everywhere** (see [Timestamps](#timestamps-utc)). Column type: PostgreSQL `timestamptz`; SQLite TEXT in a fixed-width ISO-8601 format with a converter that reads values as `DateTimeKind.Utc` (or INTEGER Unix ms). |
+| Validity | Versioned tables use a half-open interval **[`ValidFrom`, `ValidTo`)**; `ValidTo = NULL` means current. Visible at `t` ⇔ `ValidFrom <= t AND (ValidTo IS NULL OR ValidTo > t)`. |
+| One write = one timestamp | Every row written by a single user action (e.g. deleting a subtree) uses the **same** `now`, inside **one transaction**. |
+| Monotonic per row chain | A new revision's `ValidFrom` must be greater than the previous revision's `ValidFrom`; if the clock says otherwise, use previous + 1 tick. |
+| Attribution | Every versioned row has `EditedBy` (→ `Users.Id`); reference rows have `CreatedBy` / `EndedBy`. |
+| Strings | Names are NOT NULL (empty allowed for descriptions). HTML document content is NOT NULL (empty string for a new document). |
+| Soft delete | Nothing user-visible is ever hard-deleted; see A.4. |
+| Configuration tables | `NodeTypes`, `NodeTypeChildRules`, `ReferenceTypes`, `ReferenceTypeRules` are **not versioned** (Q-02). Once any node or reference uses them they are archived (`IsArchived`), never deleted. |
+
+## A.2 Tables
+
+Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK = foreign key, ∅ = nullable.
+
+### Identity, scope, and users
+
+**`Users`** — minimal identity for attribution (authentication is designed in the tenancy/auth session).
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `DisplayName` | text | |
+| `CreatedAt` | ts | |
+
+**`Universes`** — one row per universe; the universe's *name and description* live on its root node's revisions.
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `TenantId` | uuid ∅ | Opaque until tenancy is designed (R-03); NULL in local mode. |
+| `RootNodeId` | uuid FK → `Nodes` | The node of the system type "Universe". |
+| `CreatedAt` | ts | |
+| `CreatedBy` | uuid FK → `Users` | |
+
+### Configuration (not versioned)
+
+**`NodeTypes`**
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `UniverseId` | uuid FK → `Universes` | Types are per universe. |
+| `SystemKey` | text ∅ | Stable key for seeded types (`universe`, `series`, `book`, `chapter`, `scene`, `storyText`, `person`, `place`, `item`, `event`, `faction`, `concept`, `topic`, `planningDocument`); NULL for user-created types. Unique per universe when not NULL. Code may rely on `SystemKey`, never on names. |
+| `IsSystem` | bool | System types (`universe`, `storyText`, `planningDocument`) can be renamed and recolored but not archived. |
+| `Name` | text | Singular display name ("Person"). |
+| `PluralName` | text | "People". |
+| `DefaultNewName` | text | Name given to new nodes ("New Person"). |
+| `HasDocument` | bool | Nodes of this type carry rich-text content (`DocumentRevisions`). |
+| `Navigator` | int (enum) | Where nodes appear: `0 Hidden`, `1 TextLibrary` (tree), `2 ReferenceTopics` (tabbed lists), `3 Scratchpad` (list), `4 DocumentsPanel` (listed in the owner's documents panel). New values may be added for user-defined areas. |
+| `SortOrder` | int | Order of types within a navigator (e.g. tab order). |
+| `ColorHex` | text | Type color (`#RRGGBB` or `#AARRGGBB`). |
+| `Icon` | text ∅ | Icon name, UI-defined. |
+| `DefaultTagShape`, `DefaultTagFill`, `DefaultTagStroke`, `DefaultTagBackground` | int (0–9) | Default tag for new nodes (A.7). |
+| `ManuscriptRole` | int (enum) | `0 None`, `1 Manuscript` (the export root, e.g. Book), `2 Chapter` (new page + "Chapter N"), `3 Section` (separated by "#"), `4 Text` (contributes its document). |
+| `IsArchived` | bool | Hidden from "create" menus; existing nodes still display. |
+
+**`NodeTypeChildRules`** — which types may be children of which, and how many.
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `ParentNodeTypeId` | uuid FK → `NodeTypes` | |
+| `ChildNodeTypeId` | uuid FK → `NodeTypes` | Unique together with `ParentNodeTypeId`. |
+| `MinChildren` | int | Default 0. |
+| `MaxChildren` | int ∅ | NULL = unlimited. |
+| `AutoCreate` | bool | Create `MinChildren` children automatically when the parent is created. |
+| `ChildrenOrdering` | int (enum) | `0 Manual` (by `Sort`), `1 Alphabetical` (by `Name`, ignores `Sort`). |
+| `CreateLabel` | text ∅ | Button text, e.g. "Create Chapter below"; UI default if NULL. |
+| `ColorHex`, `Icon` | text ∅ | Optional appearance overrides for children in this context. |
+
+**`ReferenceTypes`**
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `UniverseId` | uuid FK → `Universes` | |
+| `SystemKey` | text ∅ | `crossReference`, `appearsIn` for seeded types. |
+| `Name` | text | |
+| `ForwardLabel` | text | Shown on the source: "references", "appears in". |
+| `ReverseLabel` | text | Shown on the target: "referenced by", "features". |
+| `ColorHex`, `Icon` | text ∅ | Appearance. |
+| `IsArchived` | bool | |
+
+**`ReferenceTypeRules`** — allowed endpoints; a reference type with no rules allows any pair.
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `ReferenceTypeId` | uuid FK → `ReferenceTypes` | |
+| `SourceNodeTypeId` | uuid ∅ FK → `NodeTypes` | NULL = any type. |
+| `TargetNodeTypeId` | uuid ∅ FK → `NodeTypes` | NULL = any type. |
+
+### Versioned content
+
+**`Nodes`** — immutable identity of every object, in one table for all types.
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `UniverseId` | uuid FK → `Universes` | |
+| `NodeTypeId` | uuid FK → `NodeTypes` | Never changes. |
+| `CreatedAt` | ts | Equals the first revision's `ValidFrom`. |
+| `CreatedBy` | uuid FK → `Users` | |
+
+**`NodeRevisions`** — metadata history.
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `NodeId` | uuid FK → `Nodes` | |
+| `ParentNodeId` | uuid ∅ FK → `Nodes` | NULL only for the universe root. Always a node ID, never a revision ID (R-02). |
+| `Name` | text | |
+| `Description` | text | |
+| `TagShape`, `TagFill`, `TagStroke`, `TagBackground` | int (0–9) | A.7. |
+| `Sort` | text | Fractional key among siblings (A.6). PostgreSQL: `COLLATE "C"`. |
+| `IsDeleted` | bool | Tombstone revision (A.4). |
+| `ValidFrom` | ts | |
+| `ValidTo` | ts ∅ | |
+| `EditedBy` | uuid FK → `Users` | |
+
+**`DocumentRevisions`** — content history for nodes whose type `HasDocument`, independent of metadata revisions.
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `NodeId` | uuid FK → `Nodes` | |
+| `ContentHtml` | text | Sanitized HTML. |
+| `PlainText` | text | Text extracted at save time; feeds FTS and exports. |
+| `WordCount` | int | Computed at save time with the one shared algorithm (R-13). |
+| `ValidFrom` | ts | |
+| `ValidTo` | ts ∅ | |
+| `EditedBy` | uuid FK → `Users` | |
+
+**`DocumentVersionTags`** — user labels on a specific revision (F-47.2).
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `DocumentRevisionId` | uuid FK → `DocumentRevisions` | Pinning a revision is intended here. |
+| `Text` | text | |
+| `ValidFrom`, `ValidTo` | ts, ts ∅ | Relabeling closes the old label row; removing a label just closes it. |
+| `EditedBy` | uuid FK → `Users` | |
+
+**`NodeReferences`** — typed, snapshottable links. Each row is one lifetime of a link.
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `SourceNodeId` | uuid FK → `Nodes` | For cross-references: the document-bearing node that references something. |
+| `TargetNodeId` | uuid FK → `Nodes` | |
+| `ReferenceTypeId` | uuid FK → `ReferenceTypes` | |
+| `ValidFrom` | ts | |
+| `ValidTo` | ts ∅ | Set when the link is removed or an endpoint is deleted. |
+| `CreatedBy` | uuid FK → `Users` | |
+| `EndedBy` | uuid ∅ FK → `Users` | |
+
+**`UniverseSettings`** (versioned key/value)
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `UniverseId` | uuid FK → `Universes` | |
+| `Key` | text | Known keys and defaults in A.9. |
+| `Value` | text | Invariant-culture string. |
+| `ValidFrom`, `ValidTo` | ts, ts ∅ | |
+| `EditedBy` | uuid FK → `Users` | |
+
+**`TagPalette`** (versioned)
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `UniverseId` | uuid FK → `Universes` | |
+| `Slot` | int (0–9) | |
+| `ColorHex` | text | |
+| `Label` | text ∅ | Optional meaning, e.g. "needs revision". |
+| `ValidFrom`, `ValidTo` | ts, ts ∅ | |
+| `EditedBy` | uuid FK → `Users` | |
+
+### Not versioned
+
+**`DocumentAutoSaves`** — one private draft per user per document.
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `NodeId` | uuid FK → `Nodes` | Unique together with `UserId`. |
+| `UserId` | uuid FK → `Users` | |
+| `BaseDocumentRevisionId` | uuid FK → `DocumentRevisions` | Revision the draft started from; if it's no longer current, warn that someone saved since. |
+| `ContentHtml` | text | |
+| `WordCount` | int | |
+| `SavedAt` | ts | |
+
+**`UserPreferences`** — per user, outside any universe (not included in downloads).
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `UserId` | uuid FK → `Users` | Unique together with `Key`. |
+| `Key` | text | `LastUniverseId`, `TimeZone` (IANA), `UiTheme`, `BookFilter:{UniverseId}`, … |
+| `Value` | text | |
+| `UpdatedAt` | ts | |
+
+## A.3 Indexes and constraints
+
+| Table | Index / constraint | Purpose |
+|---|---|---|
+| `NodeRevisions` | **unique `(NodeId)` WHERE `ValidTo IS NULL`** | Exactly one current revision per node; optimistic-concurrency guard (R-04). *EF:* `.HasIndex(x => x.NodeId).IsUnique().HasFilter(...)` (filter SQL is provider-specific). |
+| `NodeRevisions` | `(NodeId, ValidFrom)` | As-of lookup of one node. |
+| `NodeRevisions` | `(ParentNodeId, ValidTo)` | Current children; as-of children with a `ValidFrom` range filter. |
+| `DocumentRevisions` | unique `(NodeId)` WHERE `ValidTo IS NULL`; `(NodeId, ValidFrom)` | Same pattern. |
+| `NodeReferences` | unique `(SourceNodeId, TargetNodeId, ReferenceTypeId)` WHERE `ValidTo IS NULL`; `(SourceNodeId, ValidTo)`; `(TargetNodeId, ValidTo)` | No duplicate live links; fast outgoing links and backlinks. |
+| `DocumentVersionTags` | unique `(DocumentRevisionId)` WHERE `ValidTo IS NULL` | One live label per revision. |
+| `UniverseSettings` | unique `(UniverseId, Key)` WHERE `ValidTo IS NULL` | |
+| `TagPalette` | unique `(UniverseId, Slot)` WHERE `ValidTo IS NULL` | |
+| `Nodes` | `(UniverseId, NodeTypeId)` | Lists by type. |
+| `NodeTypes` | unique `(UniverseId, SystemKey)` WHERE `SystemKey IS NOT NULL` | |
+| `NodeTypeChildRules` | unique `(ParentNodeTypeId, ChildNodeTypeId)` | |
+| `DocumentAutoSaves` | unique `(NodeId, UserId)` | |
+| `UserPreferences` | unique `(UserId, Key)` | |
+
+Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Server.
+
+## A.4 Write rules (one transaction, one `now`)
+
+"Close" sets `ValidTo = now` on the current row. "Insert revision" copies the current row, applies the change, and sets `ValidFrom = now`, `ValidTo = NULL`.
+
+| Action | Rows written |
+|---|---|
+| **Create universe** | `Universes`; root `Nodes` + `NodeRevisions` (system type `universe`); seed configuration, palette, and settings (A.9). |
+| **Create node** | Validate the child rule: the parent type allows the child type, and `MaxChildren` isn't exceeded (counting non-deleted children of that type at `now`). Insert `Nodes` + first `NodeRevisions` (`Name = DefaultNewName`, default tag, `Sort` after the last sibling). If the type `HasDocument`, insert an empty `DocumentRevisions` row. Then, for each child rule of the new type with `AutoCreate` and `MinChildren > 0`, create that many children recursively (e.g. Scene → Story Text). |
+| **Edit metadata** (name, description, tag) | Optimistic check: the client sends the revision ID it edited; close it with `UPDATE … WHERE Id = @expected AND ValidTo IS NULL`. Zero rows affected → conflict error. Then insert the new revision. |
+| **Move / reorder** | Close + insert a revision for **the moved node only**, with the new `ParentNodeId` and/or `Sort` (A.6). Validate the child rule on the new parent and reject cycles (the new parent may not be the node itself or one of its descendants). |
+| **Save document** | Optimistic check against the client's base `DocumentRevisions.Id`; close it; insert a new revision with sanitized HTML, `PlainText`, and `WordCount`. Delete that user's `DocumentAutoSaves` row. Update the search index (A.8). |
+| **Autosave** | Upsert the user's `DocumentAutoSaves` row (only if the content changed). No revision. |
+| **Delete node** | For the node **and every non-deleted descendant**: close the current revision and insert a tombstone revision (`IsDeleted = true`, other columns copied). Close every live `NodeReferences` row whose source or target is any of those nodes (`EndedBy` = user). Document revisions stay as they are, so the content remains readable in history. Reject the delete if it would leave a parent below a child rule's `MinChildren` (e.g. deleting a Story Text on its own). |
+| **Add reference** | Validate `ReferenceTypeRules`; insert `NodeReferences`. The unique live index rejects duplicates. |
+| **Remove reference** | Close the live row (`ValidTo`, `EndedBy`). |
+| **Label a revision** | Close the live label for that revision (if any) and insert the new one. |
+| **Change setting / palette slot** | Close + insert. |
+| **Undelete** *(W-10, optional)* | Close the tombstone and insert a revision with `IsDeleted = false`; references are *not* restored automatically. |
+
+Derived data, not stored: the **delete log** (F-91) is every tombstone revision (time, node, type, `EditedBy`). The **historical library** (F-92) is every document-bearing node with its `DocumentRevisions` and `NodeRevisions`.
+
+## A.5 Query patterns
+
+Universe snapshot at `@t` (for "current", use `ValidTo IS NULL` instead of the `@t` predicate):
+
+```sql
+-- live nodes at @t
+SELECT n.Id, n.NodeTypeId, r.*
+FROM Nodes n
+JOIN NodeRevisions r ON r.NodeId = n.Id
+WHERE n.UniverseId = @u
+  AND r.ValidFrom <= @t AND (r.ValidTo IS NULL OR r.ValidTo > @t)
+  AND r.IsDeleted = 0;
+
+-- subtree of @root at @t (adjacency list + recursive CTE; works on SQLite, PostgreSQL, SQL Server)
+WITH RECURSIVE tree AS (
+  SELECT r.NodeId, r.ParentNodeId, r.Name, r.Sort, 0 AS Depth
+  FROM NodeRevisions r
+  WHERE r.NodeId = @root
+    AND r.ValidFrom <= @t AND (r.ValidTo IS NULL OR r.ValidTo > @t) AND r.IsDeleted = 0
+  UNION ALL
+  SELECT c.NodeId, c.ParentNodeId, c.Name, c.Sort, tree.Depth + 1
+  FROM NodeRevisions c JOIN tree ON c.ParentNodeId = tree.NodeId
+  WHERE c.ValidFrom <= @t AND (c.ValidTo IS NULL OR c.ValidTo > @t) AND c.IsDeleted = 0
+)
+SELECT * FROM tree ORDER BY Depth, Sort, NodeId;
+
+-- references and document content at @t: the same validity predicate on NodeReferences / DocumentRevisions
+```
+
+- **Sibling order:** `ORDER BY Sort, NodeId` (the `NodeId` tie-break makes every client agree), or by `Name` when the child rule is `Alphabetical`.
+- **Edit timeline** (F-108.2, daily exports): the distinct `ValidFrom` values across `NodeRevisions`, `DocumentRevisions`, and `NodeReferences` for the universe, grouped by the viewer's local day.
+- **Statistics** (F-80): sums of `DocumentRevisions.WordCount` for revisions valid at `@t`, grouped by node type and subtree.
+- *EF:* simple snapshots translate as plain LINQ with the validity predicate. The recursive CTE needs raw SQL (`FromSql`) or a per-level loop.
+
+## A.6 Sort keys (fractional indexing)
+
+- `Sort` is a string over the digit alphabet `0-9A-Za-z` (62 characters in ASCII order), compared **ordinally** (byte order). PostgreSQL columns need `COLLATE "C"`; SQLite's default `BINARY` collation already works; SQL Server needs a binary collation such as `Latin1_General_BIN2`.
+- Use the published "fractional indexing" algorithm (David Greenspan, *Implementing Fractional Indexing*; reference implementation: the `fractional-indexing` npm package; .NET ports exist). It provides `KeyBetween(a, b)`, where `a`/`b` may be null (start/end), plus `NKeysBetween` for bulk inserts.
+- Insert at the end: `KeyBetween(lastSibling, null)`. Insert at the start: `KeyBetween(null, firstSibling)`. Move between X and Y: `KeyBetween(X.Sort, Y.Sort)`.
+- Equal keys (possible with offline edits) are allowed; `NodeId` breaks ties.
+- Rebalancing (rewriting long keys for all siblings) is an explicit maintenance action only.
+- The same key generation must exist in the server and the local app (and in the browser client if it computes keys optimistically).
+
+## A.7 Tags
+
+A tag is four small integers, each 0–9:
+- `TagFill`, `TagStroke`, `TagBackground` → colors from `TagPalette` slots.
+- `TagShape` → `0` circle, `1` square, `2` diamond, `3` triangle up, `4` triangle down, `5` triangle right, `6` triangle left, `7` right triangle with the right angle at bottom-left, `8` right angle at bottom-right, `9` right angle at top-left.
+- Display (from TRWEdit3): a 15×15 shape filled with the fill color and a 2px stroke in the stroke color, on a background of the background color. Rows and labels are tinted with a translucent version of the background color.
+- Background slot `0` (white by default) effectively means "no highlight".
+
+## A.8 Full-text search
+
+One search abstraction with two implementations (R-12). Both index **every** `DocumentRevisions` row (revisions are immutable, so each is indexed once) and every `NodeRevisions` name/description.
+
+| | SQLite (local) | PostgreSQL (server) |
+|---|---|---|
+| Documents | FTS5 external-content table over `DocumentRevisions(PlainText)` with `tokenize = 'porter unicode61'`; rows added in the same transaction as the revision | Generated column `SearchVector tsvector GENERATED ALWAYS AS (to_tsvector('english', PlainText)) STORED` + GIN index |
+| Names/descriptions | FTS5 table over `NodeRevisions(Name, Description)` | Generated `tsvector` on `NodeRevisions` (Name weight `A`, Description `B`) + GIN |
+| Snippets/highlight | `snippet()`, `highlight()` | `ts_headline()` |
+| Ranking | `bm25()` | `ts_rank_cd()` |
+
+- **"Latest only" (default):** join to revisions with `ValidTo IS NULL` whose node's current revision isn't deleted.
+- **"All versions":** no validity filter; group hits by node, show each matching revision's `ValidFrom`, and mark deleted nodes.
+- Always filter by universe (and by tenant and permissions on the server).
+- Start with English (porter stemming), matching TRWEdit3; a per-universe language is the `SearchLanguage` setting.
+
+## A.9 Seed data for a new universe
+
+**Node types** (colors from TRWEdit3's defaults; default tag 0/0/0/0 for all):
+
+| SystemKey | Name / Plural | DefaultNewName | HasDocument | Navigator | SortOrder | ColorHex | ManuscriptRole | IsSystem |
+|---|---|---|---|---|---|---|---|---|
+| `universe` | Universe / Universes | (universe name) | no | Hidden | 0 | — | None | yes |
+| `series` | Series / Series | New Series | no | TextLibrary | 1 | `#FFBB6655` | None | no |
+| `book` | Book / Books | New Book | no | TextLibrary | 2 | `#FFCC8877` | Manuscript | no |
+| `chapter` | Chapter / Chapters | New Chapter | no | TextLibrary | 3 | `#FFEEAA99` | Chapter | no |
+| `scene` | Scene / Scenes | New Scene | no | TextLibrary | 4 | `#FFFFCCBB` | Section | no |
+| `storyText` | Story Text / Story Texts | Story Text | **yes** | Hidden (opened from its scene) | 5 | `#FFFFCCBB` | Text | yes |
+| `person` | Person / People | New Person | no | ReferenceTopics | 1 | `#859900` | None | no |
+| `place` | Place / Places | New Place | no | ReferenceTopics | 2 | `#2AA198` | None | no |
+| `item` | Item / Items | New Item | no | ReferenceTopics | 3 | `#CB4B16` | None | no |
+| `event` | Event / Events | New Event | no | ReferenceTopics | 4 | `#DC322F` | None | no |
+| `faction` | Faction / Factions | New Faction | no | ReferenceTopics | 5 | `#B58900` | None | no |
+| `concept` | Concept / Concepts | New Concept | no | ReferenceTopics | 6 | `#839496` | None | no |
+| `topic` | Topic / Topics | New Topic | no | Scratchpad | 1 | `#90EE90` | None | no |
+| `planningDocument` | Planning Document / Planning Documents | New Document | **yes** | DocumentsPanel | 1 | `#D2B48C` | None | yes |
+
+TRWEdit3's tab order was People, Places, Items, Events, Factions, Concepts, which these `SortOrder` values reproduce. `New Topic` deliberately fixes TRWEdit3's "New Document" bug for topics.
+
+**Child rules** (all `Manual` ordering):
+
+| Parent | Child | Min | Max | AutoCreate | CreateLabel |
+|---|---|---|---|---|---|
+| universe | series | 0 | ∞ | no | Create Series below |
+| series | book | 0 | ∞ | no | Create Book below |
+| book | chapter | 0 | ∞ | no | Create Chapter below |
+| chapter | scene | 0 | ∞ | no | Create Scene below |
+| scene | storyText | **1** | **1** | **yes** | — |
+| universe | person, place, item, event, faction, concept (one rule each) | 0 | ∞ | no | Create New Person, … |
+| universe | topic | 0 | ∞ | no | Create New Topic |
+| series, book, chapter, scene, person, place, item, event, faction, concept, topic (one rule each) | planningDocument | 0 | ∞ | no | Create New Planning Document |
+
+**Reference types:**
+
+| SystemKey | Name | ForwardLabel | ReverseLabel | Rules (source → target) |
+|---|---|---|---|---|
+| `crossReference` | Cross-reference | references | referenced by | storyText → any; planningDocument → any |
+| `appearsIn` | Appears in | appears in | features | person, place, item, event, faction, concept → book |
+
+**Tag palette** (slot: color): 0 `#FFFFFF`, 1 `#FF0000`, 2 `#FF9900`, 3 `#FFFF00`, 4 `#00CC00`, 5 `#0000FF`, 6 `#9900FF`, 7 `#FF00FF`, 8 `#777777`, 9 `#000000`.
+
+**Universe settings:**
+
+| Key | Default | Used by |
+|---|---|---|
+| `BeCarefulWithData` | `false` | F-05 warning banner |
+| `ManuscriptAuthorName` | `""` (prompt on first export) | F-17 title page |
+| `WordsPerPage` | `350` | F-45, F-47, F-80 |
+| `WordsPerMinute` | `357` | F-45 read time, F-80 |
+| `TypicalBookLength` | `100000` | F-80 assumptions |
+| `SearchLanguage` | `english` | A.8 |
+
+## A.10 Download / upload format (W-13, W-08)
+
+A universe download is a **single SQLite file using exactly this schema**. It contains one universe and everything that belongs to it: configuration, nodes, all revisions, references, settings, palette, version tags, and the users referenced by `EditedBy`/`CreatedBy` (as `Id` + `DisplayName` only). Autosaves and user preferences are excluded. The local app opens the file directly. Re-upload merge rules are deferred (W-13.4).
+
+---
+
+# Appendix B — Importing TRWEdit3 (`.trw3`) Files
+
+Reference code in the TRWEdit repository: `TRWEdit.Database/CreationScripts.cs` (table definitions), `DatabaseCreator.cs` (version upgrades), `DatabaseObject.cs` (table names and enums), and `OldImplementation/*` (how rows were read and written). This appendix summarizes what an importer needs.
+
+## B.1 Opening the file
+- SQLite, optionally **SQLCipher-encrypted** (password entered at open; blank = unencrypted). A wrong password fails with SQLite error 26 (`SQLITE_NOTADB`).
+- `dbInfo(keyName, keyValue)`: `version` (expect `3.1.4`; older files were upgraded in steps from 1.1 to 3.1.4, see `DatabaseCreator.cs`). The mere **presence** of a `beCareful` row means `BeCarefulWithData = true`.
+- Accept both `.trw3` and `.trwedit` extensions. Open read-only from an isolated temporary copy.
+- Timestamps were written from `DateTime.UtcNow` via Microsoft.Data.Sqlite (TEXT, `yyyy-MM-dd HH:mm:ss.FFFFFFF`); read them as UTC.
+
+## B.2 Legacy row model
+Every legacy table is append-only. `id` is the **row/revision** ID; `<table>Id` (e.g. `booksId`) is the **logical** ID, unique **only within that table** (IDs start at 0 in each table). A change inserts a new row with the same logical ID; `active = 0` marks deletion. The latest row per logical ID (highest `id`) is current. Parent FKs pin a parent *row* (`parent<table>Row`) plus the parent's logical ID; **resolve parents by logical ID**.
+
+## B.3 Legacy tables → new model
+
+| Legacy table | Columns of interest | Becomes |
+|---|---|---|
+| `series` | `seriesId`, `name`, `desc`, `tag`, `sort`, `editTime`, `active` | `series` nodes under the universe root |
+| `books` | `booksId`, `seriesId` (parent), same columns | `book` nodes |
+| `chapters` | `chaptersId`, `booksId` (parent) | `chapter` nodes |
+| `scenes` | `scenesId`, `chaptersId` (parent) | `scene` nodes |
+| `concepts` | `conceptsId`, `conceptType` | Node type by `conceptType`: `0` Concept, `1` Person, `2` Place, `3` Item, **`4` Faction, `5` Event** |
+| `scratchpads` | `scratchpadsId` | `topic` nodes |
+| `seriesDocMap`, `booksDocMap`, `chaptersDocMap`, `scenesDocMap`, `conceptsDocMap`, `scratchpadsDocMap` | `<table>Id` (owner), `documentsId`, `purpose`, `docName`, `sort`, `editTime`, `active` | One document-bearing node per `documentsId`: **`purpose = 0` (StoryText) → `storyText` node** under the scene; any other purpose (`1` SeriesPlans, `2` BookPlans, `3` ChapterPlans, `4` ScenePlans, `5` ScratchpadDoc, `6` ConceptPlans) → `planningDocument` node under the owner. The docMap rows' history (renames, deletions) becomes that node's `NodeRevisions` (`Name = docName`). |
+| `documents` | `id` (revision), `documentsId` (logical), `editTime` | `DocumentRevisions` of the node mapped from `documentsId` |
+| `document_search` (FTS5) | `rowid` = `documents.id`, `document` (HTML) | `ContentHtml` for that revision. The contents live **only** here. |
+| `docVersionTags` | `documentsId` (**= `documents.id`, the revision row**), `text`, `editTime`, `active` | `DocumentVersionTags` on that revision; the latest row per revision wins |
+| `docAutoSave` | — | **Not imported** (Q-04) |
+| `crossReferences` | `documentsId` (source document, logical), then exactly one target: an object pair (`seriesRowID`/`seriesId`, `booksRowID`/`booksId`, `chaptersRowID`/`chaptersId`, `scenesRowID`/`scenesId`, `conceptsRowID`/`conceptsId`, `scratchpadsRowID`/`scratchpadsId`) or a document pair (`<table>DocMapId`/`<table>DocMapDocumentID`); `editTime`, `active` | `NodeReferences` of type `crossReference` from the source document's node to the target object's node, or to the target document's node. Each (source, target) pair's history becomes link lifetimes. |
+| `conceptBookLink` | `conceptsId`, `booksId`, `editTime`, `active` | `NodeReferences` of type `appearsIn` (concept → book), with history |
+| `appStyles` | `tag` (key) and `value`. Keys: `Concept`, `Person`, `Place`, `Item`, `Faction`, `Event`, `Series`, `Book`, `Chapter`, `Scene`, `InvalidConcept`, `TagCategory0`–`TagCategory9`, `Category{PlotElement,Concept,Scratchpad,PlotElementDoc,ConceptDoc,ScratchpadDoc}{Foreground,Background}` | Type keys → `NodeTypes.ColorHex`; `TagCategoryN` → `TagPalette` slot N; `Category…` keys are UI chrome (ignore, or use as reference-type appearance) |
+| `dbInfo` | `version`, `beCareful` | `UniverseSettings.BeCarefulWithData` |
+
+## B.4 Algorithm
+1. Create the universe with seed data (A.9), named after the file.
+2. Build a map **`(legacy table, logical ID) → new node GUID`** for every object table and for every docMap `documentsId`.
+3. For each logical object, read its rows **ordered by `id`**. Each row becomes a revision: `ValidFrom = editTime` (clamped so it always increases), `ValidTo` = the next row's `ValidFrom`, and the last row stays open. `active = 0` → tombstone (`IsDeleted = true`). Parent = the mapped node of the parent's logical ID (series → universe root; story text and planning documents → their owner).
+4. Tags: decode the legacy int as `fill = tag % 10`, `stroke = (tag / 10) % 10`, `shape = (tag / 100) % 10`, `background = (tag / 1000) % 10`.
+5. Sort: within each parent, order siblings by legacy `sort` (then `id`) and assign evenly spaced fractional keys (`NKeysBetween(null, null, n)`). Assign once from the final order and reuse each node's key in its historical revisions; TRWEdit3's past sibling orders aren't worth reconstructing.
+6. Documents: for each `documentsId`, read its `documents` rows by `id`, join `document_search` for the HTML, normalize and sanitize the HTML (F-41.3), compute `PlainText` and `WordCount`, and write `DocumentRevisions` with the same validity scheme.
+7. References: group `crossReferences` and `conceptBookLink` rows by (source, target) and replay their `active` flags in `id` order into link lifetimes.
+8. Attribute every imported row to the importing user.
+9. Write an import report: counts per type, skipped or unmappable rows, and total story word count before vs after.
+
+**Known legacy quirks:** autosaves can exist for documents whose owner is inactive (ignored, since autosaves aren't imported); each scene should have exactly one StoryText docMap (report violations); logical IDs restart at 0 in each table, so never mix them across tables.
+
+---
+
+# Appendix C — Superseded ReunionEditor schema (for the record)
+
+The `ReunionEditor.LocalDb` project (an Uno Platform solution, to be deleted) contained an early EF Core version of the node schema. TRWEdit's experimental "v4" layer (`TRWEdit.Database/EfCore/*`, `UsesV4Schema`) uses the same tables. It is **superseded by Appendix A** and listed here only so nothing is lost.
+
+| Table | Columns |
+|---|---|
+| `DocumentNodes` | `Id` (row), `NodeId` (logical, allocated `MAX+1` per type), `NodeType` (int), `ParentRowId`, `ParentNodeId`, `Name`, `Desc`, `Tag`, `Sort`, `DocumentRowId`, `DocumentId`, `EditTime`, `Active` |
+| `DocumentNodeType` | `Id`, `NodeName`, `SupportsDirectDocument` |
+| `DocumentChildrenTypes` | `Id`, `NodeType`, `ChildNodeType` |
+| `DocumentNodeReferences` | `Id`, `NodeArowId`, `NodeAid`, `NodeBrowId`, `NodeBid`, `EditTime`, `Active` |
+| `Documents` (`NodeDocument`) | `Id` (revision), `DocumentsId` (logical), `EditTime`, `Document` |
+
+The v4 layer's node-type numbers: `0` Universe (not stored), `1` Series, `2` Book, `3` Chapter, `4` Scene, `5` Concept, `6` Person, `7` Place, `8` Item, `9` Faction, `10` Event (`ReferenceConceptType + 5`), `11` Topic, `12` Document (planning and story text documents, as child nodes). Concept-book links were stored in `DocumentNodeReferences`; cross-references were never implemented. Real `.trw3` files use the v3 tables in Appendix B, so an importer for the v4 layout is only needed if such files turn up.
