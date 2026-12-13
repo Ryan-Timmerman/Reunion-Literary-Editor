@@ -17,6 +17,7 @@ Decisions so far:
 - **Accounts, groups, and sharing decided (R-03, W-01–W-03):** one install serves one household (single shared database, no tenants). Universes have one owner and are shared with users, groups, or everyone on the server; sign-in is ASP.NET Core Identity (invite-only) with optional OIDC; PostgreSQL row-level security backs up the app's checks. See [W-01–W-03](#w-01w-03-accounts-groups-and-sharing-decided).
 - **Self-hosted and private by default:** the server makes no outbound connections unless an admin turns on an external sign-in provider. A long-term goal is a Proxmox community-scripts install.
 - **Concurrent editing decided (W-04, Q-08):** one editor at a time per document: optimistic saves, private per-user autosave drafts, presence, and an optional soft lock. **No real-time co-editing.**
+- **Encrypted universes are a nice-to-have (F-112, ⏳):** not an early feature, but every phase must follow the [encryption-readiness rules](#a13-encryption-readiness-for-f-112) so it can be added later without a rewrite.
 
 > **Schema note:** the new schema models everything as a tree of **nodes** with user-configurable node types that can reference other nodes. The fixed TRWEdit3 types below (Series/Book/Chapter/Scene, the six concept types, Topics) and many behaviors (allowed children, documents per node, tags, cross-references, concept↔book links) become **node-type configuration** rather than hard-coded features. Items marked *(node-type config)* are expected to be expressed that way.
 
@@ -69,6 +70,7 @@ Dropped sub-items are struck through (~~like this~~) rather than deleted so the 
 | F-06 | Start screen (no universe open) | Universe | 🟢 | | UI | 🔁 |
 | F-110 | Universe templates & views | Universe | 🟢 | | ✘ A.12 | ✅ |
 | F-111 | Universe structure administration (admin) | Universe | 🟢 | 👥 | ✘ A.12 | ✅ |
+| F-112 | Encrypted universes (opt-in, nice-to-have) | Universe | 🔴 | 👥 | ✘ A.13 | ⏳ |
 | F-10 | Text Library plot tree | Text Library | 🟢 | | ✔ | ✅ |
 | F-11 | Create / delete plot elements | Text Library | 🟢 | 👥 | ◐ R-01 R-07 | ✅ |
 | F-12 | Edit name / description / tag | Text Library | 🟢 | 👥 | ✔ R-04 | ✅ |
@@ -137,7 +139,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 
 ### F-04 ~~Password-encrypted universes~~ — ❌ Dropped
 - ~~F-04.1 Password prompt on every open/create; SQLCipher encryption.~~
-- **Decision:** data protection is enforced at the account level (W-01–W-03). Encrypted `.trw3` files still matter for **import** (see W-07).
+- **Decision:** data protection is enforced at the account level (W-01–W-03). Encrypted `.trw3` files still matter for **import** (see W-07). Encryption at rest returns later as F-112, with keys tied to accounts rather than a password per universe.
 
 ### F-05 Protect production universes from test builds — 🟢 · 🔁
 - F-05.1 Today: if the DB carries a `beCareful` flag, the menu bar turns salmon as a warning. **Original intent:** avoid accidentally editing a production universe while testing a beta build of the app.
@@ -179,6 +181,38 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - F-111.4 **Built-in templates are read-only** (admins can duplicate them), so app updates can refresh them safely.
 - F-111.5 Structures are validated on save (A.12); invalid structures can't be saved as templates or applied to universes.
 - F-111.6 In the local single-user apps, the local user acts as admin.
+
+### F-112 Encrypted universes — ⏳ Later (nice-to-have) 👥
+**Not an early feature.** The app must still be built so that it can be added without a rewrite: see the [readiness rules in A.13](#a13-encryption-readiness-for-f-112), which apply from Phase 2 on.
+- F-112.1 **Opt-in per universe:** an owner can encrypt a universe's content so that only people with at least Viewer access can decrypt it. Server admins, database backups, and anyone with `psql` access see ciphertext.
+- F-112.2 **Threat model:** with Blazor Interactive Server, the server renders pages and so sees plaintext while a user is working. Encryption protects data **at rest**: stolen backups, disk images or Proxmox snapshots, an admin browsing the database, and the audited self-grant (W-03.6), which can't reveal content without a key. It does **not** protect against an operator who changes the server code. The local MAUI app runs C# on the user's device, so it could provide true end-to-end encryption with the same format.
+- F-112.3 **Envelope encryption in the app** (not pgcrypto, not PostgreSQL transparent data encryption). Each universe has a random AES-256-GCM key. A copy of that key is stored for each user with access, wrapped with that user's public key (ECDH P-256 + HKDF). Each user's private key is stored encrypted under a secret only they know, unlocked at sign-in, and held only in memory for their session. All built into .NET except Argon2id (a small NuGet package).
+- F-112.4 **The user's secret:** password users derive it from their password (Argon2id). Passkey and OIDC users have no password, so they set a separate **vault passphrase**, entered once per session. A **recovery key** is shown when encryption is turned on; if every key holder loses their secret, the content is unrecoverable, and admins can't recover it.
+- F-112.5 **A security-or-convenience choice:** features that encryption would break are **turned off** in encrypted universes, with no workarounds or half-working versions, and stay fully available in unencrypted ones. Encryption is never the default. The owner chooses it knowingly:
+
+  | Feature | Unencrypted universe | Encrypted universe |
+  |---|---|---|
+  | Share with a **specific user** (W-03.3) | ✅ | ✅ Granted by someone who already has access; that grant wraps the universe key for the new user, who doesn't need to be online |
+  | Share with a **group** (automatic access for future members) | ✅ | ❌ The server holds no key, so it can't give a new member access |
+  | Share with **everyone** on the server | ✅ | ❌ Same reason |
+  | Admin **audited self-grant** to read content (W-03.6) | ✅ | ❌ No key, so content stays unreadable to admins. That's the point. |
+  | Admin **ownership transfer** (W-03.6) | ✅ To anyone | ⚠️ Only to a user who already has access |
+  | **Full-text search** of documents and history (F-60) | ✅ | ❌ Excluded from search; the search page says so. Name filtering in type-ahead pickers (F-104) still works, because those names are already decrypted for the open universe. |
+  | **Universe download**, offline round trip and backup file (W-08, W-13) | ✅ | ❌ Server backups still contain the universe, as ciphertext |
+  | **Account recovery** after a lost password or passphrase | ✅ Admin reset link (W-02.5) | ⚠️ The reset restores sign-in but not the user's key. Access returns only when someone with access shares again, or the owner uses the recovery key. |
+  | **Opening the universe** | ✅ Immediately | ⚠️ Needs an unlocked key each session (F-112.4) |
+  | Editing, history and diff, time travel, references, statistics, exports, templates, copying the structure | ✅ | ✅ Inside the user's unlocked session |
+- F-112.6 **What's encrypted:** names, descriptions, document HTML, version labels, and autosave drafts. **Not encrypted:** IDs, node types, parent links, sort keys, timestamps, attribution, and word counts. So the structure, sizes, and statistics stay visible, but no text does. Structure isn't content, so admins can still save an encrypted universe's structure as a template (F-111.3).
+- F-112.7 **Choosing and switching:**
+  - **Creating:** the visibility step (W-03.5) offers **Encrypted** next to Private. Choosing it shows the trade-off table above and allows sharing with specific users only.
+  - **Turning encryption on later** is done by the Owner, who must be unlocked. A confirmation lists exactly what turns off. Existing group and Everyone grants must be removed first: the owner can convert their current members into individual user grants or drop them. Then every row, history included, is re-encrypted in one background operation.
+  - **Turning it off** is done by the Owner: content is decrypted, and group sharing, search indexing, and downloads become available again.
+  - **Revoking access** deletes the user's wrapped key and **rotates** the universe key (new `KeyVersion`). Old revisions stay under their old key version.
+  - **Enforcement:** the turned-off features are hidden or disabled in the UI with the reason ("Not available in encrypted universes"), **and** the services reject them (A.13 rule 9), so neither a stale page nor an API call can bypass it.
+- F-112.8 **Disk encryption is separate:** LUKS full-disk encryption on the server is the operator's choice, protects every universe against a stolen disk or backup, and needs nothing from the app.
+- F-112.9 **Rejected:**
+  - **pgcrypto:** the key travels inside SQL queries and can leak into logs and `pg_stat_statements`. It also has no SQLite equivalent.
+  - **Transparent data encryption:** uses a server-held key, so it doesn't stop anyone who can query the database, and it needs a non-standard PostgreSQL build.
 
 ---
 
@@ -387,7 +421,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - F-60.3 *(Gap: results are raw auto-generated grids and you can't click through to open them.)*
 - F-60.4 *(test)* Name/description search matches **either** field; document results include an excerpt; deleted items never appear in search or pickers.
 - F-60.5 **Decided (Q-07): searching across every version of every document.** The search UI defaults to **latest versions only**, with an option to include all historical revisions (and deleted items). Historical hits show the revision's date and open that revision read-only, e.g. in the history viewer (F-47) or the time-travel view (F-108).
-- **Web:** the UI is easy. The backend is 🟡 because full-text search was dropped in v4; you'll need a search strategy (PostgreSQL `tsvector`, SQL Server FTS, or an external engine like Meilisearch in its own container). **👥:** results must be filtered to universes the user can read (W-03; enforced by RLS on the server, A.11).
+- **Web:** the UI is easy. The backend is 🟡 because full-text search was dropped in v4; you'll need a search strategy (PostgreSQL `tsvector`, SQL Server FTS, or an external engine like Meilisearch in its own container). **👥:** results must be filtered to universes the user can read (W-03; enforced by RLS on the server, A.11). Encrypted universes (F-112) are left out of search, and the page says so.
 
 ---
 
@@ -531,7 +565,7 @@ The developer works in C#/.NET and has **no JavaScript or React experience**, so
 ### Libraries
 | Need | Package | Notes |
 |---|---|---|
-| Component suite | **Radzen.Blazor 13.x** (MIT) *(to validate)* | HtmlEditor (F-41), Tree with drag-drop (F-10, F-13), DataGrid (F-21, F-30), ColorPicker (F-72), Autocomplete (F-51, F-104), Dialog, ContextMenu, Charts (F-18, F-80). Use 13.x: older versions don't target net11.0. **Fallback:** Syncfusion Blazor (Community License; stronger editor and tree drag-drop, but vendor lock-in). MudBlazor was rejected: no rich-text editor or tree drag-drop. |
+| Component suite | **Radzen.Blazor 13.x** (MIT) *(to validate)* | HtmlEditor (F-41), Tree (F-10; drag-drop is built in C# on its item template, F-13, see Phase 0 results), DataGrid (F-21, F-30), ColorPicker (F-72), Autocomplete (F-51, F-104), Dialog, ContextMenu, Charts (F-18, F-80). Use 13.x: older versions don't target net11.0. **Fallback:** Syncfusion Blazor (Community License; stronger editor and tree drag-drop, but vendor lock-in). MudBlazor was rejected: no rich-text editor or tree drag-drop. |
 | Databases | `Npgsql.EntityFrameworkCore.PostgreSQL` 11.x, `Microsoft.EntityFrameworkCore.Sqlite` 11.x | |
 | HTML sanitizing (F-41.3) | `HtmlSanitizer` (Ganss.Xss) | Server side, on every save and import |
 | HTML normalization, plain-text extraction | `AngleSharp` or `HtmlAgilityPack` | Import (W-07.6) and `PlainText` (A.2) |
@@ -540,7 +574,7 @@ The developer works in C#/.NET and has **no JavaScript or React experience**, so
 | Fractional sort keys (A.6) | **Own implementation** in `Core` (~150 lines) | Verified against the test cases of the `fractional-indexing` npm package; the `FractionalIndexing` NuGet port was judged too small and unproven |
 | Keyboard shortcuts (F-102) | `Toolbelt.Blazor.HotKeys2` | |
 | Clipboard (F-17, F-46) | MAUI Essentials `Clipboard` in local apps; a few lines of JS interop on the web | |
-| Encrypted `.trw3` import (W-07.4) | A SQLCipher-enabled SQLite build | **Open:** check which package is currently maintained |
+| Encrypted `.trw3` import (W-07.4) | **`SQLite3MC.PCLRaw.bundle`** (SQLite3 Multiple Ciphers) | Decided in Phase 0: opens SQLCipher 4 files via `cipher=sqlcipher&legacy=4` URI parameters. Works with Microsoft.Data.Sqlite 11; the older `bundle_e_sqlcipher` doesn't. |
 | Sign-in (W-01) | ASP.NET Core Identity (with passkeys), `Microsoft.AspNetCore.Authentication.OpenIdConnect`; optional `Microsoft.AspNetCore.Authentication.Google` / `.MicrosoftAccount`, and `AspNet.Security.OAuth.GitHub` for GitHub | External providers are off by default |
 | PostgreSQL integration tests (incl. RLS, A.11) | `Testcontainers.PostgreSql` | Runs a real PostgreSQL in Docker for tests |
 | Component tests | `bUnit` | C# |
@@ -580,6 +614,23 @@ A throwaway solution with the shared UI library, `Host.Web`, and `Host.Maui` (Wi
 4. Radzen's themes and fonts load only from the app itself (no Google Fonts or CDN requests), as the self-hosting requirements demand.
 5. The Visual Studio workflow works: debugging the GTK4 app through the WSL launch profile, and running tests in WSL from Test Explorer.
 
+### Phase 0 results *(2026-12-13, in progress)*
+Spike code: branch `spike/phase0`, folder `spike/` (throwaway; not merged). Versions tested: Radzen.Blazor 13.7.0, `Microsoft.Maui.Platforms.Linux.Gtk4` 0.1.0-preview.17, HtmlSanitizer 11.0.88, Microsoft.Data.Sqlite 11.0.1, SQLite3MC 2.8.0.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Editor round trip | ✅ **Synthetic samples** (manuscript styles, lists, tables, `<font>`, Word paste, script and `onerror` injection): sanitized HTML loaded into `RadzenHtmlEditor`, edited (type then delete a character), and compared after normalization. **Identical** in Chromium (Blazor Server), WebView2 (MAUI Windows), and Android WebView. WebKitGTK (Linux) adds a trailing `<br>` to some documents after editing: WebKit's usual placeholder, harmless, but the save pipeline must strip trailing `<br>` in blocks. ✅ **Real documents:** the 12 largest documents from a real universe (21–35 KB) are **identical** in Chromium, and the sanitizer changed nothing in any of them. **Finding:** on Blazor Server, `RadzenHtmlEditor` sends the whole document to the server on every change, and SignalR's default 32 KB limit on client messages dropped the connection for the one document over 32 KB. Phase 4 must raise `MaximumReceiveMessageSize` (the spike uses 2 MB) and cap document size to match, and should debounce or save on blur rather than per keystroke for long documents. MAUI hosts don't use SignalR and aren't affected. |
+| 2 | Tree drag-drop | ✅ **HTML5 drag-drop doesn't work in the app hosts:** it works in Chromium (Blazor Server), but **WebKitGTK** blocks it, and in **WebView2** (MAUI Windows) the operating system takes over the drag: a "Copy" tooltip shows, and the drop never reaches the page. MAUI 11.0.10 also creates the WebView2 with `AllowDrop = false`; turning it on removed the "forbidden" cursor but didn't fix the drop. **Decision: drag with pointer events, not HTML5 drag-drop.** A mouse sends pointer events to whatever is under it, so each row's drop zones (top 30% = before, bottom 30% = after, middle = into) handle them in C#, with no JavaScript and no operating-system drag-drop. ✅ **Works in Chromium (Blazor Server), WebView2 (MAUI Windows) and WebKitGTK (Linux):** before, after and into all work; dropping a node into its own subtree is refused, and letting go anywhere else cancels. `RadzenTree` has **no built-in drag-drop**. **Touch:** on a real phone, dragging scrolls the whole tree, and touch sends every pointer event to the element where the touch started, so drop zones can't react. Touch devices use **move buttons** on the selected node instead: ✅ **Up**, **Down**, **Indent** (last child of the node above), **Outdent** (after its parent), and **Move into…** a chosen node (F-13). They share the drag-drop move code and suit keyboard users too. The spike allows any drop; the real app will also refuse drops that break the planning hierarchy (e.g. a scene inside a scene), both while dragging and in the buttons' choices. |
+| 3 | Runs on all platforms | ✅ **Builds and runs** on Blazor Server, MAUI Windows, MAUI Android (API 35 emulator), and the GTK4 backend in WSLg: the editor self-test passes on each, so Radzen's JavaScript interop works in all four web views. The PhotinoX fallback isn't needed so far. ⏳ The Linux VM run is still to do. |
+| 4 | No external requests | ✅ Every request on the web host goes to the app itself. Radzen 13 ships its fonts (Material Symbols, Roboto Flex, Inter, Source Sans 3) as static assets, with no Google Fonts or CDN. **Finding:** a sanitized `<img src="…">` still makes the browser fetch that URL, so the real sanitizer must allow only `data:` and app-relative image sources (W-07.6), or an imported document could make requests outside the network. |
+| 5 | Visual Studio WSL workflow | ◐ The GTK4 project **builds on Windows**, but a normal Windows build doesn't run in WSL: its static web assets manifest points at Windows paths. A **Windows `dotnet publish -r linux-x64`** runs correctly in WSL. ✅ **Solved for building on Windows:** after each Windows build, a small MSBuild target rewrites the manifest's `C:\…` paths to `/mnt/c/…`. The Windows build output then runs in WSL and passes the editor self-test on all 15 samples. The project also needs a `WSL2` launch profile; without one, Visual Studio runs it as a Windows program, which fails with "GTK 4 was not found". WSL's non-interactive shells need `dotnet` on their PATH (a link in `/usr/local/bin`). ✅ **Tests:** a Windows-built test project also runs in WSL (`dotnet test` on Ubuntu, 2 of 2 passing), which is how Test Explorer runs tests through `testenvironments.json`. ⏳ Still to check by hand in Visual Studio: F5 with a breakpoint through the WSL profile, and choosing the WSL environment in Test Explorer. |
+| — | SQLCipher package (W-07.4) | ✅ **Decided: `SQLite3MC.PCLRaw.bundle`** (SQLite3 Multiple Ciphers). `SQLitePCLRaw.bundle_e_sqlcipher` (used by TRWEdit3) stopped at 2.1.11, and Microsoft.Data.Sqlite 11 needs SQLitePCLRaw 3.x. SQLite3MC opens a file encrypted the way TRWEdit3 does it, on Windows and Linux. Wrong and missing passwords fail with SQLite error 26. **How:** the cipher must be chosen through URI parameters (`file:…?cipher=sqlcipher&legacy=4` plus `Password=`), because Microsoft.Data.Sqlite reads the file while opening, before any `PRAGMA` can run. |
+
+**Other findings:**
+- **Sanitizer defaults:** HtmlSanitizer drops `class` attributes (e.g. Word's `MsoNormal`) and Office tags like `<o:p>`, and rewrites inline styles into a normalized form (`0in` → `0`, `12.0pt` → `12pt`) without changing their meaning. That's the behavior we want for imports.
+- **GTK4 project setup:** the Linux host needs `Microsoft.NET.Sdk.Razor` (not `Microsoft.NET.Sdk`) so the shared library's static assets are served, and it uses the standard MAUI `BlazorWebView` control with `AddLinuxGtk4BlazorWebView()`. Mark it `<SupportedOSPlatform>linux</SupportedOSPlatform>` to silence the platform-analyzer warnings.
+- **MAUI page setup:** without the Blazor template's stylesheet, `#blazor-error-ui` needs `display: none`, or the error banner always shows. On Android the page needs top padding for the status bar.
+
 ### Still open for the stack
 - Android form factor: phone, tablet, or both (decides how much responsive layout, W-12, is needed).
 - Confirm `IDocumentOpener` behavior per host (F-42).
@@ -590,6 +641,7 @@ The order of work, decided in the planning session (2026-12). Principles:
 - **Real data early:** the importer comes right after the data layer, so the schema is tested against real `.trw3` files before any UI exists.
 - **Every phase is verifiable in C#:** each ends with passing tests (run from Visual Studio's Test Explorer) or a runnable result, never "trust it works."
 - **Usable locally first, then hosted.**
+- **Leave room for encryption:** F-112 isn't scheduled, but the [A.13 readiness rules](#a13-encryption-readiness-for-f-112) apply to every phase.
 
 | # | Phase | Delivers | Size | Done when |
 |---|---|---|---|---|
@@ -622,6 +674,7 @@ The order of work, decided in the planning session (2026-12). Principles:
 - The Appendix A tables, UTC value converters (Timestamps section), partial indexes (A.3), and one migrations assembly per provider (R-14).
 - Services implementing every A.4 write rule, including creating a universe from a `UniverseStructure`, and the A.5 snapshot queries (with the recursive CTE).
 - A current-user / access abstraction used by every service; it allows everything until Phase 6.
+- The encryption-readiness seams (A.13): `IContentProtector` (a pass-through for now) on every content read and write, a per-session key ring, and `IUniverseCapabilities` (allows everything for now). Cheap now, and they keep F-112 possible later.
 - Tests run against SQLite and against PostgreSQL (`Testcontainers.PostgreSql`).
 
 **Phase 3 — Importer.**
@@ -654,7 +707,7 @@ The order of work, decided in the planning session (2026-12). Principles:
 
 **Phase 10 — Packaging & deployment.** Linux release artifacts and the [self-hosting requirements](#self-hosting-requirements-hosted-server) (install script, systemd service, migrations on start, health endpoint, update path), MAUI app packages, universe download (W-08, W-13.1), keyboard shortcuts and help overlay (F-102), responsive polish (W-12).
 
-**Not scheduled yet:** re-uploading an offline universe (W-13.3), which waits for the merge-rules session (W-13.4); comments (W-11, ⏳); additional view kinds (F-110.6, ⏳).
+**Not scheduled yet:** re-uploading an offline universe (W-13.3), which waits for the merge-rules session (W-13.4); comments (W-11, ⏳); additional view kinds (F-110.6, ⏳); encrypted universes (F-112, ⏳), which would come after Phase 6 and Phase 7 because it changes sharing and search. Every phase follows the [A.13 readiness rules](#a13-encryption-readiness-for-f-112) in the meantime.
 
 ## Schema Analysis & Recommendations (R-xx)
 
@@ -716,7 +769,7 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 | R-09 | **Separate content history**: `DocumentRevisions` keyed by `NodeId` with its own validity, independent of metadata revisions; drop `DocumentId`/`DocumentRowId` from nodes. | S | ✅ Decided |
 | R-10 | **New tables for remaining TRWEdit3 data**: `DocumentVersionTags`, `DocumentAutoSaves`, `UniverseSettings`, `TagPalette`, `UserPreferences`, and a minimal `Users`. Detailed in [R-10 schema additions](#r-10-schema-additions). | S | ✅ Decided |
 | R-11 | **Correct server-side temporal queries**: `ValidFrom`/`ValidTo` with the indexes above, translated to SQL by EF Core. No client-side grouping. Find and fix the NuGet issue behind the old workaround rather than working around it. | M | ✅ Decided |
-| R-12 | **Full-text search in both modes** behind one search abstraction: SQLite **FTS5** locally (with `snippet()`/`highlight()`), PostgreSQL **`tsvector` + GIN** with `ts_headline` on the server (or SQL Server Full-Text if that provider is chosen). **Index every document revision** (revisions are immutable, so each is indexed once at save time) plus node names/descriptions, tagged with `NodeId`, `ValidFrom`/`ValidTo`, and a deleted flag, so one index answers both "latest only" (default: `ValidTo IS NULL` and not deleted) and "all versions" queries (Q-07, F-60.5). Maintain the index in the same transaction as the revision write; scope results by universe and the user's access (W-03, A.11). On PostgreSQL the `tsvector` can be a generated column on `DocumentRevisions`; on SQLite an external-content FTS5 table over `DocumentRevisions`. | M | ✅ Decided |
+| R-12 | **Full-text search in both modes** behind one search abstraction: SQLite **FTS5** locally (with `snippet()`/`highlight()`), PostgreSQL **`tsvector` + GIN** with `ts_headline` on the server (or SQL Server Full-Text if that provider is chosen). **Index every document revision** (revisions are immutable, so each is indexed once at save time) plus node names/descriptions, tagged with `NodeId`, `ValidFrom`/`ValidTo`, and a deleted flag, so one index answers both "latest only" (default: `ValidTo IS NULL` and not deleted) and "all versions" queries (Q-07, F-60.5). Maintain the index in the same transaction as the revision write; scope results by universe and the user's access (W-03, A.11). On PostgreSQL a `tsvector` column on `DocumentRevisions` filled by the app (not a generated column, so encrypted universes can skip it, A.13); on SQLite an external-content FTS5 table over `DocumentRevisions`. | M | ✅ Decided |
 | R-13 | **`WordCount` stored on each `DocumentRevision`** (and each autosave) at save time, so statistics are aggregates and there's one word-count algorithm. | S | ✅ Decided |
 | R-14 | **Two providers from one EF model**: SQLite for local single-user apps; a server database for the hosted system (**PostgreSQL recommended** for LXC and its FTS). Keep the model provider-neutral (no provider-specific column types, GUID IDs, app-managed temporal columns); put provider-specific pieces (FTS, partial-index SQL) behind interfaces; use **one migrations assembly per provider**, as EF Core requires. | M | ✅ Decided |
 | R-15 | **Structured tag columns**: `TagShape`, `TagFill`, `TagStroke`, `TagBackground` (small ints 0–9 referencing `TagPalette` slots for the colors) replace the 4-digit int on `NodeRevisions`; `NodeTypes` gets the same four columns for its default tag. The importer decodes the old int (`fill = d0`, `stroke = d1`, `shape = d2`, `background = d3`). | S | ✅ Decided |
@@ -867,18 +920,18 @@ Context: the server is installed by an individual in a homelab. The person who i
 **W-03 Universe sharing and permissions**
 - W-03.1 **Every universe has exactly one owner** (`Universes.OwnerUserId`); ownership can be transferred.
 - W-03.2 **Roles,** lowest to highest: `None` (blocked) < `Viewer` < `Editor` < `Manager` (can change sharing) < `Owner` (delete, transfer). A `Commenter` role can be added if W-11 is built.
-- W-03.3 **Grants** give a role to an **audience**: a specific **User**, a **Group** (every current *and future* member), or **Everyone** on the server (including future accounts).
+- W-03.3 **Grants** give a role to an **audience**: a specific **User**, a **Group** (every current *and future* member), or **Everyone** on the server (including future accounts). Encrypted universes (F-112) allow only User grants.
 - W-03.4 **Effective role** (one rule, used by the app and the database):
   1. The owner is always `Owner`.
   2. Otherwise, **a grant to that specific user wins**, even if it's lower than their group or Everyone grants; a user grant of `None` blocks access entirely. This is how an admin restricts one member of a shared group.
   3. Otherwise, the **highest** of the user's group grants and the Everyone grant.
   4. Otherwise, no access.
   - Example: universe shared with Family as Editor → a new family member automatically gets Editor; a user grant "Kid2: Viewer" downgrades just that person. If Kid2 leaves Family, the group-derived access goes away, but the explicit user grant stays until removed.
-- W-03.5 **Creating a universe** asks for visibility, defaulting to **Private**: private (no grants); share with one or more of *the creator's* groups, each with a role; or share with everyone on the server with a role (server setting `AllowEveryoneSharing` can disable this). All of it can be changed later on the universe's Sharing page by its Owner or Managers.
-- W-03.6 **Server admins and private content (Q-10):** admins see every universe's metadata (name, owner, sharing) and can change any grant or transfer ownership, but **don't see content automatically**. To read a universe, an admin grants themselves access, which is recorded in the grant history (audited self-grant). RLS enforces this too (A.11).
+- W-03.5 **Creating a universe** asks for visibility, defaulting to **Private**: private (no grants); share with one or more of *the creator's* groups, each with a role; or share with everyone on the server with a role (server setting `AllowEveryoneSharing` can disable this); or, once F-112 exists, **Encrypted**, which shows its trade-offs and allows sharing with specific users only. All of it can be changed later on the universe's Sharing page by its Owner or Managers.
+- W-03.6 **Server admins and private content (Q-10):** admins see every universe's metadata (name, owner, sharing) and can change any grant or transfer ownership, but **don't see content automatically**. To read a universe, an admin grants themselves access, which is recorded in the grant history (audited self-grant). RLS enforces this too (A.11). Encrypted universes (F-112) don't allow self-grants at all, and allow ownership transfer only to a user who already has access.
 - W-03.7 **Admin tools:** a list of every universe with owner and sharing; edit any grant; transfer ownership; an **access explainer** ("Why can Alice see this? Editor, via group Family; overridden by a user grant"); a per-user report of everything they can reach; the grant and membership history as an audit log.
 - W-03.8 **Revocation is immediate:** when someone's access drops, their open sessions are notified and their editors close (uses the presence service, W-04.3).
-- W-03.9 **Downloads** of a universe (W-08, W-13) copy its entire history, so they require `Manager` or higher.
+- W-03.9 **Downloads** of a universe (W-08, W-13) copy its entire history, so they require `Manager` or higher. Encrypted universes (F-112) can't be downloaded.
 - W-03.10 **Enforcement:** a single access service that every read and write path uses, EF Core global query filters on `UniverseId`, and PostgreSQL row-level security as a backstop (A.11). The local single-user apps have no grants.
 - W-03.11 Access-control tables are **server-only** and not included in universe downloads (A.10).
 
@@ -898,6 +951,7 @@ One editor at a time per document, built on what Appendix A already provides. Re
 - W-13.3 **Re-upload:** send the file back and apply the offline revisions to the server universe.
 - W-13.4 **Merge behavior is deferred** to a future session: conflicts, user mapping, clock skew, and what happens if the server universe changed meanwhile. The schema supports any approach because every change is an append-only, timestamped, attributed row with a global ID.
 - W-13.5 Related: W-07 (the `.trw3` importer is a one-way cousin of re-upload), W-08 (backup uses the same format), R-16 (fractional sort keys reduce reorder conflicts).
+- W-13.6 Not available for encrypted universes (F-112.5).
 
 ### W-07 Import `.trw3` files — ✅ Required
 - W-07.1 Upload a TRWEdit3 universe file and convert it into a new universe owned by the importing user (private until shared, W-03).
@@ -1345,7 +1399,7 @@ SELECT * FROM tree ORDER BY Depth, Sort, NodeId;
 -- references and document content at @t: the same validity predicate on NodeReferences / DocumentRevisions
 ```
 
-- **Sibling order:** `ORDER BY Sort, NodeId` (the `NodeId` tie-break makes every client agree), or by `Name` when the child rule is `Alphabetical`.
+- **Sibling order:** `ORDER BY Sort, NodeId` (the `NodeId` tie-break makes every client agree), or by `Name` when the child rule is `Alphabetical`. Alphabetical order is applied **in C# after loading**, not in SQL (A.13), using culture-aware comparison.
 - **Edit timeline** (F-108.2, daily exports): the distinct `ValidFrom` values across `NodeRevisions`, `DocumentRevisions`, and `NodeReferences` for the universe, grouped by the viewer's local day.
 - **Statistics** (F-80): sums of `DocumentRevisions.WordCount` for revisions valid at `@t`, grouped by node type and subtree.
 - *EF:* simple snapshots translate as plain LINQ with the validity predicate. The recursive CTE needs raw SQL (`FromSql`) or a per-level loop.
@@ -1373,8 +1427,8 @@ One search abstraction with two implementations (R-12). Both index **every** `Do
 
 | | SQLite (local) | PostgreSQL (server) |
 |---|---|---|
-| Documents | FTS5 external-content table over `DocumentRevisions(PlainText)` with `tokenize = 'porter unicode61'`; rows added in the same transaction as the revision | Generated column `SearchVector tsvector GENERATED ALWAYS AS (to_tsvector('english', PlainText)) STORED` + GIN index |
-| Names/descriptions | FTS5 table over `NodeRevisions(Name, Description)` | Generated `tsvector` on `NodeRevisions` (Name weight `A`, Description `B`) + GIN |
+| Documents | FTS5 external-content table over `DocumentRevisions(PlainText)` with `tokenize = 'porter unicode61'`; rows added in the same transaction as the revision | Column `SearchVector tsvector` (nullable) + GIN index, filled by the search abstraction in the same transaction as the revision (`to_tsvector('english', @plainText)`) |
+| Names/descriptions | FTS5 table over `NodeRevisions(Name, Description)` | Column `SearchVector tsvector` (nullable) on `NodeRevisions` (Name weight `A`, Description `B`) + GIN, filled the same way |
 | Snippets/highlight | `snippet()`, `highlight()` | `ts_headline()` |
 | Ranking | `bm25()` | `ts_rank_cd()` |
 
@@ -1382,6 +1436,7 @@ One search abstraction with two implementations (R-12). Both index **every** `Do
 - **"All versions":** no validity filter; group hits by node, show each matching revision's `ValidFrom`, and mark deleted nodes.
 - Always filter by universe, and on the server to universes the user can read (W-03; RLS applies to search queries too, A.11).
 - Start with English (porter stemming), matching TRWEdit3; a per-universe language is the `SearchLanguage` setting.
+- **The app fills the index, on both providers, not the database** (no PostgreSQL `GENERATED` column). That way an encrypted universe (F-112) simply writes no index rows and is left out of search (F-112.5, A.13).
 
 ## A.9 Built-in templates
 
@@ -1528,6 +1583,32 @@ The server enforces W-03 in the database as a **backstop** behind the app's own 
 **Applying a structure to an existing universe** (admin edits, F-111) never deletes rows that history refers to: removed views, types, and reference types are archived (Q-02).
 
 **Built-in definitions** live as embedded resources; on startup the app writes or refreshes the `IsBuiltIn` rows from them (connecting as `reunion_owner` on PostgreSQL). Changes to the definition format bump `DefinitionVersion`, and the app upgrades older stored definitions when reading them.
+
+## A.13 Encryption readiness (for F-112)
+
+Encrypted universes (F-112) are a later nice-to-have. These rules apply **from Phase 2 on** so they can be added without a rewrite. Each rule is cheap to follow now and expensive to retrofit.
+
+**Rules for every phase:**
+1. **One seam for content.** Every read and write of a *content column* goes through `IContentProtector` (interface in `Core`), called by the data services with the row's `UniverseId`. Until F-112 exists, the only implementation passes values through unchanged. Content columns are `NodeRevisions.Name` / `Description`, `DocumentRevisions.ContentHtml` / `PlainText`, `DocumentVersionTags.Text`, and `DocumentAutoSaves.ContentHtml`. UI code never reads content rows directly.
+2. **Encryption happens in services, not EF value converters.** Converters are synchronous and can't tell which universe's key to use.
+3. **No SQL looks inside content columns.** No `ORDER BY Name`, `LIKE`, unique indexes, `CHECK` constraints, collations, or database functions over them:
+   - Alphabetical lists sort in C# (A.5).
+   - Type-ahead pickers (F-104) and search go through the search abstraction (A.8).
+   - Raw SQL such as the recursive CTE in A.5 may *return* content columns, but the service passes them through `IContentProtector` before use.
+4. **Derived values are computed in C# at save time** from plaintext and stored as plain numbers or index rows: word count (R-13), plain text, search index (A.8). An encrypted universe can then keep its statistics and skip the index.
+5. **Content columns stay `text`.** Ciphertext would be stored as text in the same columns: a version prefix, then base64 (`enc:v1:{keyVersion}:…`). No column type changes are needed later.
+6. **A per-session key ring.** The current-user abstraction (Phase 2) includes an `IUserKeyRing` scoped to the user's session (Blazor circuit). It's empty until F-112. Background jobs already run as the requesting user (A.11), so they would use that user's key ring.
+7. **All grant changes go through one access service** (they already do, for the `UniverseAccess` recompute, A.11), so a later "wrap the universe key for the new user" step has one place to hook in.
+8. **Never log content values.** That includes exceptions and EF's sensitive-data logging, which stays off outside development.
+9. **One capability check for features encryption turns off.** `IUniverseCapabilities` (in `Core`) answers per universe whether it allows group grants, Everyone grants, admin self-grants, full-text search, downloads, and admin password-reset recovery (F-112.5). It returns "allowed" for everything until F-112 exists. Both the UI (to hide or disable with a reason) and the services (to reject) use it, so those features never test encryption themselves.
+
+**Schema that F-112 would add** (not built now):
+- `UserKeys`: `UserId`, `PublicKey`, `EncryptedPrivateKey`, `KdfAlgorithm`, `KdfParameters`, `CreatedAt`.
+- `UniverseKeys`: `UniverseId`, `UserId`, `KeyVersion`, `WrappedKey`, `WrappedBy`, `CreatedAt`; one row per user with access per key version.
+- `Universes.IsEncrypted` and `Universes.CurrentKeyVersion`.
+- Each content row records which key version encrypted it inside its `enc:v1:{keyVersion}:` prefix, so no extra column is needed.
+- Group and Everyone grants are rejected for encrypted universes by the access service (rule 9). PostgreSQL could also enforce it with a trigger on `UniverseGrants`.
+- Downloads (A.10) are turned off for encrypted universes, so the file format doesn't change.
 
 ---
 

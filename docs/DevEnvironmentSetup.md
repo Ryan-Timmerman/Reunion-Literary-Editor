@@ -122,6 +122,12 @@ All commands in this section run in the **Ubuntu** terminal.
    dotnet --list-sdks
    ```
 
+   `~/.bashrc` only applies to interactive terminals. Visual Studio's WSL launch profile uses a non-interactive shell, so also link `dotnet` into a folder that's always on the `PATH`:
+
+   ```bash
+   sudo ln -sf "$HOME/.dotnet/dotnet" /usr/local/bin/dotnet
+   ```
+
    > Check first whether `sudo apt install dotnet-sdk-11.0` works on Ubuntu 24.04; if it does, prefer it, because `apt upgrade` then keeps .NET updated. Don't mix both methods.
 
 4. Check that Linux GUI apps open on your Windows desktop:
