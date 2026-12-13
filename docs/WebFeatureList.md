@@ -3,7 +3,7 @@
 Source: analysis of the **TRWEdit3** WPF project (UI only). The SmithHtmlEditor is treated as one black-box feature (F-41).
 The new data model is specified in this document ([Appendix A](#appendix-a--target-schema-specification)); importing TRWEdit3 files is specified in [Appendix B](#appendix-b--importing-trwedit3-trw3-files).
 
-Target assumptions used for flags: **a brand-new .NET solution** (.NET 11, Blazor, EF Core; see [Tech Stack](#tech-stack-decided)), **multi-user, collaborative, multi-tenant server hosted in an LXC container (Linux) on Proxmox-style VMs, plus local single-user apps**.
+Target assumptions used for flags: **a brand-new .NET solution** (.NET 11, Blazor, EF Core; see [Tech Stack](#tech-stack-decided)), **a self-hosted, multi-user, collaborative server installed in a homelab LXC container (Linux, Proxmox), plus local single-user apps**.
 
 Decisions so far:
 - Data protection is enforced at the **account level**; no per-universe passwords.
@@ -14,6 +14,8 @@ Decisions so far:
 - **The entire UI is rebuilt from scratch** in **Blazor** (see [Tech Stack](#tech-stack-decided)); UI layout will be planned in a future session. Portability flags describe the *behavior* to rebuild, not code to port.
 - **Two deployment modes:** a hosted multi-user server and local single-user apps, from one data model (R-14).
 - **Schema direction decided:** single `Nodes` table with global IDs, links to node identities, and time-resolved snapshots (see [Target temporal model](#target-temporal-model-proposal)).
+- **Accounts, groups, and sharing decided (R-03, W-01–W-03):** one install serves one household (single shared database, no tenants). Universes have one owner and are shared with users, groups, or everyone on the server; sign-in is ASP.NET Core Identity (invite-only) with optional OIDC; PostgreSQL row-level security backs up the app's checks. See [W-01–W-03](#w-01w-03-accounts-groups-and-sharing-decided).
+- **Self-hosted and private by default:** the server makes no outbound connections unless an admin turns on an external sign-in provider. A long-term goal is a Proxmox community-scripts install.
 - **Concurrent editing decided (W-04, Q-08):** one editor at a time per document: optimistic saves, private per-user autosave drafts, presence, and an optional soft lock. **No real-time co-editing.**
 
 > **Schema note:** the new schema models everything as a tree of **nodes** with user-configurable node types that can reference other nodes. The fixed TRWEdit3 types below (Series/Book/Chapter/Scene, the six concept types, Topics) and many behaviors (allowed children, documents per node, tags, cross-references, concept↔book links) become **node-type configuration** rather than hard-coded features. Items marked *(node-type config)* are expected to be expressed that way.
@@ -23,7 +25,7 @@ Decisions so far:
 > - **Data model:** [Appendix A](#appendix-a--target-schema-specification) is authoritative. The "Schema Analysis" section explains *why* each choice was made; where its summary tables differ from Appendix A, Appendix A wins.
 > - **Importer:** [Appendix B](#appendix-b--importing-trwedit3-trw3-files), with the TRWEdit repo's `TRWEdit.Database` project as reference code.
 > - **Tech stack:** [Tech Stack](#tech-stack-decided) is authoritative, including the Phase 0 spike to run first.
-> - **Still undecided (don't guess; plan first):** UI layout, tenancy (R-03), offline merge rules (W-13.4), and the open items listed at the end of [Tech Stack](#tech-stack-decided).
+> - **Still undecided (don't guess; plan first):** UI layout, offline merge rules (W-13.4), and the open items listed at the end of [Tech Stack](#tech-stack-decided).
 
 Items marked *(test)* are behaviors confirmed by the unit tests in `TRWEdit3.Tests` / `TRWEdit.Database.Tests`.
 
@@ -46,8 +48,8 @@ Dropped sub-items are struck through (~~like this~~) rather than deleted so the 
 | 🟢 | **Direct** — standard web UI; ports cleanly |
 | 🟡 | **Rework** — feasible, but relies on a desktop idiom (windows, hotkeys, clipboard, file dialogs, local files) whose mechanism/UX must change |
 | 🔴 | **Hard** — no direct web equivalent: needs a replacement component, new infrastructure, or a Windows-only dependency removed |
-| 👥 | **Multi-user impact** — semantics change with several users/tenants (conflicts, ownership, permissions, attribution) |
-| **Schema** ✔ | The original node schema already stored what this feature needs (assessed before the R-xx decisions; with R-01–R-17 decided, Appendix A covers every feature except tenancy-dependent ones) |
+| 👥 | **Multi-user impact** — semantics change with several users (conflicts, ownership, permissions, attribution) |
+| **Schema** ✔ | The original node schema already stored what this feature needs (assessed before the R-xx decisions; with R-01–R-17 decided, Appendix A covers every feature, including access control) |
 | **Schema** ◐ | Partly stored; see the linked R-xx recommendation |
 | **Schema** ✘ | Not stored yet; see the linked R-xx recommendation |
 | **Schema** UI | Pure UI/server logic; no persistent data needed |
@@ -110,7 +112,7 @@ Dropped sub-items are struck through (~~like this~~) rather than deleted so the 
 | F-107 | Soft delete everywhere | UI conventions | 🟢 | 👥 | ✔ | ❓ |
 | F-108 | Point-in-time ("as of") reads & time-travel utility | UI conventions | 🟢 | | ✔ R-11 | ✅ |
 
-Implied web/multi-tenant capabilities that TRWEdit3 never needed are listed separately in [W-xx](#implied-web--multi-tenant-capabilities-not-in-trwedit3).
+Implied web/multi-user capabilities that TRWEdit3 never needed are listed separately in [W-xx](#implied-web--multi-user-capabilities-not-in-trwedit3).
 
 ---
 
@@ -119,12 +121,12 @@ Implied web/multi-tenant capabilities that TRWEdit3 never needed are listed sepa
 ### F-01 Create universe — 🟡 👥
 - F-01.1 File › New… opens a save dialog for a `*.trwedit` file, then asks for an optional password.
 - F-01.2 *(test)* A new universe starts empty: no plot elements, concepts, topics, delete-log entries, or edit history.
-- **Web:** becomes "New universe" inside a tenant; no file dialog. Needs an owner and initial permissions (see W-03).
+- **Web:** becomes "New universe"; no file dialog. The creator becomes the owner and picks the initial sharing: private (default), groups, or everyone (see W-03).
 
 ### F-02 Open / switch universe — 🟡 👥
 - F-02.1 File › Open… picks a `*.trwedit` file; the window title shows the file path.
 - F-02.2 Opening reloads every navigator (Text Library, Reference Topics, Scratchpad) and applies the universe's colors.
-- **Web:** becomes a universe list/picker scoped to the user's tenant(s) and permissions.
+- **Web:** becomes a universe list/picker showing the universes the user can access (W-03).
 
 ### F-03 Reopen last universe on startup — 🟢
 - F-03.1 The last path is stored in local user settings and reopened automatically.
@@ -345,7 +347,7 @@ Implied web/multi-tenant capabilities that TRWEdit3 never needed are listed sepa
 - F-60.3 *(Gap: results are raw auto-generated grids and you can't click through to open them.)*
 - F-60.4 *(test)* Name/description search matches **either** field; document results include an excerpt; deleted items never appear in search or pickers.
 - F-60.5 **Decided (Q-07): searching across every version of every document.** The search UI defaults to **latest versions only**, with an option to include all historical revisions (and deleted items). Historical hits show the revision's date and open that revision read-only, e.g. in the history viewer (F-47) or the time-travel view (F-108).
-- **Web:** the UI is easy. The backend is 🟡 because full-text search was dropped in v4; you'll need a search strategy (PostgreSQL `tsvector`, SQL Server FTS, or an external engine like Meilisearch in its own container). **👥:** results must be filtered by tenant and permissions.
+- **Web:** the UI is easy. The backend is 🟡 because full-text search was dropped in v4; you'll need a search strategy (PostgreSQL `tsvector`, SQL Server FTS, or an external engine like Meilisearch in its own container). **👥:** results must be filtered to universes the user can read (W-03; enforced by RLS on the server, A.11).
 
 ---
 
@@ -464,7 +466,7 @@ The developer works in C#/.NET and has **no JavaScript or React experience**, so
 ### Deployment hosts
 | Host | Shell | Database | Targets | Status |
 |---|---|---|---|---|
-| `Host.Web` | Blazor Web App, Interactive Server | PostgreSQL | Hosted multi-user server in a Linux LXC container | Decided |
+| `Host.Web` | Blazor Web App, Interactive Server | PostgreSQL | Self-hosted multi-user server in a homelab Linux LXC container (see [Self-hosting requirements](#self-hosting-requirements-hosted-server)) | Decided |
 | `Host.Maui` | .NET MAUI Blazor Hybrid | SQLite | **Windows, Android** (required); iOS/macOS nice-to-have, untested (no Apple devices) | Decided |
 | `Host.Maui` Linux target | MAUI **GTK4 backend** from `dotnet/maui-labs` (`Microsoft.Maui.Platforms.Linux.Gtk4`, BlazorWebView on WebKitGTK 6) | SQLite | **Linux desktop** (required) | *(to validate)*: experimental preview; Linux is not an announced MAUI target |
 | `Host.Linux` (fallback) | **PhotinoX.Blazor** (Apache-2.0 fork of Photino.Blazor, WebKitGTK 4.1) | SQLite | Linux desktop | Only if the GTK4 backend fails the spike or is abandoned |
@@ -498,8 +500,20 @@ The developer works in C#/.NET and has **no JavaScript or React experience**, so
 | Keyboard shortcuts (F-102) | `Toolbelt.Blazor.HotKeys2` | |
 | Clipboard (F-17, F-46) | MAUI Essentials `Clipboard` in local apps; a few lines of JS interop on the web | |
 | Encrypted `.trw3` import (W-07.4) | A SQLCipher-enabled SQLite build | **Open:** check which package is currently maintained |
+| Sign-in (W-01) | ASP.NET Core Identity (with passkeys), `Microsoft.AspNetCore.Authentication.OpenIdConnect`; optional `Microsoft.AspNetCore.Authentication.Google` / `.MicrosoftAccount`, and `AspNet.Security.OAuth.GitHub` for GitHub | External providers are off by default |
+| PostgreSQL integration tests (incl. RLS, A.11) | `Testcontainers.PostgreSql` | Runs a real PostgreSQL in Docker for tests |
 | Component tests | `bUnit` | C# |
 | End-to-end tests | `Microsoft.Playwright` (.NET) | Browser tests written in C# |
+
+### Self-hosting requirements (hosted server)
+The server is meant to be installed by individuals in a homelab, and a long-term goal is an install script in the **Proxmox community-scripts** project (new scripts go through its staging repository before maintainers promote them; check the current contribution rules when the time comes).
+- **One Debian LXC container:** the app, PostgreSQL, and a systemd service. No other services required.
+- **No outbound connections by default:** no CDNs (all CSS, JS, and fonts are served by the app), no telemetry, no automatic update checks. External sign-in providers are the only opt-in exception (W-01.3).
+- **Two PostgreSQL roles:** `reunion_owner` (owns the schema, runs migrations) and `reunion_app` (used at runtime; not a superuser, no `BYPASSRLS`). See A.11.
+- **First-run setup** through a one-time token in the service log (W-02.1).
+- **Release artifacts:** versioned GitHub releases with a linux-x64 build; database migrations apply automatically on start or update; configuration in a fixed file location plus environment variables; a health endpoint; an update path an install script can drive.
+- **HTTPS** is expected from a reverse proxy; the app also works over plain HTTP with reduced features (W-01.5).
+- A public repository with an open-source license will probably be needed for community-scripts; that decision is for later.
 
 ### Development and test environment
 - Development on Windows (the .NET 11 SDK is installed).
@@ -512,11 +526,11 @@ A throwaway solution with the shared UI library, `Host.Web`, and `Host.Maui` (Wi
 1. Radzen HtmlEditor round-trips real HTML from a `.trw3` file (after sanitizing) without mangling it.
 2. Radzen Tree drag-drop supports **reorder within siblings** and **re-parenting** (F-13), not just one of them.
 3. The editor and tree run reliably on all three platforms, especially the GTK4 Linux target. If Linux fails, add the PhotinoX host; if Radzen fails, try Syncfusion.
+4. Radzen's themes and fonts load only from the app itself (no Google Fonts or CDN requests), as the self-hosting requirements demand.
 
 ### Still open for the stack
 - Android form factor: phone, tablet, or both (decides how much responsive layout, W-12, is needed).
 - Confirm `IDocumentOpener` behavior per host (F-42).
-- Tenancy and authentication (R-03, W-01–W-03).
 
 ## Schema Analysis & Recommendations (R-xx)
 
@@ -545,7 +559,7 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `Universes` | `Id`, `TenantId`, `Name`, `CreatedAt`, `CreatedBy` | Scope for everything below (R-03). In local mode: one implicit tenant/user. |
+| `Universes` | `Id`, `OwnerUserId`, `Name`, `CreatedAt`, `CreatedBy` | Scope for everything below (R-03). Access comes from the owner plus `UniverseGrants` (W-03). In local mode: one implicit user. |
 | `NodeTypes` | `Id`, `UniverseId`, `Name`, `PluralName`, `DefaultNewName`, `HasDocument`, `IsSystem`, appearance (`ColorHex`, `Icon`, default tag as the four R-15 columns), `Navigator`, `SortOrder`, `ManuscriptRole` | R-07. "Document-bearing" is a capability: Story Text and Planning Document are just node types with `HasDocument = true`. **Not versioned** (Q-02): add `IsArchived` instead of deleting, since historical revisions keep referencing the type. |
 | `NodeTypeChildRules` | `Id`, `ParentNodeTypeId`, `ChildNodeTypeId`, **`MinChildren`**, **`MaxChildren`** (NULL = unlimited), `AutoCreate`, `ChildrenOrdering` (Manual/Alphabetical), `CreateLabel`, appearance overrides | Replaces `DocumentChildrenTypes`; unique on `(Parent, Child)`. Scene → Story Text = min 1 / max 1 / auto-create (R-08). |
 | `Nodes` | **`Id`** (globally unique), `UniverseId`, `NodeTypeId`, `CreatedAt`, `CreatedBy` | **Identity only, immutable.** One table for all node types (R-01). A node's type never changes. |
@@ -568,7 +582,7 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 |---|---|---|---|
 | R-01 | **Globally unique node identity** in a single `Nodes` table (UUIDv7), separate from revisions; node type is fixed on the identity row. | S | ✅ Decided |
 | R-02 | **All links reference node IDs, never revision rows**; consistency comes from resolving parent, references, and content at the same timestamp. | S | ✅ Decided |
-| R-03 | **Tenancy & universe scoping**: `Universes.TenantId` plus `UniverseId` on nodes, node types, and reference types (child tables inherit scope through `Nodes`). The isolation strategy is deferred; see [Tenancy options](#tenancy-options-r-03-for-a-future-session). Local mode uses one implicit tenant. | S | ⏳ Later |
+| R-03 | **Tenancy & universe scoping**: one install = one server for one household; a single shared database (T1) with **no tenant concept**. `UniverseId` is on every universe-scoped table, **including the content tables** (denormalized so row-level security can filter without joins). Universes have an owner and are shared through grants (W-03). See [Tenancy options](#tenancy-options-r-03). | S | ✅ Decided |
 | R-04 | **Attribution & concurrency**: `EditedBy` on every revision row; writes fail if the current revision changed since it was read (enforced by the partial unique index). | S | ✅ Decided |
 | R-05 | **`ReferenceTypes` table** plus `ReferenceTypeId` on references; concept↔book links and cross-references become two seeded reference types. | S | ✅ Decided |
 | R-06 | *(Merged into R-07: unique `(Parent, Child)` on `NodeTypeChildRules`.)* | — | — |
@@ -577,7 +591,7 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 | R-09 | **Separate content history**: `DocumentRevisions` keyed by `NodeId` with its own validity, independent of metadata revisions; drop `DocumentId`/`DocumentRowId` from nodes. | S | ✅ Decided |
 | R-10 | **New tables for remaining TRWEdit3 data**: `DocumentVersionTags`, `DocumentAutoSaves`, `UniverseSettings`, `TagPalette`, `UserPreferences`, and a minimal `Users`. Detailed in [R-10 schema additions](#r-10-schema-additions). | S | ✅ Decided |
 | R-11 | **Correct server-side temporal queries**: `ValidFrom`/`ValidTo` with the indexes above, translated to SQL by EF Core. No client-side grouping. Find and fix the NuGet issue behind the old workaround rather than working around it. | M | ✅ Decided |
-| R-12 | **Full-text search in both modes** behind one search abstraction: SQLite **FTS5** locally (with `snippet()`/`highlight()`), PostgreSQL **`tsvector` + GIN** with `ts_headline` on the server (or SQL Server Full-Text if that provider is chosen). **Index every document revision** (revisions are immutable, so each is indexed once at save time) plus node names/descriptions, tagged with `NodeId`, `ValidFrom`/`ValidTo`, and a deleted flag, so one index answers both "latest only" (default: `ValidTo IS NULL` and not deleted) and "all versions" queries (Q-07, F-60.5). Maintain the index in the same transaction as the revision write; scope results by tenant/universe and permissions. On PostgreSQL the `tsvector` can be a generated column on `DocumentRevisions`; on SQLite an external-content FTS5 table over `DocumentRevisions`. | M | ✅ Decided |
+| R-12 | **Full-text search in both modes** behind one search abstraction: SQLite **FTS5** locally (with `snippet()`/`highlight()`), PostgreSQL **`tsvector` + GIN** with `ts_headline` on the server (or SQL Server Full-Text if that provider is chosen). **Index every document revision** (revisions are immutable, so each is indexed once at save time) plus node names/descriptions, tagged with `NodeId`, `ValidFrom`/`ValidTo`, and a deleted flag, so one index answers both "latest only" (default: `ValidTo IS NULL` and not deleted) and "all versions" queries (Q-07, F-60.5). Maintain the index in the same transaction as the revision write; scope results by universe and the user's access (W-03, A.11). On PostgreSQL the `tsvector` can be a generated column on `DocumentRevisions`; on SQLite an external-content FTS5 table over `DocumentRevisions`. | M | ✅ Decided |
 | R-13 | **`WordCount` stored on each `DocumentRevision`** (and each autosave) at save time, so statistics are aggregates and there's one word-count algorithm. | S | ✅ Decided |
 | R-14 | **Two providers from one EF model**: SQLite for local single-user apps; a server database for the hosted system (**PostgreSQL recommended** for LXC and its FTS). Keep the model provider-neutral (no provider-specific column types, GUID IDs, app-managed temporal columns); put provider-specific pieces (FTS, partial-index SQL) behind interfaces; use **one migrations assembly per provider**, as EF Core requires. | M | ✅ Decided |
 | R-15 | **Structured tag columns**: `TagShape`, `TagFill`, `TagStroke`, `TagBackground` (small ints 0–9 referencing `TagPalette` slots for the colors) replace the 4-digit int on `NodeRevisions`; `NodeTypes` gets the same four columns for its default tag. The importer decodes the old int (`fill = d0`, `stroke = d1`, `shape = d2`, `background = d3`). | S | ✅ Decided |
@@ -596,7 +610,7 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 
 | Table | Columns | Versioned? | Features | Notes |
 |---|---|---|---|---|
-| `Users` | `Id`, `DisplayName`, `CreatedAt` | no | W-01, R-04 | Minimal identity for `EditedBy`/`CreatedBy` columns; authentication details belong to the tenancy/auth session. Local apps have one local user; mapping a local user to a server account on upload is a merge-session question. |
+| `Users` | `Id`, `DisplayName`, `CreatedAt` | no | W-01, R-04 | Minimal identity for `EditedBy`/`CreatedBy` columns; sign-in data lives in server-only ASP.NET Core Identity tables (W-01, A.2). Local apps have one local user; mapping a local user to a server account on upload is a merge-session question. |
 | `DocumentVersionTags` | `Id`, `DocumentRevisionId`, `Text`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-47.2 | Labels attach to an immutable revision row. Versioned so relabeling keeps history. |
 | `DocumentAutoSaves` | `Id`, `NodeId` → `Nodes`, `UserId` → `Users`, `BaseDocumentRevisionId`, `Contents`, `WordCount`, `SavedAt` | no (scratch data) | F-44, F-90 | **One draft per user per document** (unique `NodeId, UserId`). `BaseDocumentRevisionId` records which saved revision the draft started from, so the UI can warn "someone saved a newer version since your draft." Deleted when that user saves. |
 | `UniverseSettings` | `Id`, `UniverseId`, `Key`, `Value`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-05, F-17, F-45, F-80 | Key/value with known keys defined in code: `BeCarefulWithData` (false), `ManuscriptAuthorName`, `WordsPerPage` (350), `WordsPerMinute` (357), `TypicalBookLength` (100,000). Versioned so historical statistics can use the assumptions in force at the time. |
@@ -605,8 +619,8 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 
 Where the remaining TRWEdit3 colors go: concept-type and plot-level colors become `NodeTypes.ColorHex`; reference-category accent/background colors become `ReferenceTypes` appearance (R-07, R-05). Only UI chrome colors are a per-user preference.
 
-### Tenancy options (R-03) for a future session
-The schema already scopes everything to a universe, and universes to a tenant (`Universes.TenantId`), so any of these can be chosen later:
+### Tenancy options (R-03)
+**Decision: T1 with no tenant concept.** The server is self-hosted in a homelab: each household installs its own server, so multiple tenants per install aren't needed. Separation *within* a household (family and friends who mustn't see each other's work) comes from per-universe sharing with users and groups (W-03), enforced by EF Core query filters plus PostgreSQL row-level security (A.11). `Universes.TenantId` is dropped. The options considered:
 
 | Option | How it works | Pros | Cons |
 |---|---|---|---|
@@ -616,7 +630,7 @@ The schema already scopes everything to a universe, and universes to a tenant (`
 | **T4 Container (LXC) per tenant** | Full app stack plus database per tenant, provisioned on Proxmox | Strongest isolation; fits the Proxmox deployment; per-tenant versions and resources | Heaviest operations (provisioning, updates, monitoring per tenant); only sensible for a small number of tenants |
 | **Hybrid** | T1 for small or free tenants, T3/T4 for large or sensitive ones | Matches cost to need | Two code paths to test |
 
-Questions for that session: expected number and size of tenants; whether a user can belong to several tenants; per-tenant backup or "delete my data" requirements; the auth approach (W-01); and how universe downloads (W-13) interact with tenant boundaries. The local single-user app is effectively T3 with one tenant.
+The local single-user app is effectively T3 with one user.
 
 ### R-16 sort keys explained
 **What `Sort` is for.** Siblings under the same parent (chapters in a book, scenes in a chapter, items in a manually ordered list) are displayed in `Sort` order. In TRWEdit3, `Sort` is an integer first set to the row's ID, and a drag-drop move **permutes the existing values among all siblings** (`PlotElementVM.UpdateAfterMove`): moving the last of 20 scenes to the top rewrites the `Sort` of all 20.
@@ -661,10 +675,12 @@ Questions for that session: expected number and size of tenants; whether a user 
 | Q-07 | Should full-text search ever cover historical revisions, or only current content? | R-12, F-60 | **UI offers all-versions search, defaulting to latest only** (F-60.5, R-12) |
 | Q-08 | Real-time collaborative editing of the same document (W-04), or one editor at a time? Can be deferred to the UI and merge sessions. | W-04, F-41 | **One editor at a time; no real-time co-editing** (see W-04). Real-time co-editing would need a JavaScript CRDT library (Yjs/Automerge) tied into the editor, which doesn't fit a C#/Blazor-first stack |
 | Q-09 | Clean up the legacy assumptions in the new project now (R-17)? | R-17 | Obsolete: a brand-new solution replaces ReunionEditor |
+| Q-10 | Can server admins read the content of universes that aren't shared with them? | W-03, A.11 | **No, not automatically.** Admins see every universe's metadata (name, owner, sharing) and can change any grant, but reading content requires an **audited self-grant**, enforced by RLS too. (Root on the container can always read the database directly; only encryption could prevent that.) |
+| Q-11 | Row-level security in PostgreSQL? | R-03, W-03 | **Yes** (A.11): a backstop against app bugs such as a missed filter or raw SQL, not against a compromised app server |
 
 ### Feature ↔ schema notes
 - **Covered by the target model:** the plot tree, concept lists, topics, planning documents, story text, revision history, soft delete and delete log (tombstone revisions), the historical library, point-in-time statistics (F-108), concept↔book links and cross-references (R-05).
-- **Deferred to future sessions:** tenancy (R-03), offline merge behavior (W-13.4), and UI planning. Concurrent editing is decided (W-04 / Q-08). All other R-xx and Q-xx items are decided.
+- **Deferred to future sessions:** offline merge behavior (W-13.4) and UI planning. Tenancy (R-03), access control (W-01–W-03) and concurrent editing (W-04 / Q-08) are decided. All other R-xx and Q-xx items are decided.
 - **Default node types seeded per new universe** (system types are marked `IsSystem`; the user can configure the rest):
 
   | Node type | Allowed under | Min/Max | Document? |
@@ -681,25 +697,65 @@ Questions for that session: expected number and size of tenants; whether a user 
 
   Seeded reference types: **"references" / "referenced by"** (cross-references, F-50–F-54) and **"appears in" / "features"** (concept↔book, F-23/F-24).
 
-## Implied Web / Multi-tenant Capabilities (not in TRWEdit3)
+## Implied Web / Multi-user Capabilities (not in TRWEdit3)
 
 These don't exist in the desktop app; they're listed so they can be curated alongside it.
 
 | ID | Capability | Notes | Status |
 |---|---|---|---|
-| W-01 | User accounts & authentication | ASP.NET Identity and/or OIDC (Keycloak/Authentik can run as another LXC) | ❓ |
-| W-02 | Tenants & membership | Tenant creation, invites, roles (owner/admin/member) | ❓ |
-| W-03 | Universe sharing & permissions | Per-universe roles: owner / editor / commenter / viewer | ❓ |
+| W-01 | User accounts & authentication | **Decided:** ASP.NET Core Identity (password + passkeys), invite-only; optional OIDC/OAuth2 external sign-in, off by default. See details below | ✅ |
+| W-02 | Groups & membership | **Decided:** server admins, groups with members and group admins, invite links. See details below | ✅ |
+| W-03 | Universe sharing & permissions | **Decided:** owner + grants to users, groups, or everyone; roles None/Viewer/Editor/Manager/Owner; per-user overrides; audited admin self-grant; RLS. See details below | ✅ |
 | W-04 | Concurrent editing strategy | **Decided:** one editor at a time; optimistic concurrency + presence + soft lock, no real-time CRDT. See details below | ✅ |
 | W-05 | Presence & live updates | "Who's here / who's editing", push tree and list changes (SignalR) | ❓ |
 | W-06 | Change attribution | "Edited by" in history, delete log, and autosaves | ❓ |
 | W-07 | Import `.trw3` files | **Required** (testing at minimum). See details below. | ✅ |
 | W-08 | Universe backup / export | Full download of a universe for portability; same file format as W-13 | ❓ |
-| W-09 | Tenant administration | Quotas, usage, suspend/delete tenant | ❓ |
+| W-09 | Server administration | Users, groups, universe access, audit (see W-02.6, W-03.7); quotas and usage reporting are optional extras | ❓ |
 | W-10 | Restore version / undelete | Fills the gaps in F-47.5 and F-91.2 | ❓ |
 | W-11 | Comments / review notes | A common collaborative-writing need; optional | ❓ |
 | W-12 | Responsive / mobile layout | Desktop app assumes a ≥1000px window | ❓ |
 | W-13 | Offline round trip | Download a universe, edit it in the local app, re-upload. **Wanted.** See details below | ✅ |
+
+### W-01–W-03 Accounts, groups, and sharing (decided)
+Context: the server is installed by an individual in a homelab. The person who installs it manages the data locally, may let family and friends use it, and may need to keep some of them from seeing each other's work. Schema: [A.2 Access control](#access-control-server-only); database enforcement: [A.11](#a11-row-level-security-postgresql).
+
+**W-01 Sign-in**
+- W-01.1 **Local accounts are always available:** ASP.NET Core Identity with username/password and **passkeys** (built into the Blazor Web App template since .NET 10). Works with no outside connection.
+- W-01.2 **Invite-only:** no open registration. Accounts are created by redeeming an invite (W-02.4).
+- W-01.3 **External sign-in is optional and off by default:**
+  - A generic **OpenID Connect** provider (`Microsoft.AspNetCore.Authentication.OpenIdConnect`), which works with self-hosted identity providers such as Authentik, Keycloak, Authelia, or Pocket ID, so nothing leaves the network.
+  - Public providers (Google, Microsoft, GitHub) for installers who want them. Only the sign-in exchange goes to that provider; universe data never does.
+  - An external login can only **link to an invited account** by default. An admin option can allow automatic account creation for anyone from the configured self-hosted provider.
+- W-01.4 **Configuration** of external providers is through environment variables / `appsettings` (simple for install scripts) and takes effect on restart; an admin settings page can come later.
+- W-01.5 **HTTPS:** password sign-in works over plain HTTP, but passkeys and the browser Clipboard API (F-46) need HTTPS or `localhost`. Document putting the server behind a reverse proxy (Caddy, Nginx Proxy Manager, Traefik) for HTTPS.
+- W-01.6 **Local apps have no sign-in:** one implicit local user. Mapping it to a server account on re-upload belongs to W-13.4.
+
+**W-02 Users, groups, and invites**
+- W-02.1 **Server admin** role (Identity role). The first admin is created at **first run**: the service prints a one-time setup token to its log, and opening the app with that token creates the admin account.
+- W-02.2 **Groups** (e.g. "Family", "Writing club") are named sets of users. A user can belong to several groups. Groups don't own universes; they're audiences universes are shared with (W-03).
+- W-02.3 **Group roles:** `Member` or `GroupAdmin` (can manage that group's membership). Server admins can manage every group.
+- W-02.4 **Invites:** single-use, expiring links that can pre-assign groups and group roles. Created by server admins (and group admins for their own groups). Shown for copying, so **no email server is required**; SMTP delivery is optional.
+- W-02.5 **Password reset** without email: an admin generates a single-use reset link.
+- W-02.6 **User removal:** a user's owned universes must be **transferred** to another owner first, so no universe is left without one. Disabling a user (keeping their account and attribution) is the default; deletion is explicit.
+
+**W-03 Universe sharing and permissions**
+- W-03.1 **Every universe has exactly one owner** (`Universes.OwnerUserId`); ownership can be transferred.
+- W-03.2 **Roles,** lowest to highest: `None` (blocked) < `Viewer` < `Editor` < `Manager` (can change sharing) < `Owner` (delete, transfer). A `Commenter` role can be added if W-11 is built.
+- W-03.3 **Grants** give a role to an **audience**: a specific **User**, a **Group** (every current *and future* member), or **Everyone** on the server (including future accounts).
+- W-03.4 **Effective role** (one rule, used by the app and the database):
+  1. The owner is always `Owner`.
+  2. Otherwise, **a grant to that specific user wins**, even if it's lower than their group or Everyone grants; a user grant of `None` blocks access entirely. This is how an admin restricts one member of a shared group.
+  3. Otherwise, the **highest** of the user's group grants and the Everyone grant.
+  4. Otherwise, no access.
+  - Example: universe shared with Family as Editor → a new family member automatically gets Editor; a user grant "Kid2: Viewer" downgrades just that person. If Kid2 leaves Family, the group-derived access goes away, but the explicit user grant stays until removed.
+- W-03.5 **Creating a universe** asks for visibility, defaulting to **Private**: private (no grants); share with one or more of *the creator's* groups, each with a role; or share with everyone on the server with a role (server setting `AllowEveryoneSharing` can disable this). All of it can be changed later on the universe's Sharing page by its Owner or Managers.
+- W-03.6 **Server admins and private content (Q-10):** admins see every universe's metadata (name, owner, sharing) and can change any grant or transfer ownership, but **don't see content automatically**. To read a universe, an admin grants themselves access, which is recorded in the grant history (audited self-grant). RLS enforces this too (A.11).
+- W-03.7 **Admin tools:** a list of every universe with owner and sharing; edit any grant; transfer ownership; an **access explainer** ("Why can Alice see this? Editor, via group Family; overridden by a user grant"); a per-user report of everything they can reach; the grant and membership history as an audit log.
+- W-03.8 **Revocation is immediate:** when someone's access drops, their open sessions are notified and their editors close (uses the presence service, W-04.3).
+- W-03.9 **Downloads** of a universe (W-08, W-13) copy its entire history, so they require `Manager` or higher.
+- W-03.10 **Enforcement:** a single access service that every read and write path uses, EF Core global query filters on `UniverseId`, and PostgreSQL row-level security as a backstop (A.11). The local single-user apps have no grants.
+- W-03.11 Access-control tables are **server-only** and not included in universe downloads (A.10).
 
 ### W-04 Concurrent editing strategy — ✅ Decided
 One editor at a time per document, built on what Appendix A already provides. Real-time co-editing (Q-08) is not planned.
@@ -719,7 +775,7 @@ One editor at a time per document, built on what Appendix A already provides. Re
 - W-13.5 Related: W-07 (the `.trw3` importer is a one-way cousin of re-upload), W-08 (backup uses the same format), R-16 (fractional sort keys reduce reorder conflicts).
 
 ### W-07 Import `.trw3` files — ✅ Required
-- W-07.1 Upload a TRWEdit3 universe file and convert it into a new universe (ReferenceNode tree) in the user's tenant.
+- W-07.1 Upload a TRWEdit3 universe file and convert it into a new universe owned by the importing user (private until shared, W-03).
 - W-07.2 **Extensions:** the tests create `*.trw3`, but the TRWEdit3 File dialogs filter on `*.trwedit`. Accept both.
 - W-07.3 **Schema versions:** files report a schema version (tests expect `3.1.4`), and the code also has a newer "v4" EF Core schema (`UsesV4Schema`). The importer should detect the version and reject unknown ones with a clear message.
 - W-07.4 **Encrypted files:** universes may be SQLCipher-encrypted (former F-04), so the import form needs a one-time password field used only to decrypt the upload. The Linux container needs a SQLCipher-capable SQLite provider for this.
@@ -788,11 +844,11 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 
 ### Identity, scope, and users
 
-**`Users`** — minimal identity for attribution (authentication is designed in the tenancy/auth session).
+**`Users`** — minimal identity for attribution. Included in universe downloads (only `Id` and `DisplayName`). On the server, sign-in data lives in the ASP.NET Core Identity tables (keyed by `Guid`, `IdentityUser<Guid>`), one-to-one with `Users` by `Id`; those tables are server-only (W-01).
 
 | Column | Type | Notes |
 |---|---|---|
-| `Id` | uuid PK | |
+| `Id` | uuid PK | Same value as the Identity user's `Id` on the server. |
 | `DisplayName` | text | |
 | `CreatedAt` | ts | |
 
@@ -801,7 +857,7 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 | Column | Type | Notes |
 |---|---|---|
 | `Id` | uuid PK | |
-| `TenantId` | uuid ∅ | Opaque until tenancy is designed (R-03); NULL in local mode. |
+| `OwnerUserId` | uuid FK → `Users` | Exactly one owner (W-03.1); changed only by an ownership transfer. In local mode: the local user. |
 | `RootNodeId` | uuid FK → `Nodes` | The node of the system type "Universe". |
 | `CreatedAt` | ts | |
 | `CreatedBy` | uuid FK → `Users` | |
@@ -882,6 +938,7 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 |---|---|---|
 | `Id` | uuid PK | |
 | `NodeId` | uuid FK → `Nodes` | |
+| `UniverseId` | uuid FK → `Universes` | Copy of `Nodes.UniverseId` (never changes), so row-level security can filter without a join (A.11). |
 | `ParentNodeId` | uuid ∅ FK → `Nodes` | NULL only for the universe root. Always a node ID, never a revision ID (R-02). |
 | `Name` | text | |
 | `Description` | text | |
@@ -898,6 +955,7 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 |---|---|---|
 | `Id` | uuid PK | |
 | `NodeId` | uuid FK → `Nodes` | |
+| `UniverseId` | uuid FK → `Universes` | Copy of `Nodes.UniverseId` (A.11). |
 | `ContentHtml` | text | Sanitized HTML. |
 | `PlainText` | text | Text extracted at save time; feeds FTS and exports. |
 | `WordCount` | int | Computed at save time with the one shared algorithm (R-13). |
@@ -911,6 +969,7 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 |---|---|---|
 | `Id` | uuid PK | |
 | `DocumentRevisionId` | uuid FK → `DocumentRevisions` | Pinning a revision is intended here. |
+| `UniverseId` | uuid FK → `Universes` | Copy of the revision's universe (A.11). |
 | `Text` | text | |
 | `ValidFrom`, `ValidTo` | ts, ts ∅ | Relabeling closes the old label row; removing a label just closes it. |
 | `EditedBy` | uuid FK → `Users` | |
@@ -920,6 +979,7 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 | Column | Type | Notes |
 |---|---|---|
 | `Id` | uuid PK | |
+| `UniverseId` | uuid FK → `Universes` | Both endpoints must belong to this universe (A.11). |
 | `SourceNodeId` | uuid FK → `Nodes` | For cross-references: the document-bearing node that references something. |
 | `TargetNodeId` | uuid FK → `Nodes` | |
 | `ReferenceTypeId` | uuid FK → `ReferenceTypes` | |
@@ -959,6 +1019,7 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 |---|---|---|
 | `Id` | uuid PK | |
 | `NodeId` | uuid FK → `Nodes` | Unique together with `UserId`. |
+| `UniverseId` | uuid FK → `Universes` | Copy of `Nodes.UniverseId` (A.11). |
 | `UserId` | uuid FK → `Users` | |
 | `BaseDocumentRevisionId` | uuid FK → `DocumentRevisions` | Revision the draft started from; if it's no longer current, warn that someone saved since. |
 | `ContentHtml` | text | |
@@ -974,6 +1035,68 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 | `Key` | text | `LastUniverseId`, `TimeZone` (IANA), `UiTheme`, `BookFilter:{UniverseId}`, … |
 | `Value` | text | |
 | `UpdatedAt` | ts | |
+
+### Access control (server only)
+None of these tables exist in the local apps' databases or in universe downloads (A.10). Rules: W-01–W-03.
+
+**`Groups`**
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `Name` | text | Unique. |
+| `Description` | text | |
+| `CreatedAt` | ts | |
+| `CreatedBy` | uuid FK → `Users` | |
+
+**`GroupMemberships`** (versioned, so membership changes are audited)
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `GroupId` | uuid FK → `Groups` | |
+| `UserId` | uuid FK → `Users` | |
+| `Role` | int (enum) | `0 Member`, `1 GroupAdmin`. |
+| `ValidFrom`, `ValidTo` | ts, ts ∅ | Leaving a group closes the row. |
+| `EditedBy` | uuid FK → `Users` | |
+
+**`UniverseGrants`** (versioned: the grant history is the access audit log, including admin self-grants, W-03.6)
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `UniverseId` | uuid FK → `Universes` | |
+| `AudienceType` | int (enum) | `0 User`, `1 Group`, `2 Everyone`. |
+| `AudienceId` | uuid ∅ | `Users.Id` or `Groups.Id`; NULL for Everyone. |
+| `Role` | int (enum) | `0 None` (block; meaningful only for User grants), `1 Viewer`, `2 Editor`, `3 Manager`. Ownership is `Universes.OwnerUserId`, not a grant. |
+| `IsAdminSelfGrant` | bool | Set when a server admin grants themselves access (W-03.6), so audits can find these. |
+| `ValidFrom`, `ValidTo` | ts, ts ∅ | Changing or removing a grant closes the row. |
+| `EditedBy` | uuid FK → `Users` | |
+
+**`UniverseAccess`** — derived, **not versioned**: the effective role of every user for every universe they can reach, after applying the W-03.4 rule. Recomputed **in the same transaction** as any change to `Universes.OwnerUserId`, `UniverseGrants`, `GroupMemberships`, or the set of users. Read by the app's access service, EF Core query filters, and the RLS policies, so all three agree.
+
+| Column | Type | Notes |
+|---|---|---|
+| `UserId` | uuid FK → `Users` | PK together with `UniverseId`. |
+| `UniverseId` | uuid FK → `Universes` | |
+| `Role` | int (enum) | `1 Viewer` … `3 Manager`, `4 Owner`. Users with no access (or `None`) have no row. |
+
+**`Invites`**
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | uuid PK | |
+| `TokenHash` | text | Hash of the single-use token in the link; the token itself is never stored. |
+| `GroupAssignments` | text | JSON list of `{GroupId, Role}` applied on redemption (may be empty). |
+| `ExpiresAt` | ts | |
+| `CreatedAt` | ts | |
+| `CreatedBy` | uuid FK → `Users` | |
+| `UsedAt` | ts ∅ | |
+| `UsedBy` | uuid ∅ FK → `Users` | |
+
+**`ServerSettings`** (versioned key/value, same shape as `UniverseSettings` without `UniverseId`). Known keys: `AllowEveryoneSharing` (`true`), `AllowExternalAutoProvisioning` (`false`, W-01.3).
+
+Also server only: the ASP.NET Core Identity tables (accounts, passkeys, external logins, the server-admin role), with `Guid` keys equal to `Users.Id`.
 
 ## A.3 Indexes and constraints
 
@@ -992,6 +1115,12 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 | `NodeTypeChildRules` | unique `(ParentNodeTypeId, ChildNodeTypeId)` | |
 | `DocumentAutoSaves` | unique `(NodeId, UserId)` | |
 | `UserPreferences` | unique `(UserId, Key)` | |
+| `NodeRevisions`, `DocumentRevisions`, `NodeReferences`, `DocumentVersionTags`, `DocumentAutoSaves` | `(UniverseId)` (or `UniverseId` as the leading column of an existing index) | Row-level security filters (A.11). |
+| `UniverseAccess` | PK `(UserId, UniverseId)` | One lookup per query for RLS and the access service. |
+| `UniverseGrants` | unique `(UniverseId, AudienceType, AudienceId)` WHERE `ValidTo IS NULL` | At most one live grant per audience (PostgreSQL: `NULLS NOT DISTINCT`, or a sentinel, so only one Everyone grant can be live). |
+| `GroupMemberships` | unique `(GroupId, UserId)` WHERE `ValidTo IS NULL`; `(UserId, ValidTo)` | One live membership; a user's groups. |
+| `Groups` | unique `(Name)` | |
+| `Invites` | unique `(TokenHash)` | |
 
 Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Server.
 
@@ -1001,7 +1130,8 @@ Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Ser
 
 | Action | Rows written |
 |---|---|
-| **Create universe** | `Universes`; root `Nodes` + `NodeRevisions` (system type `universe`); seed configuration, palette, and settings (A.9). |
+| **Create universe** | `Universes` (`OwnerUserId` = creator); root `Nodes` + `NodeRevisions` (system type `universe`); seed configuration, palette, and settings (A.9). On the server: the chosen initial `UniverseGrants` (W-03.5) and the recomputed `UniverseAccess` rows. |
+| *(all content rows)* | Every row inserted into `NodeRevisions`, `DocumentRevisions`, `NodeReferences`, `DocumentVersionTags`, and `DocumentAutoSaves` copies `UniverseId` from its node; a reference's two endpoints must be in the same universe. |
 | **Create node** | Validate the child rule: the parent type allows the child type, and `MaxChildren` isn't exceeded (counting non-deleted children of that type at `now`). Insert `Nodes` + first `NodeRevisions` (`Name = DefaultNewName`, default tag, `Sort` after the last sibling). If the type `HasDocument`, insert an empty `DocumentRevisions` row. Then, for each child rule of the new type with `AutoCreate` and `MinChildren > 0`, create that many children recursively (e.g. Scene → Story Text). |
 | **Edit metadata** (name, description, tag) | Optimistic check: the client sends the revision ID it edited; close it with `UPDATE … WHERE Id = @expected AND ValidTo IS NULL`. Zero rows affected → conflict error. Then insert the new revision. |
 | **Move / reorder** | Close + insert a revision for **the moved node only**, with the new `ParentNodeId` and/or `Sort` (A.6). Validate the child rule on the new parent and reject cycles (the new parent may not be the node itself or one of its descendants). |
@@ -1013,6 +1143,9 @@ Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Ser
 | **Label a revision** | Close the live label for that revision (if any) and insert the new one. |
 | **Change setting / palette slot** | Close + insert. |
 | **Undelete** *(W-10, optional)* | Close the tombstone and insert a revision with `IsDeleted = false`; references are *not* restored automatically. |
+| **Change sharing** *(server)* | Requires `Manager` or higher on the universe, or server admin. Close the live `UniverseGrants` row for that audience (if any) and insert the new one; recompute `UniverseAccess` for the universe. An admin granting themselves access sets `IsAdminSelfGrant`. |
+| **Transfer ownership** *(server)* | Owner or server admin. Update `Universes.OwnerUserId`; recompute `UniverseAccess`. |
+| **Change group membership / add or disable a user** *(server)* | Close + insert `GroupMemberships` rows as needed; recompute `UniverseAccess` for that user. |
 
 Derived data, not stored: the **delete log** (F-91) is every tombstone revision (time, node, type, `EditedBy`). The **historical library** (F-92) is every document-bearing node with its `DocumentRevisions` and `NodeRevisions`.
 
@@ -1080,7 +1213,7 @@ One search abstraction with two implementations (R-12). Both index **every** `Do
 
 - **"Latest only" (default):** join to revisions with `ValidTo IS NULL` whose node's current revision isn't deleted.
 - **"All versions":** no validity filter; group hits by node, show each matching revision's `ValidFrom`, and mark deleted nodes.
-- Always filter by universe (and by tenant and permissions on the server).
+- Always filter by universe, and on the server to universes the user can read (W-03; RLS applies to search queries too, A.11).
 - Start with English (porter stemming), matching TRWEdit3; a per-universe language is the `SearchLanguage` setting.
 
 ## A.9 Seed data for a new universe
@@ -1141,7 +1274,39 @@ TRWEdit3's tab order was People, Places, Items, Events, Factions, Concepts, whic
 
 ## A.10 Download / upload format (W-13, W-08)
 
-A universe download is a **single SQLite file using exactly this schema**. It contains one universe and everything that belongs to it: configuration, nodes, all revisions, references, settings, palette, version tags, and the users referenced by `EditedBy`/`CreatedBy` (as `Id` + `DisplayName` only). Autosaves and user preferences are excluded. The local app opens the file directly. Re-upload merge rules are deferred (W-13.4).
+A universe download is a **single SQLite file using exactly this schema**. It contains one universe and everything that belongs to it: configuration, nodes, all revisions, references, settings, palette, version tags, and the users referenced by `EditedBy`/`CreatedBy` (as `Id` + `DisplayName` only). Autosaves, user preferences, and all [access-control tables](#access-control-server-only) (groups, grants, invites, Identity data) are excluded. `Universes.OwnerUserId` is kept. The local app opens the file directly. Re-upload merge rules are deferred (W-13.4).
+
+## A.11 Row-level security (PostgreSQL)
+
+The server enforces W-03 in the database as a **backstop** behind the app's own access checks (Q-11). It catches app bugs: a missed EF filter, raw SQL (the recursive tree query in A.5 and full-text search in A.8 bypass EF's global filters), or a new code path without an access check. It does **not** protect against a compromised app server or root on the container, because the app tells the database who the user is. SQLite (local single-user apps) has no RLS and doesn't need it.
+
+**Roles.**
+- `reunion_owner` owns the schema and runs migrations.
+- `reunion_app` is the runtime login: not a superuser, no `BYPASSRLS`, so policies always apply. Tables use `ENABLE ROW LEVEL SECURITY` (plus `FORCE ROW LEVEL SECURITY` as a guard in case the app ever connects as the owner).
+
+**Session identity.**
+- An EF Core `DbConnectionInterceptor` runs `SELECT set_config('app.user_id', @userId, false), set_config('app.is_admin', @isAdmin, false)` every time a connection is opened. Blazor Server code uses a short-lived `DbContext` per operation (`IDbContextFactory`), so the values are always current.
+- Policies read them with `current_setting('app.user_id', true)`. **If the setting is missing, it's NULL and every policy returns no rows**: forgetting to set it fails closed.
+- Background jobs (import, exports, statistics) run under the requesting user's identity. Maintenance tasks that legitimately need everything (migrations, backups) connect as `reunion_owner`.
+
+**Policies** (sketch; `uid` = `current_setting('app.user_id', true)::uuid`):
+
+| Table(s) | Command | Policy |
+|---|---|---|
+| Content tables: `Nodes`, `NodeRevisions`, `DocumentRevisions`, `NodeReferences`, `DocumentVersionTags`, `UniverseSettings`, `TagPalette`, `NodeTypes`, `NodeTypeChildRules` (via `NodeTypes`), `ReferenceTypes`, `ReferenceTypeRules` (via `ReferenceTypes`) | `SELECT` | `UniverseId IN (SELECT UniverseId FROM UniverseAccess WHERE UserId = uid)` |
+| Same tables | `INSERT`, `UPDATE` | `WITH CHECK` / `USING`: the same lookup with `Role >= 2` (Editor); configuration tables require `Role >= 3` (Manager) |
+| `DocumentAutoSaves` | all | `UserId = uid` **and** the universe is readable |
+| `Universes` | `SELECT` | readable via `UniverseAccess`, **or** `current_setting('app.is_admin', true) = 'true'`. Admins see every universe's row (metadata), but the content-table policies have no admin exception, so content stays hidden until an audited self-grant adds a `UniverseAccess` row (W-03.6). |
+| `UniverseGrants` | `SELECT` / write | readable universes, or admin; writes need `Role >= 3` or admin |
+| `UniverseAccess` | `SELECT` | `UserId = uid`, or admin. Written only by the access-recompute step (same transaction as the change that caused it), implemented as a `SECURITY DEFINER` function owned by `reunion_owner`, because it must read other users' grants and memberships. The function checks that the caller may make the change that triggered it. |
+| `Groups`, `GroupMemberships`, `Invites`, `ServerSettings`, Identity tables | as needed | Admin, group admins for their own groups, and each user's own rows |
+
+**Why this shape.**
+- **One source of truth:** `UniverseAccess` holds the result of the W-03.4 rule, so the app's access service, EF Core query filters, and the RLS policies all read the same table and can't disagree.
+- **Fast:** each query does one indexed lookup in `UniverseAccess` (PostgreSQL turns the `IN (SELECT …)` into a semi-join); evaluating the full grant rules per row would be far slower. The denormalized `UniverseId` on content tables avoids joining through `Nodes`.
+- **Portable model:** the EF model stays provider-neutral; the role setup, `ENABLE ROW LEVEL SECURITY`, and `CREATE POLICY` statements live only in the PostgreSQL migrations assembly (R-14).
+
+**Tests** (with `Testcontainers.PostgreSql`): a user without access gets zero rows from another user's private universe through EF *and* through raw SQL; a connection without `app.user_id` gets zero rows from every content table; a Viewer can't write; an admin sees universe metadata but no content until self-granting; revoking a grant or group membership removes access in the same transaction.
 
 ---
 
