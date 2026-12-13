@@ -1,0 +1,83 @@
+{
+  "name": "Blank",
+  "description": "An empty universe with planning documents only. Add your own views and types in Advanced settings.",
+  "structure": {
+    "definitionVersion": 1,
+    "views": [
+      {
+        "key": "main",
+        "name": "Main",
+        "sortOrder": 1,
+        "kind": "tree"
+      }
+    ],
+    "nodeTypes": [
+      {
+        "key": "universe",
+        "systemKey": "universe",
+        "isSystem": true,
+        "name": "Universe",
+        "pluralName": "Universes",
+        "sortOrder": 0,
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "planningDocument",
+        "systemKey": "planningDocument",
+        "isSystem": true,
+        "name": "Planning Document",
+        "pluralName": "Planning Documents",
+        "defaultNewName": "New Document",
+        "hasDocument": true,
+        "sortOrder": 1,
+        "colorHex": "#D2B48C",
+        "manuscriptRole": "none"
+      }
+    ],
+    "childRules": [
+      {
+        "parentKey": "universe",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      }
+    ],
+    "referenceTypes": [
+      {
+        "key": "crossReference",
+        "systemKey": "crossReference",
+        "name": "Cross-reference",
+        "forwardLabel": "references",
+        "reverseLabel": "referenced by"
+      }
+    ],
+    "referenceRules": [
+      {
+        "referenceTypeKey": "crossReference",
+        "sourceTypeKey": "planningDocument"
+      }
+    ],
+    "tagPalette": [
+      "#FFFFFF",
+      "#FF0000",
+      "#FF9900",
+      "#FFFF00",
+      "#00CC00",
+      "#0000FF",
+      "#9900FF",
+      "#FF00FF",
+      "#777777",
+      "#000000"
+    ],
+    "settings": {
+      "IsProtected": "false",
+      "ManuscriptAuthorName": "",
+      "WordsPerPage": "350",
+      "WordsPerMinute": "357",
+      "TypicalBookLength": "100000",
+      "SearchLanguage": "english"
+    }
+  }
+}

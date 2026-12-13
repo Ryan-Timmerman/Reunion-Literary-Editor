@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Domain types and rules shared by every host. No EF Core, no UI. -->
+  <PropertyGroup>
+    <RootNamespace>ReunionLiterary.Core</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AngleSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Structures\Templates\*.json" LogicalName="ReunionLiterary.Core.Templates.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ReunionLiterary.Core.Tests" />
+  </ItemGroup>
+</Project>

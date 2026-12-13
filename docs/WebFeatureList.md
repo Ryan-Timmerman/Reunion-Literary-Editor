@@ -670,6 +670,15 @@ The order of work, decided in the planning session (2026-12). Principles:
 - A `CLAUDE.md` describing the repository's conventions for later sessions.
 - CI that builds and runs the tests on Windows and Linux.
 
+*Phase 1 results (2026-12-13):*
+- **Layout:** `ReunionLiterary.slnx`, `src/ReunionLiterary.Core`, `tests/ReunionLiterary.Core.Tests`; `global.json` (.NET SDK 11.0.101), `Directory.Build.props`, `Directory.Packages.props`, `.editorconfig`, `testenvironments.json`. The other projects in the [solution layout](#solution-layout-proposed) are added in the phase that fills them (Data: 2, Importer: 3, UI and hosts: 4), so the solution never holds empty projects, and CI doesn't need the MAUI workloads before there's a MAUI app.
+- **Tests:** xUnit v3 on Microsoft.Testing.Platform, opted in through `global.json` (the .NET 10+ SDK's `dotnet test` requires this for xUnit v3). 160 tests pass on Windows and, from the same Windows build, in WSL (`scripts/Test-All.ps1`). The **sort keys** pass the reference package's entire test suite, ported case by case.
+- **CI:** `.github/workflows/ci.yml` builds and tests on `windows-latest` and `ubuntu-latest`. ⏳ It first runs once the repository has a remote; until then `scripts/Test-All.ps1` is the local equivalent.
+- **Time:** stored timestamps are truncated to **microseconds** (`UtcTime`), PostgreSQL's `timestamptz` precision, so values round-trip on both providers and two revisions one tick apart can't collapse; `NextValidFrom` steps by one microsecond.
+- **JSON:** `UniverseStructure` uses source-generated System.Text.Json (trimming-safe for MAUI and Android), camelCase names and enum strings, and rejects unknown members.
+- **Structure validation:** besides the seven A.12 rules, it also checks that types with a view are allowed under the root, child rules aren't duplicated, required names aren't empty, colors are `#RRGGBB`/`#AARRGGBB`, and the palette has 10 colors.
+- **Word count (R-13):** split on any whitespace; a piece counts if it contains a letter or digit; Chinese and Japanese characters count one each. On 12 real documents (51,558 words) it matches TRWEdit3's **live editor** count to within 3 words. TRWEdit3's **statistics** count was 2.4% lower, because it split only on spaces and skipped words starting with a quote mark or digit. ⏳ Decide which count Milestone 1's import check compares (Phase 3).
+
 **Phase 2 — Data layer.**
 - The Appendix A tables, UTC value converters (Timestamps section), partial indexes (A.3), and one migrations assembly per provider (R-14).
 - Services implementing every A.4 write rule, including creating a universe from a `UniverseStructure`, and the A.5 snapshot queries (with the recursive CTE).
@@ -780,6 +789,7 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 - **Rule:** every stored timestamp (`ValidFrom`, `ValidTo`, `CreatedAt`, `SavedAt`, `UpdatedAt`) is UTC; APIs exchange UTC (ISO-8601 with `Z`); the UI converts to the viewer's local time for display only.
 - **SQLite (local apps):** SQLite has no datetime type and EF Core stores `DateTime` as text without a time zone. Add a value converter that writes UTC and reads values back as `DateTimeKind.Utc`, and keep a fixed-width format so text ordering equals time ordering (or store Unix milliseconds as `INTEGER`).
 - **PostgreSQL (server):** map to `timestamp with time zone`; Npgsql requires `DateTimeKind.Utc` values for it, which enforces the rule.
+- **Precision:** timestamps are truncated to microseconds (PostgreSQL's precision) on both providers, so they round-trip exactly.
 - **Write times come from the server clock** for online edits. Offline edits use the local device's UTC clock; how clock skew affects merging is for the merge session.
 - **"Per day" features use the viewer's time zone:** daily word-count exports (F-18.2, F-81) and "edits on day X" group UTC timestamps by the user's local day, so `UserPreferences` stores the user's IANA time zone (falling back to the browser/OS zone).
 - **Import:** TRWEdit3 wrote `DateTime.UtcNow` (the v4 layer asserts `Kind == Utc`), so imported times are treated as UTC; spot-check a few during import testing.

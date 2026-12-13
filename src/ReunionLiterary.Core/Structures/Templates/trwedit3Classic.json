@@ -1,0 +1,444 @@
+{
+  "name": "TRWEdit3 Classic",
+  "description": "TRWEdit3's layout: a Text Library of series, books, chapters and scenes; Reference Topics for people, places, items, events, factions and concepts; and a Scratchpad of topics.",
+  "structure": {
+    "definitionVersion": 1,
+    "views": [
+      {
+        "key": "textLibrary",
+        "name": "Text Library",
+        "sortOrder": 1,
+        "kind": "tree"
+      },
+      {
+        "key": "referenceTopics",
+        "name": "Reference Topics",
+        "sortOrder": 2,
+        "kind": "tabbedLists",
+        "filterReferenceTypeKey": "appearsIn"
+      },
+      {
+        "key": "scratchpad",
+        "name": "Scratchpad",
+        "sortOrder": 3,
+        "kind": "list"
+      }
+    ],
+    "nodeTypes": [
+      {
+        "key": "universe",
+        "systemKey": "universe",
+        "isSystem": true,
+        "name": "Universe",
+        "pluralName": "Universes",
+        "sortOrder": 0,
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "series",
+        "systemKey": "series",
+        "name": "Series",
+        "pluralName": "Series",
+        "defaultNewName": "New Series",
+        "viewKey": "textLibrary",
+        "sortOrder": 1,
+        "colorHex": "#FFBB6655",
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "book",
+        "systemKey": "book",
+        "name": "Book",
+        "pluralName": "Books",
+        "defaultNewName": "New Book",
+        "sortOrder": 2,
+        "colorHex": "#FFCC8877",
+        "manuscriptRole": "manuscript"
+      },
+      {
+        "key": "chapter",
+        "systemKey": "chapter",
+        "name": "Chapter",
+        "pluralName": "Chapters",
+        "defaultNewName": "New Chapter",
+        "sortOrder": 3,
+        "colorHex": "#FFEEAA99",
+        "manuscriptRole": "chapter"
+      },
+      {
+        "key": "scene",
+        "systemKey": "scene",
+        "name": "Scene",
+        "pluralName": "Scenes",
+        "defaultNewName": "New Scene",
+        "sortOrder": 4,
+        "colorHex": "#FFFFCCBB",
+        "manuscriptRole": "section"
+      },
+      {
+        "key": "storyText",
+        "systemKey": "storyText",
+        "isSystem": true,
+        "name": "Story Text",
+        "pluralName": "Story Texts",
+        "defaultNewName": "Story Text",
+        "hasDocument": true,
+        "sortOrder": 5,
+        "colorHex": "#FFFFCCBB",
+        "manuscriptRole": "text"
+      },
+      {
+        "key": "person",
+        "systemKey": "person",
+        "name": "Person",
+        "pluralName": "People",
+        "defaultNewName": "New Person",
+        "viewKey": "referenceTopics",
+        "sortOrder": 1,
+        "colorHex": "#859900",
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "place",
+        "systemKey": "place",
+        "name": "Place",
+        "pluralName": "Places",
+        "defaultNewName": "New Place",
+        "viewKey": "referenceTopics",
+        "sortOrder": 2,
+        "colorHex": "#2AA198",
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "item",
+        "systemKey": "item",
+        "name": "Item",
+        "pluralName": "Items",
+        "defaultNewName": "New Item",
+        "viewKey": "referenceTopics",
+        "sortOrder": 3,
+        "colorHex": "#CB4B16",
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "event",
+        "systemKey": "event",
+        "name": "Event",
+        "pluralName": "Events",
+        "defaultNewName": "New Event",
+        "viewKey": "referenceTopics",
+        "sortOrder": 4,
+        "colorHex": "#DC322F",
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "faction",
+        "systemKey": "faction",
+        "name": "Faction",
+        "pluralName": "Factions",
+        "defaultNewName": "New Faction",
+        "viewKey": "referenceTopics",
+        "sortOrder": 5,
+        "colorHex": "#B58900",
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "concept",
+        "systemKey": "concept",
+        "name": "Concept",
+        "pluralName": "Concepts",
+        "defaultNewName": "New Concept",
+        "viewKey": "referenceTopics",
+        "sortOrder": 6,
+        "colorHex": "#839496",
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "topic",
+        "systemKey": "topic",
+        "name": "Topic",
+        "pluralName": "Topics",
+        "defaultNewName": "New Topic",
+        "viewKey": "scratchpad",
+        "sortOrder": 1,
+        "colorHex": "#90EE90",
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "planningDocument",
+        "systemKey": "planningDocument",
+        "isSystem": true,
+        "name": "Planning Document",
+        "pluralName": "Planning Documents",
+        "defaultNewName": "New Document",
+        "hasDocument": true,
+        "sortOrder": 1,
+        "colorHex": "#D2B48C",
+        "manuscriptRole": "none"
+      }
+    ],
+    "childRules": [
+      {
+        "parentKey": "universe",
+        "childKey": "series",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create Series below"
+      },
+      {
+        "parentKey": "series",
+        "childKey": "book",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create Book below"
+      },
+      {
+        "parentKey": "book",
+        "childKey": "chapter",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create Chapter below"
+      },
+      {
+        "parentKey": "chapter",
+        "childKey": "scene",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create Scene below"
+      },
+      {
+        "parentKey": "scene",
+        "childKey": "storyText",
+        "min": 1,
+        "max": 1,
+        "autoCreate": true,
+        "ordering": "manual",
+        "childDisplay": "editButton"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "person",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create New Person"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "place",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create New Place"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "item",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create New Item"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "event",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create New Event"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "faction",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create New Faction"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "concept",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create New Concept"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "topic",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "nested",
+        "createLabel": "Create New Topic"
+      },
+      {
+        "parentKey": "series",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      },
+      {
+        "parentKey": "book",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      },
+      {
+        "parentKey": "chapter",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      },
+      {
+        "parentKey": "scene",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      },
+      {
+        "parentKey": "person",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      },
+      {
+        "parentKey": "place",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      },
+      {
+        "parentKey": "item",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      },
+      {
+        "parentKey": "event",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      },
+      {
+        "parentKey": "faction",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      },
+      {
+        "parentKey": "concept",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      },
+      {
+        "parentKey": "topic",
+        "childKey": "planningDocument",
+        "min": 0,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      }
+    ],
+    "referenceTypes": [
+      {
+        "key": "crossReference",
+        "systemKey": "crossReference",
+        "name": "Cross-reference",
+        "forwardLabel": "references",
+        "reverseLabel": "referenced by"
+      },
+      {
+        "key": "appearsIn",
+        "systemKey": "appearsIn",
+        "name": "Appears in",
+        "forwardLabel": "appears in",
+        "reverseLabel": "features"
+      }
+    ],
+    "referenceRules": [
+      {
+        "referenceTypeKey": "crossReference",
+        "sourceTypeKey": "storyText"
+      },
+      {
+        "referenceTypeKey": "crossReference",
+        "sourceTypeKey": "planningDocument"
+      },
+      {
+        "referenceTypeKey": "appearsIn",
+        "sourceTypeKey": "person",
+        "targetTypeKey": "book"
+      },
+      {
+        "referenceTypeKey": "appearsIn",
+        "sourceTypeKey": "place",
+        "targetTypeKey": "book"
+      },
+      {
+        "referenceTypeKey": "appearsIn",
+        "sourceTypeKey": "item",
+        "targetTypeKey": "book"
+      },
+      {
+        "referenceTypeKey": "appearsIn",
+        "sourceTypeKey": "event",
+        "targetTypeKey": "book"
+      },
+      {
+        "referenceTypeKey": "appearsIn",
+        "sourceTypeKey": "faction",
+        "targetTypeKey": "book"
+      },
+      {
+        "referenceTypeKey": "appearsIn",
+        "sourceTypeKey": "concept",
+        "targetTypeKey": "book"
+      }
+    ],
+    "tagPalette": [
+      "#FFFFFF",
+      "#FF0000",
+      "#FF9900",
+      "#FFFF00",
+      "#00CC00",
+      "#0000FF",
+      "#9900FF",
+      "#FF00FF",
+      "#777777",
+      "#000000"
+    ],
+    "settings": {
+      "IsProtected": "false",
+      "ManuscriptAuthorName": "",
+      "WordsPerPage": "350",
+      "WordsPerMinute": "357",
+      "TypicalBookLength": "100000",
+      "SearchLanguage": "english"
+    }
+  }
+}
