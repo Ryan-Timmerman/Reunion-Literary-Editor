@@ -25,6 +25,7 @@ Decisions so far:
 > - **Data model:** [Appendix A](#appendix-a--target-schema-specification) is authoritative. The "Schema Analysis" section explains *why* each choice was made; where its summary tables differ from Appendix A, Appendix A wins.
 > - **Importer:** [Appendix B](#appendix-b--importing-trwedit3-trw3-files), with the TRWEdit repo's `TRWEdit.Database` project as reference code.
 > - **Tech stack:** [Tech Stack](#tech-stack-decided) is authoritative, including the Phase 0 spike to run first.
+> - **Order of work:** follow [Implementation Phases](#implementation-phases).
 > - **Still undecided (don't guess; plan first):** UI layout, offline merge rules (W-13.4), and the open items listed at the end of [Tech Stack](#tech-stack-decided).
 
 Items marked *(test)* are behaviors confirmed by the unit tests in `TRWEdit3.Tests` / `TRWEdit.Database.Tests`.
@@ -557,20 +558,102 @@ The server is meant to be installed by individuals in a homelab, and a long-term
 
 ### Development and test environment
 - Development on Windows (the .NET 11 SDK is installed).
-- **Linux builds are tested in a Linux VM** (desktop distro with GTK4/WebKitGTK 6, e.g. Ubuntu 24.04+ or Fedora 40+). WSLg is an option for quick checks. If WebKitGTK shows a blank window without GPU acceleration, try `WEBKIT_DISABLE_COMPOSITING_MODE=1` or enable 3D acceleration in the VM.
-- Initially build the Linux target inside the VM; whether it cross-builds from Windows is checked in the spike.
-- The hosted build can be tested in the same VM or a test LXC container with PostgreSQL.
+- **Visual Studio on Windows is the development and testing tool:** building, debugging, and running tests through Test Explorer.
+  - Unit, data, and component tests run on Windows by default. The `Testcontainers.PostgreSql` tests need Docker Desktop (WSL2 backend) running on Windows.
+  - Linux runs from Visual Studio: a WSL launch profile runs or debugs an app inside WSL, and Test Explorer can run tests in WSL through a `testenvironments.json` file (remote testing). Both are confirmed during the spike, especially for the GTK4 GUI app.
+  - The MAUI Windows and Android targets (Android emulator or a device) are run and debugged from Visual Studio as usual.
+- **WSL2 (with WSLg) is the day-to-day Linux environment.** WSLg runs Linux GUI apps as normal Windows windows, so the GTK4 build of the local app can be run and checked without starting a VM.
+  - Distro: **Ubuntu 24.04** (`wsl --install -d Ubuntu-24.04`), with the GTK4 and WebKitGTK 6 runtime packages, a basic font package (e.g. `fonts-dejavu`), and the .NET 11 SDK installed inside it.
+  - Visual Studio's WSL launch profile builds on Windows and runs the output in WSL. For command-line builds inside WSL, a clone in the Linux file system (e.g. `~/src/...`) is much faster than building from `/mnt/c/...`.
+  - If WebKitGTK shows a blank or flickering window, try `WEBKIT_DISABLE_DMABUF_RENDERER=1` and/or `WEBKIT_DISABLE_COMPOSITING_MODE=1`.
+  - Also used for: running `Host.Web` against PostgreSQL during development, and the `Testcontainers.PostgreSql` tests (Docker Desktop's WSL2 backend, or Docker inside WSL). This gives the data layer and the access rules (Phases 2 and 6) Linux coverage from the start.
+- **A Linux VM is used for release checks** (desktop distro with GTK4/WebKitGTK 6, e.g. Ubuntu 24.04+ or Fedora 40+). WSLg isn't a full desktop: it has no desktop shell, tray, launcher entries, or file associations, and doesn't exercise installing a package (`.deb`, Flatpak). The VM checks those, plus behavior in a real desktop session. If WebKitGTK shows a blank window without GPU acceleration, try the same environment variables or enable 3D acceleration in the VM.
+- The **LXC install script** (Phase 10) is tested in the VM or a Proxmox test container.
+- Whether the GTK4 Linux target builds on Windows (for Visual Studio's WSL profile) or must be built inside WSL is checked in the spike.
 
 ### Phase 0 spike (before real implementation)
 A throwaway solution with the shared UI library, `Host.Web`, and `Host.Maui` (Windows, Android, Linux GTK4 targets), to confirm:
 1. Radzen HtmlEditor round-trips real HTML from a `.trw3` file (after sanitizing) without mangling it.
 2. Radzen Tree drag-drop supports **reorder within siblings** and **re-parenting** (F-13), not just one of them.
-3. The editor and tree run reliably on all three platforms, especially the GTK4 Linux target. If Linux fails, add the PhotinoX host; if Radzen fails, try Syncfusion.
+3. The editor and tree run reliably on all three platforms, especially the GTK4 Linux target (in WSLg first, then once in the VM). If Linux fails, add the PhotinoX host; if Radzen fails, try Syncfusion.
 4. Radzen's themes and fonts load only from the app itself (no Google Fonts or CDN requests), as the self-hosting requirements demand.
+5. The Visual Studio workflow works: debugging the GTK4 app through the WSL launch profile, and running tests in WSL from Test Explorer.
 
 ### Still open for the stack
 - Android form factor: phone, tablet, or both (decides how much responsive layout, W-12, is needed).
 - Confirm `IDocumentOpener` behavior per host (F-42).
+
+## Implementation Phases
+
+The order of work, decided in the planning session (2026-12). Principles:
+- **Real data early:** the importer comes right after the data layer, so the schema is tested against real `.trw3` files before any UI exists.
+- **Every phase is verifiable in C#:** each ends with passing tests (run from Visual Studio's Test Explorer) or a runnable result, never "trust it works."
+- **Usable locally first, then hosted.**
+
+| # | Phase | Delivers | Size | Done when |
+|---|---|---|---|---|
+| 0 | **Spike** (throwaway) | Answers to the risky questions | S | The [Phase 0 spike](#phase-0-spike-before-real-implementation) checks pass, or the fallbacks are chosen |
+| 1 | **Foundation** | Solution skeleton, build conventions, `Core` library | M | All tests pass in CI on Windows and Linux |
+| 2 | **Data layer** | EF model, both providers, write rules, as-of queries | L | Write rules (A.4) and snapshot queries (A.5) pass on SQLite **and** PostgreSQL |
+| 3 | **Importer** | Command-line `.trw3` import with report | M | **Milestone 1:** real files import with matching word counts |
+| — | *UI layout session* | Planning only: screen layout, navigation, Android form factor (W-12) | — | Layout decisions recorded in this document |
+| 4 | **App shell & views** | Web and MAUI hosts, universe dashboard, create from template, Tree / TabbedLists / List views with create, edit, move, delete | L | Browse and edit an imported universe on Windows, Linux, and Android |
+| 5 | **Documents** | Editor, save / draft / conflict handling, word count, history & diff, references, quick add, quick open | L | **Milestone 2:** usable for real writing in the local app |
+| 6 | **Accounts & sharing** | Identity, setup token, invites, groups, grants, RLS, admin tools, presence, protected universes | L | A.11 security tests pass; two users with different access behave correctly |
+| 7 | **Search, history & recovery** | FTS on both providers, time-travel view, delete log, historical library, draft manager, undelete / restore | M | Search finds old revisions; a deleted item can be restored |
+| 8 | **Template tools** | Advanced settings editor, admin structure editing, save as template | M | A custom template can be created and used for a new universe |
+| 9 | **Exports & statistics** | `.docx` manuscript, document exports and clipboard, statistics dashboard, daily counts | M | An imported book's manuscript opens correctly in Word |
+| 10 | **Packaging & deployment** | Linux release build, LXC install script, systemd service, update path, MAUI app packages, universe download, shortcuts, responsive polish | M | **Milestone 3:** a fresh LXC install works for the family |
+
+**Ordering note:** the app shell and documents (Phases 4–5) come **before** accounts and sharing (Phase 6), so a usable local app arrives sooner. Until Phase 6 the web host runs with a temporary single development user and **must not be exposed on a network**. Services take a current-user/access abstraction from Phase 2, so Phase 6 plugs in the real rules without rewriting them. If the server needs to go on the network earlier, Phase 6 can move ahead of Phase 4.
+
+### Phase details
+
+**Phase 0 — Spike.** See [Phase 0 spike](#phase-0-spike-before-real-implementation): Radzen editor with real imported HTML, tree drag-drop, the GTK4 Linux target (WSLg, then the VM), no external asset requests, the Visual Studio WSL workflow. Also decide which SQLCipher package to use (W-07.4). Record the outcomes in this document; discard the spike code.
+
+**Phase 1 — Foundation.**
+- The [solution layout](#solution-layout-proposed) as projects, a `Directory.Build.props` with nullable reference types and warnings as errors, and central package management (`Directory.Packages.props`).
+- In `Core`: UTC clock and UUIDv7 helpers; fractional sort keys (A.6) verified against the `fractional-indexing` npm package's test cases; the shared word-count algorithm (R-13); tag decoding (A.7); `UniverseStructure` with its validation rules and the two built-in template definitions (A.9, A.12).
+- A `CLAUDE.md` describing the repository's conventions for later sessions.
+- CI that builds and runs the tests on Windows and Linux.
+
+**Phase 2 — Data layer.**
+- The Appendix A tables, UTC value converters (Timestamps section), partial indexes (A.3), and one migrations assembly per provider (R-14).
+- Services implementing every A.4 write rule, including creating a universe from a `UniverseStructure`, and the A.5 snapshot queries (with the recursive CTE).
+- A current-user / access abstraction used by every service; it allows everything until Phase 6.
+- Tests run against SQLite and against PostgreSQL (`Testcontainers.PostgreSql`).
+
+**Phase 3 — Importer.**
+- A console tool (`reunion import <file>`) implementing Appendix B on top of the Phase 2 services, writing history with original timestamps.
+- The HTML normalization and sanitization pipeline (F-41.3, W-07.6), shared later with the editor's save path.
+- The import report (W-07.7): counts per type, warnings, and story word counts before vs. after.
+
+**UI layout session.** A planning conversation before Phase 4: page layout for the views, the side panel, navigation between universes and views, Android form factor and responsive rules (W-12).
+
+**Phase 4 — App shell & views.**
+- `Host.Web` (temporary single dev user) and `Host.Maui` (Windows, Android, Linux GTK4; or the PhotinoX fallback if the spike chose it).
+- Universe dashboard and picker (F-02, F-03, F-06), create universe from a template or another universe's structure without Advanced settings yet (F-01, F-110).
+- The three view kinds built generically from the structure (F-110.6), with create, edit + Apply, two-click delete, drag-drop and "Move to…" (F-10–F-13, F-20–F-24, F-30, F-100, F-101); tags as inline SVG (F-70, F-71); "⋯" action menus (F-16, F-22).
+
+**Phase 5 — Documents.**
+- Each document at its own URL, opened through `IDocumentOpener` (decide its behavior per host here, F-42).
+- Editor (F-41), explicit save with the optimistic check, draft autosave and conflict screen (F-43, F-44, W-04), live word count (F-45).
+- Planning documents and story text (F-14, F-40), history, diff and version labels (F-47), references, backlinks, auto-suggest, and referencing-documents list (F-50–F-54), quick add and quick open (F-25, F-48).
+
+**Phase 6 — Accounts & sharing.**
+- Everything in W-01–W-03 and A.11: Identity with passkeys, first-run setup token, invites, groups, grants, `UniverseAccess` recompute, RLS policies and roles, admin tools, audited self-grant.
+- Presence and live updates (W-05) and immediate revocation (W-03.8).
+- Protected universes and release channels (F-05), since they matter as soon as real data meets test builds.
+
+**Phase 7 — Search, history & recovery.** FTS on both providers (R-12, A.8) and the global search page (F-60), the time-travel view (F-108), delete log (F-91), historical library (F-92), draft manager (F-90), restore version and undelete (W-10).
+
+**Phase 8 — Template tools.** Advanced settings at creation (F-110.3), admin structure editing (F-111), save a universe as a template, template management.
+
+**Phase 9 — Exports & statistics.** Manuscript `.docx` (F-17), document exports and clipboard (F-46), per-element and universe statistics (F-18, F-80), daily counts (F-18.2, F-81).
+
+**Phase 10 — Packaging & deployment.** Linux release artifacts and the [self-hosting requirements](#self-hosting-requirements-hosted-server) (install script, systemd service, migrations on start, health endpoint, update path), MAUI app packages, universe download (W-08, W-13.1), keyboard shortcuts and help overlay (F-102), responsive polish (W-12).
+
+**Not scheduled yet:** re-uploading an offline universe (W-13.3), which waits for the merge-rules session (W-13.4); comments (W-11, ⏳); additional view kinds (F-110.6, ⏳).
 
 ## Schema Analysis & Recommendations (R-xx)
 
