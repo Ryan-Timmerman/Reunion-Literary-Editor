@@ -1,0 +1,159 @@
+using ReunionLiterary.Core.Structures;
+using ReunionLiterary.Core.Tags;
+
+namespace ReunionLiterary.Data.Services;
+
+// What the services return. Content values in them are already unprotected (A.13 rule 1).
+
+/// <summary>A universe as listed: its name and description come from the root node (A.2).</summary>
+public sealed record UniverseSummary(
+    Guid Id, Guid RootNodeId, string Name, string Description, Guid OwnerUserId, DateTime CreatedAt, DateTime? ArchivedAt = null)
+{
+    public bool IsArchived => ArchivedAt is not null;
+}
+
+/// <summary>
+/// A universe's structure rows with their IDs (A.2 "Configuration"), including archived ones: what the
+/// UI builds its views and create menus from, and the IDs that node and reference writes take.
+/// </summary>
+public sealed record UniverseStructureRows(
+    IReadOnlyList<ViewInfo> Views,
+    IReadOnlyList<NodeTypeInfo> NodeTypes,
+    IReadOnlyList<ChildRuleInfo> ChildRules,
+    IReadOnlyList<ReferenceTypeInfo> ReferenceTypes,
+    IReadOnlyList<ReferenceRuleInfo> ReferenceRules)
+{
+    /// <summary>The node type with <paramref name="systemKey"/>, or null if this universe has none (A.2 <c>SystemKey</c>).</summary>
+    public NodeTypeInfo? NodeTypeBySystemKey(string systemKey) => NodeTypes.FirstOrDefault(t => t.SystemKey == systemKey);
+
+    /// <summary>The reference type with <paramref name="systemKey"/>, or null if this universe has none.</summary>
+    public ReferenceTypeInfo? ReferenceTypeBySystemKey(string systemKey) => ReferenceTypes.FirstOrDefault(t => t.SystemKey == systemKey);
+}
+
+public sealed record ViewInfo(
+    Guid Id, string Key, string Name, string? Icon, int SortOrder, ViewKind Kind, Guid? FilterReferenceTypeId, bool IsArchived);
+
+public sealed record NodeTypeInfo(
+    Guid Id,
+    string Key,
+    string? SystemKey,
+    bool IsSystem,
+    string Name,
+    string PluralName,
+    string DefaultNewName,
+    bool HasDocument,
+    Guid? ViewId,
+    int SortOrder,
+    string ColorHex,
+    string? Icon,
+    Tag DefaultTag,
+    ManuscriptRole ManuscriptRole,
+    bool IsArchived);
+
+public sealed record ChildRuleInfo(
+    Guid Id,
+    Guid ParentNodeTypeId,
+    Guid ChildNodeTypeId,
+    int MinChildren,
+    int? MaxChildren,
+    bool AutoCreate,
+    ChildOrdering Ordering,
+    ChildDisplay ChildDisplay,
+    string? CreateLabel,
+    string? ColorHex,
+    string? Icon);
+
+public sealed record ReferenceTypeInfo(
+    Guid Id, string Key, string? SystemKey, string Name, string ForwardLabel, string ReverseLabel, string? ColorHex, string? Icon, bool IsArchived);
+
+/// <summary>An allowed source/target pair; a null type means any type.</summary>
+public sealed record ReferenceRuleInfo(Guid Id, Guid ReferenceTypeId, Guid? SourceNodeTypeId, Guid? TargetNodeTypeId);
+
+/// <summary>One node's metadata revision: the current one, or the one visible at a snapshot time.</summary>
+public sealed record NodeSnapshot(
+    Guid NodeId,
+    Guid UniverseId,
+    Guid NodeTypeId,
+    Guid? ParentNodeId,
+    string Name,
+    string Description,
+    Tag Tag,
+    string Sort,
+    bool IsDeleted,
+    Guid RevisionId,
+    DateTime ValidFrom,
+    DateTime? ValidTo,
+    Guid EditedBy);
+
+/// <summary>A node in a subtree, with its depth below the subtree's root (0 = the root).</summary>
+public sealed record TreeNode(NodeSnapshot Node, int Depth);
+
+/// <summary>New metadata for a node (A.4 "Edit metadata").</summary>
+public sealed record NodeEdit(string Name, string Description, Tag Tag);
+
+/// <summary>One document revision.</summary>
+public sealed record DocumentSnapshot(
+    Guid NodeId,
+    Guid RevisionId,
+    string ContentHtml,
+    string PlainText,
+    int WordCount,
+    DateTime ValidFrom,
+    DateTime? ValidTo,
+    Guid EditedBy);
+
+/// <summary>A user's draft of a document (F-44).</summary>
+public sealed record AutoSaveSnapshot(Guid NodeId, Guid BaseDocumentRevisionId, string ContentHtml, int WordCount, DateTime SavedAt);
+
+/// <summary>A label on a document revision (F-47.2).</summary>
+public sealed record VersionLabel(Guid Id, Guid DocumentRevisionId, string Text, DateTime ValidFrom, DateTime? ValidTo, Guid EditedBy);
+
+/// <summary>One lifetime of a link between two nodes.</summary>
+public sealed record ReferenceSnapshot(
+    Guid Id,
+    Guid SourceNodeId,
+    Guid TargetNodeId,
+    Guid ReferenceTypeId,
+    DateTime ValidFrom,
+    DateTime? ValidTo,
+    Guid CreatedBy,
+    Guid? EndedBy);
+
+/// <summary>A tag palette slot (F-70, F-72).</summary>
+public sealed record PaletteSlot(int Slot, string ColorHex, string? Label);
+
+/// <summary>A delete-log entry (F-91): one tombstone revision.</summary>
+public sealed record DeleteLogEntry(Guid NodeId, Guid NodeTypeId, string Name, DateTime DeletedAt, Guid DeletedBy);
+
+/// <summary>A template offered when creating a universe.</summary>
+public sealed record TemplateSummary(Guid Id, string? Key, string Name, string Description, bool IsBuiltIn);
+
+/// <summary>Where a created or moved node goes among its new siblings (A.6).</summary>
+public readonly record struct NodePosition
+{
+    private NodePosition(PositionKind kind, Guid siblingId)
+    {
+        Kind = kind;
+        SiblingId = siblingId;
+    }
+
+    public PositionKind Kind { get; }
+
+    /// <summary>The sibling for <see cref="PositionKind.Before"/> and <see cref="PositionKind.After"/>.</summary>
+    public Guid SiblingId { get; }
+
+    public static NodePosition First { get; } = new(PositionKind.First, Guid.Empty);
+    public static NodePosition Last { get; } = new(PositionKind.Last, Guid.Empty);
+
+    public static NodePosition Before(Guid siblingId) => new(PositionKind.Before, siblingId);
+
+    public static NodePosition After(Guid siblingId) => new(PositionKind.After, siblingId);
+}
+
+public enum PositionKind
+{
+    Last,
+    First,
+    Before,
+    After,
+}

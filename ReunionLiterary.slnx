@@ -3,14 +3,19 @@
     <File Path=".editorconfig" />
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
+    <File Path="dotnet-tools.json" />
     <File Path="global.json" />
     <File Path="testenvironments.json" />
     <File Path="CLAUDE.md" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/ReunionLiterary.Core/ReunionLiterary.Core.csproj" />
+    <Project Path="src/ReunionLiterary.Data/ReunionLiterary.Data.csproj" />
+    <Project Path="src/ReunionLiterary.Data.Postgres/ReunionLiterary.Data.Postgres.csproj" />
+    <Project Path="src/ReunionLiterary.Data.Sqlite/ReunionLiterary.Data.Sqlite.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ReunionLiterary.Core.Tests/ReunionLiterary.Core.Tests.csproj" />
+    <Project Path="tests/ReunionLiterary.Data.Tests/ReunionLiterary.Data.Tests.csproj" />
   </Folder>
 </Solution>

@@ -254,4 +254,27 @@ public class StructureValidatorTests
         AssertError(s with { NodeTypes = [.. s.NodeTypes.Take(2), s.NodeTypes[2] with { DefaultNewName = " " }] }, Codes.MissingText);
         AssertError(s with { DefinitionVersion = 99 }, Codes.Version);
     }
+
+    [Theory]
+    [InlineData("WordsPerPage", "abc")]
+    [InlineData("WordsPerPage", "0")]
+    [InlineData("WordsPerMinute", "-5")]
+    [InlineData("TypicalBookLength", "1,000")]
+    [InlineData("IsProtected", "True")]
+    [InlineData("SearchLanguage", "klingon")]
+    public void Setting_defaults_must_have_their_type_A9(string key, string value)
+    {
+        var s = Valid();
+        var settings = new Dictionary<string, string>(s.Settings, StringComparer.Ordinal) { [key] = value };
+
+        AssertError(s with { Settings = settings }, Codes.BadSetting);
+    }
+
+    [Fact]
+    public void Unknown_settings_and_free_text_settings_are_not_checked_A9()
+    {
+        Assert.True(UniverseSettingKeys.TryValidate("Custom", "anything", out _));
+        Assert.True(UniverseSettingKeys.TryValidate(UniverseSettingKeys.ManuscriptAuthorName, "", out _));
+        Assert.True(UniverseSettingKeys.TryValidate(UniverseSettingKeys.WordsPerPage, "350", out _));
+    }
 }

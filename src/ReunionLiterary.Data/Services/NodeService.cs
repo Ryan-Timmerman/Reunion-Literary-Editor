@@ -1,0 +1,375 @@
+using Microsoft.EntityFrameworkCore;
+using ReunionLiterary.Core.Access;
+using ReunionLiterary.Core.Ordering;
+using ReunionLiterary.Data.Entities;
+
+namespace ReunionLiterary.Data.Services;
+
+/// <summary>Node write rules (A.4): create, edit metadata, move / reorder, delete, undelete.</summary>
+public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(deps)
+{
+    /// <summary>
+    /// Creates a node of <paramref name="nodeTypeId"/> under <paramref name="parentNodeId"/>
+    /// (A.4 "Create node"), with its empty document if the type has one, and any auto-created
+    /// children (e.g. a Scene's Story Text).
+    /// </summary>
+    public async Task<NodeSnapshot> CreateAsync(
+        Guid parentNodeId, Guid nodeTypeId, string? name = null, NodePosition position = default, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var parent = await FindNodeAsync(db, parentNodeId, ct).ConfigureAwait(false);
+        await EnsureAsync(parent.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await LockAsync(db, parent.UniverseId, ct).ConfigureAwait(false);
+        var parentRevision = await CurrentRevisionAsync(db, parentNodeId, ct).ConfigureAwait(false);
+        if (parentRevision.IsDeleted)
+        {
+            throw new DataException(DataErrorCode.Deleted, "Can't add to a deleted node.");
+        }
+
+        var rules = await UniverseRules.LoadAsync(db, parent.UniverseId, ct).ConfigureAwait(false);
+        var type = rules.Type(nodeTypeId);
+        if (type.IsArchived)
+        {
+            throw new DataException(DataErrorCode.Invalid, $"The node type {type.Name} is archived.");
+        }
+
+        var rule = rules.RequireRule(parent.NodeTypeId, type.Id);
+        var siblings = await TreeQuery.LiveChildrenAsync(db, parentNodeId, ct).ConfigureAwait(false);
+        EnsureRoomFor(rule, type, siblings);
+
+        var now = WriteTime();
+        var revision = AddNodeTree(db, rules, parent.UniverseId, parentNodeId, type, name ?? type.DefaultNewName, TreeQuery.KeyFor(siblings, position), now);
+        await SaveAsync(db, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return ToSnapshot(revision, type.Id);
+    }
+
+    /// <summary>
+    /// Changes a node's name, description and tag (A.4 "Edit metadata"). <paramref name="expectedRevisionId"/>
+    /// is the revision the user edited; if it's no longer current, this fails with <see cref="DataErrorCode.Conflict"/>.
+    /// </summary>
+    public async Task<NodeSnapshot> EditAsync(Guid expectedRevisionId, NodeEdit edit, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var current = await ExpectedRevisionAsync(db, expectedRevisionId, ct).ConfigureAwait(false);
+        await EnsureAsync(current.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
+        var node = await FindNodeAsync(db, current.NodeId, ct).ConfigureAwait(false);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var now = WriteTime(current.ValidFrom);
+        await CloseAsync(db.NodeRevisions, current.Id, now, ct).ConfigureAwait(false);
+        var next = current.CopyAsNext(NewId(), now, UserId);
+        next.Name = Protect(current.UniverseId, edit.Name);
+        next.Description = Protect(current.UniverseId, edit.Description);
+        next.TagShape = (int)edit.Tag.Shape;
+        next.TagFill = edit.Tag.Fill;
+        next.TagStroke = edit.Tag.Stroke;
+        next.TagBackground = edit.Tag.Background;
+        db.NodeRevisions.Add(next);
+        await SaveAsync(db, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return ToSnapshot(next, node.NodeTypeId);
+    }
+
+    /// <summary>
+    /// Moves a node under <paramref name="newParentNodeId"/> (which may be its current parent, to
+    /// reorder) at <paramref name="position"/> (A.4 "Move / reorder"). Only the moved node gets a
+    /// new revision (R-16). Checks the child rules and refuses cycles.
+    /// </summary>
+    public async Task<NodeSnapshot> MoveAsync(
+        Guid expectedRevisionId, Guid newParentNodeId, NodePosition position = default, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var current = await ExpectedRevisionAsync(db, expectedRevisionId, ct).ConfigureAwait(false);
+        await EnsureAsync(current.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
+        if (current.ParentNodeId is not { } oldParentId)
+        {
+            throw new DataException(DataErrorCode.Invalid, "The universe itself can't be moved.");
+        }
+
+        var node = await FindNodeAsync(db, current.NodeId, ct).ConfigureAwait(false);
+        var newParent = await FindNodeAsync(db, newParentNodeId, ct).ConfigureAwait(false);
+        if (newParent.UniverseId != node.UniverseId)
+        {
+            throw new DataException(DataErrorCode.Invalid, "Nodes can't move to another universe.");
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await LockAsync(db, node.UniverseId, ct).ConfigureAwait(false);
+        if ((await CurrentRevisionAsync(db, newParentNodeId, ct).ConfigureAwait(false)).IsDeleted)
+        {
+            throw new DataException(DataErrorCode.Deleted, "Can't move into a deleted node.");
+        }
+
+        var rules = await UniverseRules.LoadAsync(db, node.UniverseId, ct).ConfigureAwait(false);
+        var type = rules.Type(node.NodeTypeId);
+        var rule = rules.RequireRule(newParent.NodeTypeId, type.Id);
+        await EnsureNotAncestorAsync(db, node.Id, newParentNodeId, ct).ConfigureAwait(false);
+
+        var siblings = await TreeQuery.LiveChildrenAsync(db, newParentNodeId, ct).ConfigureAwait(false);
+        siblings.RemoveAll(s => s.NodeId == node.Id);
+        if (oldParentId != newParentNodeId)
+        {
+            EnsureRoomFor(rule, type, siblings);
+            await EnsureMinimumKeptAsync(db, rules, oldParentId, type, ct).ConfigureAwait(false);
+        }
+
+        var now = WriteTime(current.ValidFrom);
+        await CloseAsync(db.NodeRevisions, current.Id, now, ct).ConfigureAwait(false);
+        var next = current.CopyAsNext(NewId(), now, UserId);
+        next.ParentNodeId = newParentNodeId;
+        next.Sort = TreeQuery.KeyFor(siblings, position);
+        db.NodeRevisions.Add(next);
+        await SaveAsync(db, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return ToSnapshot(next, node.NodeTypeId);
+    }
+
+    /// <summary>
+    /// Deletes a node and every live descendant (A.4 "Delete node"): each gets a tombstone
+    /// revision at the same timestamp, and every live reference to or from them is closed.
+    /// Document revisions stay, so the content remains readable in history.
+    /// </summary>
+    public async Task DeleteAsync(Guid expectedRevisionId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var current = await ExpectedRevisionAsync(db, expectedRevisionId, ct).ConfigureAwait(false);
+        await EnsureAsync(current.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
+        if (current.ParentNodeId is not { } parentId)
+        {
+            throw new DataException(DataErrorCode.Invalid, "The universe itself can't be deleted here.");
+        }
+
+        var node = await FindNodeAsync(db, current.NodeId, ct).ConfigureAwait(false);
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await LockAsync(db, node.UniverseId, ct).ConfigureAwait(false);
+        var rules = await UniverseRules.LoadAsync(db, node.UniverseId, ct).ConfigureAwait(false);
+        await EnsureMinimumKeptAsync(db, rules, parentId, rules.Type(node.NodeTypeId), ct).ConfigureAwait(false);
+
+        var subtree = await TreeQuery.SubtreeAsync(db, node.Id, at: null, ct).ConfigureAwait(false);
+        var revisionIds = subtree.Select(r => r.RevisionId).ToList();
+        if (!revisionIds.Contains(current.Id))
+        {
+            throw Conflict();
+        }
+
+        var revisions = await IdChunks.LoadAsync(revisionIds, chunk =>
+            db.NodeRevisions.AsNoTracking().Where(r => chunk.Contains(r.Id)).ToListAsync(ct)).ConfigureAwait(false);
+        var nodeIds = revisions.Select(r => r.NodeId).ToList();
+        var references = (await IdChunks.LoadAsync(nodeIds, chunk =>
+                db.NodeReferences.AsNoTracking()
+                    .Where(r => r.ValidTo == null && (chunk.Contains(r.SourceNodeId) || chunk.Contains(r.TargetNodeId)))
+                    .ToListAsync(ct)).ConfigureAwait(false))
+            .DistinctBy(r => r.Id).ToList();
+
+        // Later than every row this closes, references included, so no interval ends before it starts (A.1).
+        var now = WriteTime(revisions.Select(r => r.ValidFrom).Concat(references.Select(r => r.ValidFrom)));
+        await CloseAllAsync(db, revisionIds, now, ct).ConfigureAwait(false);
+        foreach (var revision in revisions)
+        {
+            var tombstone = revision.CopyAsNext(NewId(), now, UserId);
+            tombstone.IsDeleted = true;
+            db.NodeRevisions.Add(tombstone);
+        }
+
+        var userId = UserId;
+        await IdChunks.WriteAsync(references.Select(r => r.Id), chunk =>
+            db.NodeReferences
+                .Where(r => chunk.Contains(r.Id) && r.ValidTo == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.ValidTo, now).SetProperty(r => r.EndedBy, userId), ct)).ConfigureAwait(false);
+        await SaveAsync(db, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Restores a deleted node, with the descendants that were deleted together with it
+    /// (same tombstone timestamp), under its old parent (A.4 "Undelete", W-10). References are
+    /// not restored. The parent must not be deleted.
+    /// </summary>
+    public async Task<NodeSnapshot> UndeleteAsync(Guid nodeId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var node = await FindNodeAsync(db, nodeId, ct).ConfigureAwait(false);
+        await EnsureAsync(node.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await LockAsync(db, node.UniverseId, ct).ConfigureAwait(false);
+        var tombstone = await CurrentRevisionAsync(db, nodeId, ct).ConfigureAwait(false);
+        if (!tombstone.IsDeleted)
+        {
+            throw new DataException(DataErrorCode.Invalid, "The node isn't deleted.");
+        }
+
+        if (tombstone.ParentNodeId is { } parentId)
+        {
+            if ((await CurrentRevisionAsync(db, parentId, ct).ConfigureAwait(false)).IsDeleted)
+            {
+                throw new DataException(DataErrorCode.Deleted, "Restore its parent first.");
+            }
+
+            var rules = await UniverseRules.LoadAsync(db, node.UniverseId, ct).ConfigureAwait(false);
+            var parent = await FindNodeAsync(db, parentId, ct).ConfigureAwait(false);
+            var siblings = await TreeQuery.LiveChildrenAsync(db, parentId, ct).ConfigureAwait(false);
+            EnsureRoomFor(rules.RequireRule(parent.NodeTypeId, node.NodeTypeId), rules.Type(node.NodeTypeId), siblings);
+        }
+
+        // Descendants deleted by the same action share its timestamp (A.1 "One write = one timestamp").
+        var restored = new List<NodeRevision> { tombstone };
+        var frontier = new List<Guid> { nodeId };
+        var deletedAt = tombstone.ValidFrom;
+        for (var depth = 0; frontier.Count > 0 && depth < TreeQuery.MaxDepth; depth++)
+        {
+            var level = await IdChunks.LoadAsync(frontier, parents =>
+                db.NodeRevisions.AsNoTracking().Current()
+                    .Where(r => r.ParentNodeId != null && parents.Contains(r.ParentNodeId.Value) && r.IsDeleted && r.ValidFrom == deletedAt)
+                    .ToListAsync(ct)).ConfigureAwait(false);
+            restored.AddRange(level);
+            frontier = [.. level.Select(r => r.NodeId)];
+        }
+
+        var now = WriteTime(restored.Select(r => r.ValidFrom));
+        await CloseAllAsync(db, [.. restored.Select(r => r.Id)], now, ct).ConfigureAwait(false);
+        var restoredTop = tombstone.CopyAsNext(NewId(), now, UserId);
+        restoredTop.IsDeleted = false;
+        db.NodeRevisions.Add(restoredTop);
+        foreach (var revision in restored.Skip(1))
+        {
+            var next = revision.CopyAsNext(NewId(), now, UserId);
+            next.IsDeleted = false;
+            db.NodeRevisions.Add(next);
+        }
+
+        await SaveAsync(db, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return ToSnapshot(restoredTop, node.NodeTypeId);
+    }
+
+    /// <summary>
+    /// Adds a node, its first revision, its empty document if its type has one, and its
+    /// auto-created children, all at <paramref name="now"/>. Also used to create a universe's root.
+    /// </summary>
+    internal NodeRevision AddNodeTree(
+        ReunionDbContext db, UniverseRules rules, Guid universeId, Guid? parentNodeId, NodeType type, string name, string sort, DateTime now, string description = "")
+    {
+        var node = new Node { Id = NewId(), UniverseId = universeId, NodeTypeId = type.Id, CreatedAt = now, CreatedBy = UserId };
+        var revision = new NodeRevision
+        {
+            Id = NewId(),
+            NodeId = node.Id,
+            UniverseId = universeId,
+            ParentNodeId = parentNodeId,
+            Name = Protect(universeId, name),
+            Description = Protect(universeId, description),
+            TagShape = type.DefaultTagShape,
+            TagFill = type.DefaultTagFill,
+            TagStroke = type.DefaultTagStroke,
+            TagBackground = type.DefaultTagBackground,
+            Sort = sort,
+            ValidFrom = now,
+            EditedBy = UserId,
+        };
+        db.Nodes.Add(node);
+        db.NodeRevisions.Add(revision);
+
+        if (type.HasDocument)
+        {
+            db.DocumentRevisions.Add(new DocumentRevision
+            {
+                Id = NewId(),
+                NodeId = node.Id,
+                UniverseId = universeId,
+                ContentHtml = Protect(universeId, ""),
+                PlainText = Protect(universeId, ""),
+                WordCount = 0,
+                ValidFrom = now,
+                EditedBy = UserId,
+            });
+        }
+
+        string? lastSort = null;
+        foreach (var rule in rules.AutoCreateRules(type.Id))
+        {
+            var childType = rules.Type(rule.ChildNodeTypeId);
+            for (var i = 0; i < rule.MinChildren; i++)
+            {
+                lastSort = SortKey.Between(lastSort, null);
+                AddNodeTree(db, rules, universeId, node.Id, childType, childType.DefaultNewName, lastSort, now);
+            }
+        }
+
+        return revision;
+    }
+
+    /// <summary>The revision a client edited; it must still be current and not deleted.</summary>
+    private static async Task<NodeRevision> ExpectedRevisionAsync(ReunionDbContext db, Guid revisionId, CancellationToken ct)
+    {
+        var revision = await db.NodeRevisions.AsNoTracking().SingleOrDefaultAsync(r => r.Id == revisionId, ct).ConfigureAwait(false)
+            ?? throw NotFound("revision", revisionId);
+        if (revision.ValidTo is not null)
+        {
+            throw Conflict();
+        }
+
+        return revision.IsDeleted ? throw new DataException(DataErrorCode.Deleted, "The node is deleted.") : revision;
+    }
+
+    private static void EnsureRoomFor(NodeTypeChildRule rule, NodeType type, IEnumerable<TreeQuery.Sibling> siblings)
+    {
+        if (rule.MaxChildren is { } max && siblings.Count(s => s.NodeTypeId == type.Id) >= max)
+        {
+            throw new DataException(DataErrorCode.TooManyChildren, $"There can be at most {max} {(max == 1 ? type.Name : type.PluralName)} here.");
+        }
+    }
+
+    /// <summary>Refuses to take a child of <paramref name="type"/> away from a parent that would drop below <c>MinChildren</c>.</summary>
+    private static async Task EnsureMinimumKeptAsync(ReunionDbContext db, UniverseRules rules, Guid parentId, NodeType type, CancellationToken ct)
+    {
+        var parent = await FindNodeAsync(db, parentId, ct).ConfigureAwait(false);
+        if (rules.Rule(parent.NodeTypeId, type.Id) is not { MinChildren: > 0 } rule)
+        {
+            return;
+        }
+
+        var siblings = await TreeQuery.LiveChildrenAsync(db, parentId, ct).ConfigureAwait(false);
+        if (siblings.Count(s => s.NodeTypeId == type.Id) - 1 < rule.MinChildren)
+        {
+            var needed = rule.MinChildren == 1 ? type.Name : type.PluralName;
+            throw new DataException(DataErrorCode.TooFewChildren, $"A {rules.Type(parent.NodeTypeId).Name} needs at least {rule.MinChildren} {needed}.");
+        }
+    }
+
+    /// <summary>Refuses a move that would put a node under itself or one of its descendants.</summary>
+    private static async Task EnsureNotAncestorAsync(ReunionDbContext db, Guid nodeId, Guid newParentId, CancellationToken ct)
+    {
+        Guid? ancestor = newParentId;
+        for (var depth = 0; ancestor is { } id; depth++)
+        {
+            if (id == nodeId)
+            {
+                throw new DataException(DataErrorCode.Cycle, "A node can't be moved inside itself.");
+            }
+
+            if (depth > TreeQuery.MaxDepth)
+            {
+                throw new DataException(DataErrorCode.Invalid, "The parent chain is too deep.");
+            }
+
+            ancestor = await db.NodeRevisions.Current().Where(r => r.NodeId == id).Select(r => r.ParentNodeId).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task CloseAllAsync(ReunionDbContext db, List<Guid> revisionIds, DateTime now, CancellationToken ct)
+    {
+        var closed = await IdChunks.WriteAsync(revisionIds, chunk =>
+            db.NodeRevisions
+                .Where(r => chunk.Contains(r.Id) && r.ValidTo == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.ValidTo, now), ct)).ConfigureAwait(false);
+        if (closed != revisionIds.Count)
+        {
+            throw Conflict();
+        }
+    }
+}

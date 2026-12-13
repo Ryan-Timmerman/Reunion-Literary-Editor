@@ -18,6 +18,10 @@ jobs:
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # PostgreSQL tests use Testcontainers. Linux runners have Docker with Linux containers, so the
+      # tests must run there; Windows runners can't run Linux containers, so they skip them.
+      REUNION_REQUIRE_POSTGRES: ${{ matrix.os == 'ubuntu-latest' }}
+      REUNION_TEST_POSTGRES: ${{ matrix.os == 'windows-latest' && 'none' || '' }}
     steps:
       - uses: actions/checkout@v4
 

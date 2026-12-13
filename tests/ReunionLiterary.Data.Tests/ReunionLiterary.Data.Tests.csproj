@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Data-layer tests. Every test class runs twice: on SQLite and on PostgreSQL (Testcontainers). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ReunionLiterary.Data.Postgres\ReunionLiterary.Data.Postgres.csproj" />
+    <ProjectReference Include="..\..\src\ReunionLiterary.Data.Sqlite\ReunionLiterary.Data.Sqlite.csproj" />
+  </ItemGroup>
+</Project>

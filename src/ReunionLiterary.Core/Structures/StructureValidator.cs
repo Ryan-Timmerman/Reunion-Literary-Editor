@@ -46,6 +46,7 @@ public static partial class StructureValidator
         public const string BadColor = "bad-color";
         public const string Palette = "palette";
         public const string Version = "definition-version";
+        public const string BadSetting = "bad-setting";
     }
 
     public static StructureValidationResult Validate(UniverseStructure structure)
@@ -192,6 +193,15 @@ public static partial class StructureValidator
         if (structure.TagPalette.Count != Tags.Tag.SlotCount)
         {
             Error(Codes.Palette, $"The tag palette needs exactly {Tags.Tag.SlotCount} colors; found {structure.TagPalette.Count}.");
+        }
+
+        // Setting defaults must have the right type (A.9).
+        foreach (var (key, value) in structure.Settings)
+        {
+            if (!UniverseSettingKeys.TryValidate(key, value, out var settingError))
+            {
+                Error(Codes.BadSetting, settingError!);
+            }
         }
 
         return new StructureValidationResult(issues);

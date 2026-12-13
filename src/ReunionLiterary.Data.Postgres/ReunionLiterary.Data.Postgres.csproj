@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Postgres specifics: the provider's DbContext, its model differences, and its migrations (R-14). -->
+  <PropertyGroup>
+    <RootNamespace>ReunionLiterary.Data.Postgres</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.Data\ReunionLiterary.Data.csproj" />
+  </ItemGroup>
+</Project>

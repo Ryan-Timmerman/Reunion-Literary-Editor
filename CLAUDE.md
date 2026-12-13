@@ -24,12 +24,19 @@ Windows, Android and Linux.
 - `ReunionLiterary.Core` has no EF Core or UI dependencies. It must stay trimming/AOT safe
   (`IsAotCompatible`): use source-generated JSON (`StructureJsonContext`), no reflection.
 - Projects are added in the phase that fills them (Data in Phase 2, Importer in 3, UI and hosts in 4).
+- Data: `ReunionLiterary.Data` is provider-neutral; `ReunionLiterary.Data.Sqlite` / `.Postgres` each hold a
+  `DbContext` subclass and their own migrations. After any model change, add a migration to **both**:
+  `dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/ReunionLiterary.Data.Sqlite`
+  (and `.Postgres`). `ProviderTests.Migrations_match_the_model_R14` fails if one is missing.
 
 ## Tests
 - xUnit v3 on Microsoft.Testing.Platform (opted in through `global.json`). Run all: `dotnet test --solution ReunionLiterary.slnx`.
 - `scripts/Test-All.ps1` builds, runs the tests on Windows, then runs the same build in WSL (Ubuntu).
   Run it before committing. CI (`.github/workflows/ci.yml`) does Windows and Linux.
 - Test names use underscores. Tests that pin spec behavior cite the spec section (A.6, R-13, ...).
+- Data tests are abstract classes with nested `Sqlite` and `Postgres` subclasses, so each test runs on both.
+  PostgreSQL comes from Testcontainers (Docker Desktop); `REUNION_TEST_POSTGRES` can name a server
+  instead, or `none` to skip. Without Docker they're skipped unless `REUNION_REQUIRE_POSTGRES=true` (CI Linux).
 
 ## Rules that are easy to break
 - **Time:** UTC everywhere, truncated to microseconds (`UtcTime.Now(TimeProvider)`); never `DateTime.Now`
@@ -40,5 +47,12 @@ Windows, Android and Linux.
 - **Structures:** universe configuration goes through `UniverseStructure` and `StructureValidator` (A.12).
   Code may rely on `SystemKey`, never on display names.
 - **Content and encryption readiness (A.13):** derived values (word count, plain text, search) are computed
-  in C#, never in SQL over content columns.
+  in C#, never in SQL over content columns. Content columns (`Name`, `Description`, `ContentHtml`,
+  `PlainText`, label `Text`, draft `ContentHtml`) are written and read only through `IContentProtector`
+  in the services; raw SQL returns IDs, not content.
+- **Data services:** one short-lived context and one transaction per operation, every write at one `now`
+  (`WriteTime`), and an `IUniverseAccess` check before touching a universe. Versioned rows are closed and
+  re-inserted, never updated in place. A write that checks the tree before changing it calls `LockAsync`
+  right after beginning its transaction (A.1 "Concurrent writes"). Long ID lists go through `IdChunks`
+  (SQLite allows 32,766 parameters). There's no default `IHtmlCleaner`: hosts must register one.
 - Never commit real documents or `.trw3` files.

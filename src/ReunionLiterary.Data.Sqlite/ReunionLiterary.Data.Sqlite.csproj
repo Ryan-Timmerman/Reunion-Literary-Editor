@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Sqlite specifics: the provider's DbContext, its model differences, and its migrations (R-14). -->
+  <PropertyGroup>
+    <RootNamespace>ReunionLiterary.Data.Sqlite</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.Data\ReunionLiterary.Data.csproj" />
+  </ItemGroup>
+</Project>

@@ -230,7 +230,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 ### F-11 Create / delete plot elements — 🟢 👥
 - F-11.1 "▼ Create <ChildType> below" adds a child of the next level. Creating a Scene auto-creates its story-text document.
 - F-11.2 "⌦ Delete <Type>" (two-click confirm, F-100) cascades to all descendants, their documents, cross-references, and (for books) concept-book links.
-- F-11.3 *(test)* New elements are named **"New Series" / "New Book" / "New Chapter" / "New Scene"** with an empty description and tag 0, appended at the end of their siblings. Scenes can't have children; the Universe root can't be edited, deleted, or exported. *(node-type config)*
+- F-11.3 *(test)* New elements are named **"New Series" / "New Book" / "New Chapter" / "New Scene"** with an empty description and tag 0, appended at the end of their siblings. Scenes can't have children; the Universe root can't be edited, deleted, or exported. *(node-type config)* *(New design: the universe's name is the root node's name, so "can't be edited" means not from the tree; who may rename it is Q-14, and deleting a universe is Q-13.)*
 - **👥:** a cascading delete while another user edits a child scene needs a policy (block, warn, or soft-delete with restore).
 
 ### F-12 Edit name / description / tag — 🟢 👥
@@ -478,6 +478,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - F-91.1 Tools › Show Delete Log: a grid of deletion time and item details (type badge).
 - F-91.2 *(Gap: there's no undelete.)*
 - **👥:** add "deleted by"; restore would be a natural web feature (W-10).
+- **New design:** a delete writes a tombstone for every descendant at one timestamp (A.4), so deleting a book with 300 scenes leaves about 600 tombstones (scenes and their story texts). The log shows **one entry per delete action** (same `ValidFrom` and `EditedBy`, under one top node), with its descendants inside it; undelete (W-10) works on that entry. Phase 2's `GetDeleteLogAsync` still returns one entry per tombstone.
 
 ### F-92 Historical document library — 🟢 👥
 - F-92.1 Tools › Show Historical Document Library: three panes: every document that ever existed (type badge, ID, owning object, **[DELETED]** marker), its revisions by edit time and name, and a read-only viewer.
@@ -686,10 +687,50 @@ The order of work, decided in the planning session (2026-12). Principles:
 - The encryption-readiness seams (A.13): `IContentProtector` (a pass-through for now) on every content read and write, a per-session key ring, and `IUniverseCapabilities` (allows everything for now). Cheap now, and they keep F-112 possible later.
 - Tests run against SQLite and against PostgreSQL (`Testcontainers.PostgreSql`).
 
+*Phase 2 results (2026-12-13):*
+- **Projects:** `ReunionLiterary.Data` (the provider-neutral model, services, and the shared `ReunionDbContext`), `ReunionLiterary.Data.Sqlite` and `ReunionLiterary.Data.Postgres` (each with its own `DbContext` subclass, model differences, and migrations, R-14), and `tests/ReunionLiterary.Data.Tests`. The EF tools are a local tool (`dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/ReunionLiterary.Data.<Provider>`, once per provider).
+- **Provider differences** are small: SQLite stores timestamps as fixed-width UTC text (`2026-12-13T09:30:00.123456Z`) through a value converter; PostgreSQL uses `timestamptz` and `COLLATE "C"` on `Sort`. Table and column names are EF's PascalCase defaults on both, so raw SQL (the A.5 tree query) is the same text on both. Raw SQL returns only IDs and depths; rows are then loaded through LINQ, so converters and `IContentProtector` always apply.
+- **Services** (`NodeService`, `DocumentService`, `ReferenceService`, `SettingsService`, `UniverseService`, `TemplateService`, `SnapshotService`, `UserService`) implement every A.4 rule that local apps need. Each operation uses its own short-lived context and one transaction with one `now`. Optimistic checks close the expected row with `UPDATE … WHERE Id = @expected AND ValidTo IS NULL` and report a conflict if no row changed. A unique-index violation also becomes a conflict. Refusals are `DataException` with a `DataErrorCode`, and their messages never contain content (A.13 rule 8). `DatabaseInitializer` applies migrations and refreshes the built-in templates on startup.
+- **Seams:** `ICurrentUser`, `IUniverseAccess` (allows everything until Phase 6), `IUniverseCapabilities`, `IContentProtector` and `IUserKeyRing` (A.13), and `IHtmlCleaner`. `IHtmlCleaner` has no default registration (see the review below); until Phase 3 builds the sanitizing pipeline, only the tests register the pass-through. Tests show that every content column is written and read through `IContentProtector`, and that services refuse when `IUniverseAccess` denies.
+- **Changes to Appendix A** (recorded here; A.2 still describes the intended model):
+  - `NodeTypes.Key` and `ReferenceTypes.Key` keep each type's template-local key, so a universe's structure reads back as the same `UniverseStructure`. This is what "create from another universe" uses, and later "save as template". A test checks that the Classic template reads back unchanged.
+  - `NodeTypeChildRules` and `ReferenceTypeRules` also carry `UniverseId`, so structure reads and RLS need no join.
+  - `Universes.RootNodeId` is a plain indexed column, not a foreign key. The root node points back at the universe, and both rows are inserted in one transaction.
+  - The universe root's `NodeTypes.ColorHex` is an empty string.
+- **Decisions made while building:**
+  - **Undelete** restores the node and the descendants that were deleted *in the same action*, which share the tombstone's timestamp. Children that had been deleted earlier stay deleted.
+  - A node placed next to **equal sort keys** gets a key after all of them.
+  - A **move** to another parent checks `MaxChildren` at the new parent and `MinChildren` at the old one.
+- **Not built yet, by plan:**
+  - Phase 6: the access-control tables (A.2 "server only"), sharing, ownership transfer and membership, and RLS.
+  - Phase 7: search index maintenance (A.8).
+  - Phase 8: structure editing and saving a universe as a template.
+- **Review (2026-12-13):** an adversarial review found these; probe tests reproduced the first five, while all 106 data tests passed. ✅ Fixed the same day:
+  - **Concurrent writes on PostgreSQL** (SQLite was already correct: it runs one write transaction at a time). Each write read first and wrote later, so two writes could both pass their checks: two moves formed a cycle that detached a branch; a create, or a new reference, landed under a node being deleted; two "create at end" got equal sort keys; and child counts could be exceeded. **Fix:** the per-universe write lock (A.1 "Concurrent writes"): `ReunionDbContext.LockUniverseAsync`, a `pg_advisory_xact_lock` on PostgreSQL, taken right after the transaction begins in create, move, delete, undelete, add reference, save document and delete universe. `ConcurrencyTests` holds two writes between their checks and their changes (a gate in the clock, which every write reads right after its checks); with the lock removed, all four PostgreSQL cases fail.
+  - **SQLite parameter limit:** EF Core sends `list.Contains(…)` as one parameter per item on SQLite, which allows 32,766, so reading or deleting a subtree of about 32,000 nodes (about 16,000 for a delete) failed. **Fix:** `IdChunks` splits ID lists into chunks of 1,000; a test reads and deletes a 33,000-node subtree.
+  - **Reference intervals after a clock correction:** `DeleteAsync` closed references with a `now` taken from the node revisions only. **Fix:** the references' `ValidFrom` counts too (A.1).
+  - **No structure read with IDs:** **Fix:** `UniverseService.GetStructureRowsAsync` returns views, node types, child rules and reference types with their IDs (archived ones included); the tests use it instead of reading tables.
+  - **HTML cleaning failed open:** **Fix:** no default `IHtmlCleaner` registration, and drafts are cleaned and counted like saves (A.2).
+  - **Same-universe integrity was app-only:** **Fix:** the composite keys of A.3; a test inserts a node with another universe's type and a revision with a mismatched `UniverseId`, and both are refused.
+  - **Settings weren't validated:** **Fix:** `UniverseSettingKeys` in Core types the known keys (A.9); the settings service and `StructureValidator` both check them. Unknown keys are still accepted (open in A.9).
+  - **Primary-key collisions were reported as conflicts:** now only unique indexes other than primary keys become `Conflict`; a duplicate ID is a bug and surfaces as one.
+  - **Tests:** `AccessTests` now calls every universe-scoped service method and checks the role it needs and that every check names the right universe; the test content protector marks values with their universe, so reading under the wrong one fails; the PostgreSQL tests use the Debian image (`postgres:17`, `en_US.utf8`), so the sort-order test depends on `COLLATE "C"`.
+  - Built with the fixes: archive / unarchive and delete universe (A.4, Q-13). The `Initial` migrations were regenerated for both providers (nothing had shipped).
+- **Tests:** after the review, 65 data tests run on SQLite (a file per test) and on PostgreSQL (`postgres:17` through Testcontainers; one migrated template database, copied per test), plus one registration test: 131 in all. With the Core tests (167), all 298 pass on Windows and in WSL. Docker Desktop serves both: Windows reaches it through its named pipe, and WSL through its socket. Settings:
+  - `REUNION_TEST_POSTGRES` points the tests at an existing server, or turns them off with `none`.
+  - Without Docker, the PostgreSQL tests are skipped, unless `REUNION_REQUIRE_POSTGRES=true`.
+  - CI requires them on Linux and turns them off on Windows, whose runners can't run Linux containers.
+
 **Phase 3 — Importer.**
 - A console tool (`reunion import <file>`) implementing Appendix B on top of the Phase 2 services, writing history with original timestamps.
 - The HTML normalization and sanitization pipeline (F-41.3, W-07.6), shared later with the editor's save path.
 - The import report (W-07.7): counts per type, warnings, and story word counts before vs. after.
+- Things the Phase 2 services don't do yet, to settle when the importer is designed:
+  - **Original timestamps:** the services take every time from the injected `TimeProvider`, so the importer needs its own service scope with a clock it sets per legacy row (or the services need an explicit-time entry point for imports).
+  - **Auto-created children:** creating a Scene also creates its Story Text (R-08), so the importer must fill that one rather than create another (`MaxChildren = 1`).
+  - **Deleted items and history:** the services can only reach a deleted state through delete; importing a deleted item with its history means replaying create → edits → delete at the original times.
+  - **Undelete grouping:** undelete treats tombstones with the *same timestamp* under a node as one delete action (Phase 2 decision). Legacy timestamps may be coarse, so separate imported deletes could share a time and be restored together; check this against real files.
+- **The cleaner fails closed:** the data layer registers no default `IHtmlCleaner`, so a host without one fails when it first resolves a data service, instead of storing raw HTML. The pass-through cleaner exists only for tests. The importer and the hosts register the real pipeline.
 
 **UI layout session.** A planning conversation before Phase 4: page layout for the views, the side panel, navigation between universes and views, Android form factor and responsive rules (W-12).
 
@@ -706,6 +747,8 @@ The order of work, decided in the planning session (2026-12). Principles:
 **Phase 6 — Accounts & sharing.**
 - Everything in W-01–W-03 and A.11: Identity with passkeys, first-run setup token, invites, groups, grants, `UniverseAccess` recompute, RLS policies and roles, admin tools, audited self-grant.
 - Presence and live updates (W-05) and immediate revocation (W-03.8).
+- The access service's query form (W-03.10) and the answer to Q-12 (how admins see universe names).
+- Concurrency tests with two real users on PostgreSQL: the per-universe write lock (A.1) under load, and that a Viewer can't take it.
 - Protected universes and release channels (F-05), since they matter as soon as real data meets test builds.
 
 **Phase 7 — Search, history & recovery.** FTS on both providers (R-12, A.8) and the global search page (F-60), the time-travel view (F-108), delete log (F-91), historical library (F-92), draft manager (F-90), restore version and undelete (W-10).
@@ -865,6 +908,9 @@ The local single-user app is effectively T3 with one user.
 | Q-09 | Clean up the legacy assumptions in the new project now (R-17)? | R-17 | Obsolete: a brand-new solution replaces ReunionEditor |
 | Q-10 | Can server admins read the content of universes that aren't shared with them? | W-03, A.11 | **No, not automatically.** Admins see every universe's metadata (name, owner, sharing) and can change any grant, but reading content requires an **audited self-grant**, enforced by RLS too. (Root on the container can always read the database directly; only encryption could prevent that.) |
 | Q-11 | Row-level security in PostgreSQL? | R-03, W-03 | **Yes** (A.11): a backstop against app bugs such as a missed filter or raw SQL, not against a compromised app server |
+| Q-12 | How do admins see a universe's **name** (W-03.6, Q-10) when the name lives on the root node's `NodeRevisions`, a content table that RLS hides from admins (A.11) and that F-112 would encrypt? | Q-10, A.11, A.13 | ⏳ Open (Phase 6). Options: admins see only ID, owner, sharing and dates until they self-grant; or a separate, non-content display label on `Universes` that the owner agrees is visible to admins (and that encrypted universes leave blank) |
+| Q-13 | Can a universe be **deleted** or archived? | F-01, F-02, F-107, W-07 | **Both** (decided 2026-12-13). The owner can **archive** a universe and unarchive it (`Universes.ArchivedAt`). **Server admins** can **delete** a universe entirely, the one exception to "never hard-delete" (A.4). PostgreSQL has no secure-delete feature, so deletion isn't a forensic guarantee on either provider |
+| Q-14 | Who may **rename** a universe? The name is the root node's name, so renaming edits the root, which F-11.3 says can't be edited. Phase 2 lets any Editor do it through the normal edit. | F-11.3, W-03 | ⏳ Open (Phase 4). Likely Manager or Owner, through a universe settings page rather than the tree |
 
 ### Feature ↔ schema notes
 - **Covered by the target model:** the plot tree, concept lists, topics, planning documents, story text, revision history, soft delete and delete log (tombstone revisions), the historical library, point-in-time statistics (F-108), concept↔book links and cross-references (R-05).
@@ -942,7 +988,7 @@ Context: the server is installed by an individual in a homelab. The person who i
 - W-03.7 **Admin tools:** a list of every universe with owner and sharing; edit any grant; transfer ownership; an **access explainer** ("Why can Alice see this? Editor, via group Family; overridden by a user grant"); a per-user report of everything they can reach; the grant and membership history as an audit log.
 - W-03.8 **Revocation is immediate:** when someone's access drops, their open sessions are notified and their editors close (uses the presence service, W-04.3).
 - W-03.9 **Downloads** of a universe (W-08, W-13) copy its entire history, so they require `Manager` or higher. Encrypted universes (F-112) can't be downloaded.
-- W-03.10 **Enforcement:** a single access service that every read and write path uses, EF Core global query filters on `UniverseId`, and PostgreSQL row-level security as a backstop (A.11). The local single-user apps have no grants.
+- W-03.10 **Enforcement:** a single access service that every read and write path uses, EF Core global query filters on `UniverseId`, and PostgreSQL row-level security as a backstop (A.11). The local single-user apps have no grants. The access service needs a **query form** as well as a check: "the universes this user can read, with roles", used by universe lists, search (F-60) and admin tools. Phase 2's `IUniverseAccess` only has `EnsureAsync` (check one universe, throw if denied), so its universe list checks universes one at a time; Phase 6 adds the query form and changes `UniverseService.ListAsync` to use it.
 - W-03.11 Access-control tables are **server-only** and not included in universe downloads (A.10).
 
 ### W-04 Concurrent editing strategy — ✅ Decided
@@ -1021,7 +1067,8 @@ This appendix is the **authoritative, self-contained specification** of the new 
 | Timestamps | **UTC everywhere** (see [Timestamps](#timestamps-utc)). Column type: PostgreSQL `timestamptz`; SQLite TEXT in a fixed-width ISO-8601 format with a converter that reads values as `DateTimeKind.Utc` (or INTEGER Unix ms). |
 | Validity | Versioned tables use a half-open interval **[`ValidFrom`, `ValidTo`)**; `ValidTo = NULL` means current. Visible at `t` ⇔ `ValidFrom <= t AND (ValidTo IS NULL OR ValidTo > t)`. |
 | One write = one timestamp | Every row written by a single user action (e.g. deleting a subtree) uses the **same** `now`, inside **one transaction**. |
-| Monotonic per row chain | A new revision's `ValidFrom` must be greater than the previous revision's `ValidFrom`; if the clock says otherwise, use previous + 1 tick. |
+| Monotonic per row chain | A new revision's `ValidFrom` must be greater than the previous revision's `ValidFrom`; if the clock says otherwise, use previous + 1 tick. A write that **closes rows of other chains** (a delete closing references, for example) picks a `now` later than the `ValidFrom` of every row it closes, so no interval ends before it starts (a corrected clock could otherwise make a row invisible at every time). |
+| Concurrent writes | Writes to one universe must give the same result as if they ran one after another. Every write that checks the tree before changing it (create, move, delete, undelete, add reference, and the child-count rules) takes a **per-universe write lock** first, inside its transaction: PostgreSQL `pg_advisory_xact_lock` on the universe ID; SQLite already runs one write transaction at a time (`BEGIN IMMEDIATE`). Optimistic checks (R-04) still apply on top. Without the lock, PostgreSQL's default isolation lets two writes pass their checks together: two moves can form a cycle that detaches a whole branch, and a create or a new reference can land under a node being deleted (found in the Phase 2 review). |
 | Attribution | Every versioned row has `EditedBy` (→ `Users.Id`); reference rows have `CreatedBy` / `EndedBy`. |
 | Strings | Names are NOT NULL (empty allowed for descriptions). HTML document content is NOT NULL (empty string for a new document). |
 | Soft delete | Nothing user-visible is ever hard-deleted; see A.4. |
@@ -1052,6 +1099,8 @@ Types: `uuid`, `text`, `int`, `bool`, `ts` (UTC timestamp). PK = primary key, FK
 | `CreatedFromUniverseId` | uuid ∅ | Universe the structure was copied from, if any; information only. |
 | `CreatedAt` | ts | |
 | `CreatedBy` | uuid FK → `Users` | |
+| `ArchivedAt` | ts ∅ | Set when the owner archives the universe: it leaves the universe list but keeps everything, and can be unarchived (Q-13). Not versioned. |
+| `ArchivedBy` | uuid ∅ FK → `Users` | |
 
 ### Configuration (not versioned)
 
@@ -1230,8 +1279,8 @@ These tables hold the universe's **structure** (F-110.1). They're created from a
 | `UniverseId` | uuid FK → `Universes` | Copy of `Nodes.UniverseId` (A.11). |
 | `UserId` | uuid FK → `Users` | |
 | `BaseDocumentRevisionId` | uuid FK → `DocumentRevisions` | Revision the draft started from; if it's no longer current, warn that someone saved since. |
-| `ContentHtml` | text | |
-| `WordCount` | int | |
+| `ContentHtml` | text | Cleaned and sanitized by the same pipeline as a save (F-41.3) before it's stored: drafts are shown again on restore and, possibly, to admins (F-90), so they must never hold raw HTML. |
+| `WordCount` | int | Counted from the cleaned HTML, like a save (R-13). |
 | `SavedAt` | ts | |
 
 **`UserPreferences`** — per user, outside any universe (not included in downloads).
@@ -1240,7 +1289,7 @@ These tables hold the universe's **structure** (F-110.1). They're created from a
 |---|---|---|
 | `Id` | uuid PK | |
 | `UserId` | uuid FK → `Users` | Unique together with `Key`. |
-| `Key` | text | `LastUniverseId`, `TimeZone` (IANA), `UiTheme`, `BookFilter:{UniverseId}`, … |
+| `Key` | text | `LastUniverseId`, `TimeZone` (IANA), `UiTheme`, `BookFilter:{UniverseId}`, … Universe IDs in keys and values use the Guid `D` format (lowercase, with hyphens), so deleting a universe can find them. |
 | `Value` | text | |
 | `UpdatedAt` | ts | |
 
@@ -1353,9 +1402,11 @@ Also server only: the ASP.NET Core Identity tables (accounts, passkeys, external
 
 Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Server.
 
+**Same-universe constraints.** RLS (A.11) filters on the `UniverseId` copies, so the database, not only the app, must keep them true. `Nodes`, `NodeTypes`, `ReferenceTypes`, `UniverseViews` and `DocumentRevisions` get an alternate key `(UniverseId, Id)`, and every reference into them from a universe-scoped row is a composite foreign key that includes `UniverseId`: a revision's node and parent, a node's type, a reference's two endpoints and type, a child rule's or reference rule's types, a view's filter type, a type's view, a version tag's and an autosave's revision. A row can then never point into another universe, and its `UniverseId` can't disagree with its node's.
+
 ## A.4 Write rules (one transaction, one `now`)
 
-"Close" sets `ValidTo = now` on the current row. "Insert revision" copies the current row, applies the change, and sets `ValidFrom = now`, `ValidTo = NULL`.
+"Close" sets `ValidTo = now` on the current row. "Insert revision" copies the current row, applies the change, and sets `ValidFrom = now`, `ValidTo = NULL`. Tree-changing writes take the per-universe write lock first (A.1 "Concurrent writes").
 
 | Action | Rows written |
 |---|---|
@@ -1376,6 +1427,8 @@ Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Ser
 | **Edit universe structure** *(server admin; local user in local apps; F-111)* | Validate the resulting structure (A.12). Update the configuration rows in place (not versioned, Q-02); never delete a view, type, or reference type that anything uses: set `IsArchived` instead. |
 | **Save structure as template** *(admin)* | Serialize the universe's configuration into a `UniverseStructure` and insert a `UniverseTemplates` row (`SourceUniverseId` set). Template-local keys come from `SystemKey`/`Key` where present, otherwise are generated. |
 | **Transfer ownership** *(server)* | Owner or server admin. Update `Universes.OwnerUserId`; recompute `UniverseAccess`. |
+| **Archive / unarchive universe** | Owner only. Set (or clear) `Universes.ArchivedAt` / `ArchivedBy`. Nothing else changes: an archived universe keeps its content, can still be opened, edited and downloaded, and is only left out of the universe list unless the user asks to see archived ones. |
+| **Delete universe** | Server admins only; local apps treat their one local user as the admin of their own database. The one hard delete (Q-13): in one transaction, under the universe's write lock, delete every row with that `UniverseId` (children before parents, since every foreign key is `Restrict`), the `UserPreferences` rows that name it (`LastUniverseId`, `BookFilter:{id}`), then the `Universes` row. On the server also its `UniverseGrants` and `UniverseAccess` rows (Phase 6). **Not a secure erase:** PostgreSQL has no secure-delete feature; deleted rows stay in the data files until vacuum reuses the space, and in the WAL, replicas and backups. SQLite makes no promise either. Real erasure would come from F-112 (delete the universe's keys, "crypto-shredding"). |
 | **Change group membership / add or disable a user** *(server)* | Close + insert `GroupMemberships` rows as needed; recompute `UniverseAccess` for that user. |
 
 Derived data, not stored: the **delete log** (F-91) is every tombstone revision (time, node, type, `EditedBy`). The **historical library** (F-92) is every document-bearing node with its `DocumentRevisions` and `NodeRevisions`.
@@ -1419,7 +1472,8 @@ SELECT * FROM tree ORDER BY Depth, Sort, NodeId;
 - `Sort` is a string over the digit alphabet `0-9A-Za-z` (62 characters in ASCII order), compared **ordinally** (byte order). PostgreSQL columns need `COLLATE "C"`; SQLite's default `BINARY` collation already works; SQL Server needs a binary collation such as `Latin1_General_BIN2`.
 - Use the published "fractional indexing" algorithm (David Greenspan, *Implementing Fractional Indexing*; reference implementation: the `fractional-indexing` npm package; .NET ports exist). It provides `KeyBetween(a, b)`, where `a`/`b` may be null (start/end), plus `NKeysBetween` for bulk inserts.
 - Insert at the end: `KeyBetween(lastSibling, null)`. Insert at the start: `KeyBetween(null, firstSibling)`. Move between X and Y: `KeyBetween(X.Sort, Y.Sort)`.
-- Equal keys (possible with offline edits) are allowed; `NodeId` breaks ties.
+- Equal keys (possible with offline edits and imports; on the server only if writes aren't serialized, A.1) are allowed; `NodeId` breaks ties.
+- No key fits strictly inside a group of equal keys. Phase 2 places a node next to such a group *after all of it*, so "before X" can land after X when X ties with its previous sibling. ⏳ Decide (Phase 4, with drag-drop): give the neighbour a new key too (one extra revision, but the order the user asked for), or keep the Phase 2 behavior.
 - Rebalancing (rewriting long keys for all siblings) is an explicit maintenance action only.
 - The same key generation must exist in the server and the local app (and in the browser client if it computes keys optimistically).
 
@@ -1519,6 +1573,8 @@ No Topic → Topic rule: the Scratchpad stays flat, as in TRWEdit3.
 | `TypicalBookLength` | `100000` | F-80 assumptions |
 | `SearchLanguage` | `english` | A.8 |
 
+Settings have types, checked by the settings service and by template validation: `IsProtected` is `true`/`false`; `WordsPerPage`, `WordsPerMinute` and `TypicalBookLength` are positive integers (invariant culture); `SearchLanguage` is one of the supported languages; `ManuscriptAuthorName` is any text. ⏳ Decide whether unknown keys are refused (Phase 2 accepts any key and any value).
+
 ### Blank (`blank`)
 A starting point for building a structure in Advanced settings.
 - **Views:** one Tree view, `main` ("Main").
@@ -1555,7 +1611,7 @@ The server enforces W-03 in the database as a **backstop** behind the app's own 
 | Structure tables | `UPDATE` | Admin only (F-111) |
 | `UniverseTemplates` | `SELECT` / write | Every signed-in user can read; only admins write (built-ins are written by the startup refresh, which connects as `reunion_owner`) |
 | `DocumentAutoSaves` | all | `UserId = uid` **and** the universe is readable |
-| `Universes` | `SELECT` | readable via `UniverseAccess`, **or** `current_setting('app.is_admin', true) = 'true'`. Admins see every universe's row (metadata), but the content-table policies have no admin exception, so content stays hidden until an audited self-grant adds a `UniverseAccess` row (W-03.6). |
+| `Universes` | `SELECT` | readable via `UniverseAccess`, **or** `current_setting('app.is_admin', true) = 'true'`. Admins see every universe's row (metadata), but the content-table policies have no admin exception, so content stays hidden until an audited self-grant adds a `UniverseAccess` row (W-03.6). **Deleting a universe** (A.4) needs every row of it, which those policies hide from an admin without access, so it runs as a `SECURITY DEFINER` function owned by `reunion_owner` that checks `app.is_admin` itself. ⏳ The universe's *name* isn't in this row: it's on the root node's `NodeRevisions` (a content table, and encrypted under F-112), so this policy doesn't let admins see names (Q-12). |
 | `UniverseGrants` | `SELECT` / write | readable universes, or admin; writes need `Role >= 3` or admin |
 | `UniverseAccess` | `SELECT` | `UserId = uid`, or admin. Written only by the access-recompute step (same transaction as the change that caused it), implemented as a `SECURITY DEFINER` function owned by `reunion_owner`, because it must read other users' grants and memberships. The function checks that the caller may make the change that triggered it. |
 | `Groups`, `GroupMemberships`, `Invites`, `ServerSettings`, Identity tables | as needed | Admin, group admins for their own groups, and each user's own rows |
@@ -1599,7 +1655,7 @@ The server enforces W-03 in the database as a **backstop** behind the app's own 
 Encrypted universes (F-112) are a later nice-to-have. These rules apply **from Phase 2 on** so they can be added without a rewrite. Each rule is cheap to follow now and expensive to retrofit.
 
 **Rules for every phase:**
-1. **One seam for content.** Every read and write of a *content column* goes through `IContentProtector` (interface in `Core`), called by the data services with the row's `UniverseId`. Until F-112 exists, the only implementation passes values through unchanged. Content columns are `NodeRevisions.Name` / `Description`, `DocumentRevisions.ContentHtml` / `PlainText`, `DocumentVersionTags.Text`, and `DocumentAutoSaves.ContentHtml`. UI code never reads content rows directly.
+1. **One seam for content.** Every read and write of a *content column* goes through `IContentProtector` (interface in `Core`), called by the data services with the row's `UniverseId`. Until F-112 exists, the only implementation passes values through unchanged. Content columns are `NodeRevisions.Name` / `Description`, `DocumentRevisions.ContentHtml` / `PlainText`, `DocumentVersionTags.Text`, and `DocumentAutoSaves.ContentHtml`. UI code never reads content rows directly. ⏳ Other user-entered text isn't covered yet and would stay readable in an encrypted universe: `TagPalette.Label`, the `ManuscriptAuthorName` setting, and the structure's names and labels (`NodeTypes`, `UniverseViews`, `ReferenceTypes`, `NodeTypeChildRules.CreateLabel`). Decide before F-112 whether each is content.
 2. **Encryption happens in services, not EF value converters.** Converters are synchronous and can't tell which universe's key to use.
 3. **No SQL looks inside content columns.** No `ORDER BY Name`, `LIKE`, unique indexes, `CHECK` constraints, collations, or database functions over them:
    - Alphabetical lists sort in C# (A.5).

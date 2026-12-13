@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The EF Core model (Appendix A), write rules (A.4) and snapshot queries (A.5).
+       Provider-neutral: SQLite and PostgreSQL specifics live in ReunionLiterary.Data.Sqlite / .Postgres (R-14). -->
+  <PropertyGroup>
+    <RootNamespace>ReunionLiterary.Data</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.Core\ReunionLiterary.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ReunionLiterary.Data.Tests" />
+  </ItemGroup>
+</Project>
