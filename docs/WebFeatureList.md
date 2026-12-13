@@ -13,7 +13,7 @@ Decisions so far:
 - **Importing existing `.trw3` files is required** (for testing at minimum), see W-07.
 - **The entire UI is rebuilt from scratch** in **Blazor** (see [Tech Stack](#tech-stack-decided)); UI layout will be planned in a future session. Portability flags describe the *behavior* to rebuild, not code to port.
 - **Two deployment modes:** a hosted multi-user server and local single-user apps, from one data model (R-14).
-- **Schema direction decided:** single `Nodes` table with global IDs, links to node identities, and time-resolved snapshots (see [Target temporal model](#target-temporal-model-proposal)).
+- **Schema direction decided:** single `Nodes` table with global IDs, links to node identities, and time-resolved snapshots (see the target temporal model under [Schema Analysis](#schema-analysis--recommendations-r-xx) and the full spec in [Appendix A](#appendix-a--target-schema-specification)).
 - **Accounts, groups, and sharing decided (R-03, W-01–W-03):** one install serves one household (single shared database, no tenants). Universes have one owner and are shared with users, groups, or everyone on the server; sign-in is ASP.NET Core Identity (invite-only) with optional OIDC; PostgreSQL row-level security backs up the app's checks. See [W-01–W-03](#w-01w-03-accounts-groups-and-sharing-decided).
 - **Self-hosted and private by default:** the server makes no outbound connections unless an admin turns on an external sign-in provider. A long-term goal is a Proxmox community-scripts install.
 - **Concurrent editing decided (W-04, Q-08):** one editor at a time per document: optimistic saves, private per-user autosave drafts, presence, and an optional soft lock. **No real-time co-editing.**
@@ -683,7 +683,7 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `Universes` | `Id`, `OwnerUserId`, `Name`, `CreatedAt`, `CreatedBy` | Scope for everything below (R-03). Access comes from the owner plus `UniverseGrants` (W-03). In local mode: one implicit user. |
+| `Universes` | `Id`, `OwnerUserId`, `RootNodeId`, `CreatedFromTemplateId`, `CreatedFromUniverseId`, `CreatedAt`, `CreatedBy` | Scope for everything below (R-03). The universe's name lives on its root node's revisions. Access comes from the owner plus `UniverseGrants` (W-03). In local mode: one implicit user. |
 | `NodeTypes` | `Id`, `UniverseId`, `Name`, `PluralName`, `DefaultNewName`, `HasDocument`, `IsSystem`, appearance (`ColorHex`, `Icon`, default tag as the four R-15 columns), `ViewId` (replaces the earlier `Navigator` enum, see `UniverseViews`), `SortOrder`, `ManuscriptRole` | R-07. "Document-bearing" is a capability: Story Text and Planning Document are just node types with `HasDocument = true`. **Not versioned** (Q-02): add `IsArchived` instead of deleting, since historical revisions keep referencing the type. |
 | `UniverseViews` | `Id`, `UniverseId`, `Key`, `Name`, `Icon`, `SortOrder`, `Kind` (Tree / TabbedLists / List), `FilterReferenceTypeId`, `IsArchived` | The universe's tabs and the UI each uses (F-110.6). **Not versioned** (Q-02). |
 | `NodeTypeChildRules` | `Id`, `ParentNodeTypeId`, `ChildNodeTypeId`, **`MinChildren`**, **`MaxChildren`** (NULL = unlimited), `AutoCreate`, `ChildrenOrdering` (Manual/Alphabetical), **`ChildDisplay`** (Nested / DocumentsPanel / EditButton / Hidden), `CreateLabel`, appearance overrides | Replaces `DocumentChildrenTypes`; unique on `(Parent, Child)`. Scene → Story Text = min 1 / max 1 / auto-create (R-08). |
@@ -961,7 +961,7 @@ This appendix is the **authoritative, self-contained specification** of the new 
 | Attribution | Every versioned row has `EditedBy` (→ `Users.Id`); reference rows have `CreatedBy` / `EndedBy`. |
 | Strings | Names are NOT NULL (empty allowed for descriptions). HTML document content is NOT NULL (empty string for a new document). |
 | Soft delete | Nothing user-visible is ever hard-deleted; see A.4. |
-| Configuration tables | `NodeTypes`, `NodeTypeChildRules`, `ReferenceTypes`, `ReferenceTypeRules` are **not versioned** (Q-02). Once any node or reference uses them they are archived (`IsArchived`), never deleted. |
+| Configuration tables | `UniverseViews`, `NodeTypes`, `NodeTypeChildRules`, `ReferenceTypes`, `ReferenceTypeRules` (the universe's structure, created from a template, A.12) are **not versioned** (Q-02). Once any node or reference uses them they are archived (`IsArchived`), never deleted. |
 
 ## A.2 Tables
 
