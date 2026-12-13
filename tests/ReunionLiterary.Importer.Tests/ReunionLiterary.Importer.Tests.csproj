@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Importer tests (Appendix B) on synthetic .trw3 files the tests build, plus an opt-in test on a real
+       file (REUNION_TEST_TRW3). Real documents are never committed. The import runs on SQLite; the write
+       rules it relies on (ImportService) are tested on both providers in ReunionLiterary.Data.Tests. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ReunionLiterary.Cli\ReunionLiterary.Cli.csproj" />
+  </ItemGroup>
+</Project>

@@ -36,6 +36,7 @@ public static class DataServiceCollectionExtensions
         services.TryAddScoped<ReferenceService>();
         services.TryAddScoped<SettingsService>();
         services.TryAddScoped<SnapshotService>();
+        services.TryAddScoped<ImportService>();
         services.TryAddScoped<DatabaseInitializer>();
         return services;
     }

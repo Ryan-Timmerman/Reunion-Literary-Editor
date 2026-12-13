@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The document HTML pipeline (F-41.3, W-07.6): normalizing and sanitizing every save and import.
+       Shared by the importer and, from Phase 5, the hosts' document save path. -->
+  <PropertyGroup>
+    <RootNamespace>ReunionLiterary.Html</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="HtmlSanitizer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.Core\ReunionLiterary.Core.csproj" />
+  </ItemGroup>
+</Project>

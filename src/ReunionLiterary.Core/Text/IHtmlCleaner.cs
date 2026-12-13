@@ -4,7 +4,7 @@ namespace ReunionLiterary.Core.Text;
 /// Normalizes and sanitizes document HTML before it's stored (F-41.3, W-07.6). Every document
 /// save and import goes through it.
 /// </summary>
-/// <remarks>Phase 3 adds the real pipeline (HtmlSanitizer, allowed image sources, trailing <c>&lt;br&gt;</c>).</remarks>
+/// <remarks>The real pipeline is <c>DocumentHtmlCleaner</c> in <c>ReunionLiterary.Html</c>; hosts register it.</remarks>
 public interface IHtmlCleaner
 {
     string Clean(string html);

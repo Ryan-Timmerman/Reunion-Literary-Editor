@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The TRWEdit3 (.trw3 / .trwedit) importer (W-07, Appendix B): reads a legacy file, maps it to a
+       HistoryImport, writes it through ImportService, and verifies the result. Used by the reunion CLI
+       now and by the hosts later (W-07.12). -->
+  <PropertyGroup>
+    <RootNamespace>ReunionLiterary.Importer</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Microsoft.Data.Sqlite.Core reads the legacy file; the native SQLite (SQLite3MC, which also opens
+         SQLCipher-encrypted files) comes with ReunionLiterary.Data.Sqlite. -->
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="SQLite3MC.PCLRaw.bundle" />
+    <!-- Only to reproduce TRWEdit3's statistics word count for the report (it used HtmlAgilityPack). -->
+    <PackageReference Include="HtmlAgilityPack" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.Data\ReunionLiterary.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ReunionLiterary.Importer.Tests" />
+  </ItemGroup>
+</Project>

@@ -123,6 +123,36 @@ public abstract class SeamTests(IDatabaseProvider provider) : DataTestBase(provi
         Assert.Contains("Secret topic", (await H.Snapshots.GetDeleteLogAsync(u.Id)).Select(e => e.Name));
     }
 
+    [Fact]
+    public async Task Imported_content_is_stored_through_the_content_protector_A13()
+    {
+        var t = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var import = new HistoryImport(
+            "Secret import",
+            "",
+            Core.Structures.BuiltInTemplates.TrwEdit3Classic.Structure,
+            t,
+            null,
+            [
+                new ImportedNode("topic", "topic", "a0", [new ImportedNodeRevision(t, null, "Secret topic", "Secret description", Tag.Default, false)], []),
+                new ImportedNode("plan", "planningDocument", "a0", [new ImportedNodeRevision(t, "topic", "Secret plan", "", Tag.Default, false)],
+                    [new ImportedDocumentRevision(t, "<p>Secret words</p>", [new ImportedLabelChange(t, "Secret label")])]),
+            ],
+            []);
+
+        var result = await H.Imports.ImportAsync(import);
+
+        await using var db = await H.OpenDbAsync();
+        var stored = new List<string>();
+        stored.AddRange(await db.NodeRevisions.Select(r => r.Name).ToListAsync());
+        stored.AddRange(await db.NodeRevisions.Select(r => r.Description).ToListAsync());
+        stored.AddRange(await db.DocumentRevisions.Select(r => r.ContentHtml).ToListAsync());
+        stored.AddRange(await db.DocumentRevisions.Select(r => r.PlainText).ToListAsync());
+        stored.AddRange(await db.DocumentVersionTags.Select(r => r.Text).ToListAsync());
+        Assert.All(stored, value => Assert.StartsWith(MarkingProtector.PrefixFor(result.Universe.Id), value, StringComparison.Ordinal));
+        Assert.Equal("Secret words", (await H.Documents.GetAsync(result.NodeIds["plan"]))!.PlainText);
+    }
+
     /// <summary>
     /// A stand-in for encryption: marks stored values with their universe, so the test sees which path
     /// wrote them, and a value read back under the wrong universe fails, as it would with real keys.

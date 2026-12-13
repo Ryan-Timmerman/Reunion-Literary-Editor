@@ -26,6 +26,19 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(name);
+        EnsureValid(structure);
+
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var created = AddUniverse(db, name, structure, description, templateId, fromUniverseId, WriteTime());
+        await SaveAsync(db, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return created.Summary;
+    }
+
+    /// <summary>Refuses a structure that breaks the A.12 rules.</summary>
+    internal static void EnsureValid(UniverseStructure structure)
+    {
         ArgumentNullException.ThrowIfNull(structure);
         var validation = structure.Validate();
         if (!validation.IsValid)
@@ -33,10 +46,13 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
             var errors = string.Join(" ", validation.Errors.Select(e => e.Message));
             throw new DataException(DataErrorCode.InvalidStructure, $"The structure isn't valid: {errors}");
         }
+    }
 
-        await using var db = await OpenAsync(ct).ConfigureAwait(false);
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        var now = WriteTime();
+    /// <summary>The rows <see cref="CreateAsync"/> adds, for a validated structure, at <paramref name="now"/>.</summary>
+    /// <remarks>Also used by <see cref="ImportService"/>, which creates the universe in its own transaction at the legacy creation time.</remarks>
+    internal CreatedUniverse AddUniverse(
+        ReunionDbContext db, string name, UniverseStructure structure, string description, Guid? templateId, Guid? fromUniverseId, DateTime now)
+    {
         var universeId = NewId();
         var rows = StructureRows.Materialize(structure, universeId, NewId);
 
@@ -78,9 +94,7 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
             EditedBy = UserId,
         }));
 
-        await SaveAsync(db, ct).ConfigureAwait(false);
-        await tx.CommitAsync(ct).ConfigureAwait(false);
-        return new UniverseSummary(universeId, root.NodeId, name, description, UserId, now);
+        return new CreatedUniverse(new UniverseSummary(universeId, root.NodeId, name, description, UserId, now), rows, rules);
     }
 
     /// <summary>Creates a universe from a stored template (F-110).</summary>
@@ -281,3 +295,6 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
 
     private static UniverseRules UniverseRulesFor(StructureRows.Rows rows) => UniverseRules.From(rows.NodeTypes, rows.ChildRules);
 }
+
+/// <summary>A universe added to a context but not saved yet: its summary, configuration rows and rules.</summary>
+internal sealed record CreatedUniverse(UniverseSummary Summary, StructureRows.Rows Rows, UniverseRules Rules);

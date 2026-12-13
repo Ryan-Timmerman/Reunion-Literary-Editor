@@ -264,6 +264,7 @@ __pycache__/
 
 # Real documents and universe files must never be committed.
 *.trw3
+*.trwedit
 **/Samples/real/
 
 # Local SQLite databases (local app data, test databases)

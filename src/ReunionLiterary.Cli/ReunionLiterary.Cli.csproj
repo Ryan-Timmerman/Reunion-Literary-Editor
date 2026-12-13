@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The `reunion` command-line tool. Phase 3: `reunion import` (W-07). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ReunionLiterary.Cli</RootNamespace>
+    <AssemblyName>reunion</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.Data.Sqlite\ReunionLiterary.Data.Sqlite.csproj" />
+    <ProjectReference Include="..\ReunionLiterary.Html\ReunionLiterary.Html.csproj" />
+    <ProjectReference Include="..\ReunionLiterary.Importer\ReunionLiterary.Importer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ReunionLiterary.Importer.Tests" />
+  </ItemGroup>
+</Project>

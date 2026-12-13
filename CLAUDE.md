@@ -24,6 +24,10 @@ Windows, Android and Linux.
 - `ReunionLiterary.Core` has no EF Core or UI dependencies. It must stay trimming/AOT safe
   (`IsAotCompatible`): use source-generated JSON (`StructureJsonContext`), no reflection.
 - Projects are added in the phase that fills them (Data in Phase 2, Importer in 3, UI and hosts in 4).
+- `ReunionLiterary.Html` holds `DocumentHtmlCleaner`, the one HTML pipeline (F-41.3): every host registers it as
+  `IHtmlCleaner`. `ReunionLiterary.Cli` is the `reunion` tool (`reunion import <file>`, Appendix B).
+- SQLite comes from `SQLite3MC.PCLRaw.bundle` (with `Microsoft.EntityFrameworkCore.Sqlite.Core`) everywhere; don't
+  add `Microsoft.EntityFrameworkCore.Sqlite` or another SQLitePCLRaw bundle, they conflict in one process.
 - Data: `ReunionLiterary.Data` is provider-neutral; `ReunionLiterary.Data.Sqlite` / `.Postgres` each hold a
   `DbContext` subclass and their own migrations. After any model change, add a migration to **both**:
   `dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/ReunionLiterary.Data.Sqlite`
@@ -55,4 +59,7 @@ Windows, Android and Linux.
   re-inserted, never updated in place. A write that checks the tree before changing it calls `LockAsync`
   right after beginning its transaction (A.1 "Concurrent writes"). Long ID lists go through `IdChunks`
   (SQLite allows 32,766 parameters). There's no default `IHtmlCleaner`: hosts must register one.
+- **Imports:** history at original times is written only through `ImportService` (one transaction, final state
+  checked); importers build a `HistoryImport` and never write rows themselves. Import reports and warnings name
+  keys and legacy IDs, never content. `REUNION_TEST_TRW3` (+ `_PASSWORD`) opts in to the real-file test.
 - Never commit real documents or `.trw3` files.
