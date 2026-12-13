@@ -557,6 +557,7 @@ The server is meant to be installed by individuals in a homelab, and a long-term
 - A public repository with an open-source license will probably be needed for community-scripts; that decision is for later.
 
 ### Development and test environment
+Step-by-step setup instructions: [DevEnvironmentSetup.md](DevEnvironmentSetup.md).
 - Development on Windows (the .NET 11 SDK is installed).
 - **Visual Studio on Windows is the development and testing tool:** building, debugging, and running tests through Test Explorer.
   - Unit, data, and component tests run on Windows by default. The `Testcontainers.PostgreSql` tests need Docker Desktop (WSL2 backend) running on Windows.
