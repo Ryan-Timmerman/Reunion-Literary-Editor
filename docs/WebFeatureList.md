@@ -3,7 +3,7 @@
 Source: analysis of the **TRWEdit3** WPF project (UI only). The SmithHtmlEditor is treated as one black-box feature (F-41).
 The new data model is specified in this document ([Appendix A](#appendix-a--target-schema-specification)); importing TRWEdit3 files is specified in [Appendix B](#appendix-b--importing-trwedit3-trw3-files).
 
-Target assumptions used for flags: **a brand-new .NET solution** (stack TBD in a future planning session; EF Core likely), **multi-user, collaborative, multi-tenant server hosted in an LXC container (Linux) on Proxmox-style VMs, plus local single-user apps**.
+Target assumptions used for flags: **a brand-new .NET solution** (.NET 11, Blazor, EF Core; see [Tech Stack](#tech-stack-decided)), **multi-user, collaborative, multi-tenant server hosted in an LXC container (Linux) on Proxmox-style VMs, plus local single-user apps**.
 
 Decisions so far:
 - Data protection is enforced at the **account level**; no per-universe passwords.
@@ -11,9 +11,10 @@ Decisions so far:
 - Documents use **browser-supported rich-text editing** (no WPF editor port).
 - WPF-era debugging tools are excluded from the list.
 - **Importing existing `.trw3` files is required** (for testing at minimum), see W-07.
-- **The entire UI is rebuilt from scratch**; UI technology and layout will be planned in a future session. Portability flags describe the *behavior* to rebuild, not code to port.
+- **The entire UI is rebuilt from scratch** in **Blazor** (see [Tech Stack](#tech-stack-decided)); UI layout will be planned in a future session. Portability flags describe the *behavior* to rebuild, not code to port.
 - **Two deployment modes:** a hosted multi-user server and local single-user apps, from one data model (R-14).
 - **Schema direction decided:** single `Nodes` table with global IDs, links to node identities, and time-resolved snapshots (see [Target temporal model](#target-temporal-model-proposal)).
+- **Concurrent editing decided (W-04, Q-08):** one editor at a time per document: optimistic saves, private per-user autosave drafts, presence, and an optional soft lock. **No real-time co-editing.**
 
 > **Schema note:** the new schema models everything as a tree of **nodes** with user-configurable node types that can reference other nodes. The fixed TRWEdit3 types below (Series/Book/Chapter/Scene, the six concept types, Topics) and many behaviors (allowed children, documents per node, tags, cross-references, concept↔book links) become **node-type configuration** rather than hard-coded features. Items marked *(node-type config)* are expected to be expressed that way.
 
@@ -21,7 +22,8 @@ Decisions so far:
 > - **What to build:** the F-xx features with status ✅/🔁/❓ (❌ = don't build), plus the W-xx items marked ✅.
 > - **Data model:** [Appendix A](#appendix-a--target-schema-specification) is authoritative. The "Schema Analysis" section explains *why* each choice was made; where its summary tables differ from Appendix A, Appendix A wins.
 > - **Importer:** [Appendix B](#appendix-b--importing-trwedit3-trw3-files), with the TRWEdit repo's `TRWEdit.Database` project as reference code.
-> - **Still undecided (don't guess; plan first):** tech stack and UI, tenancy (R-03), real-time co-editing (Q-08), offline merge rules (W-13.4).
+> - **Tech stack:** [Tech Stack](#tech-stack-decided) is authoritative, including the Phase 0 spike to run first.
+> - **Still undecided (don't guess; plan first):** UI layout, tenancy (R-03), offline merge rules (W-13.4), and the open items listed at the end of [Tech Stack](#tech-stack-decided).
 
 Items marked *(test)* are behaviors confirmed by the unit tests in `TRWEdit3.Tests` / `TRWEdit.Database.Tests`.
 
@@ -253,7 +255,7 @@ Implied web/multi-tenant capabilities that TRWEdit3 never needed are listed sepa
 - F-41.2 Formatting toolbar scope: *to be curated*. The stored HTML only needs paragraphs plus basic inline formatting for manuscript export (F-17) and word counts (F-45).
 - F-41.3 **Imported HTML compatibility:** documents imported from `.trw3` (W-07) carry the old editor's markup quirks (`<P>` casing, `&nbsp;`, nested spans). The import or the editor needs a normalization/sanitization pass, and HTML must be sanitized server-side anyway (XSS) because content is shared between users.
 - F-41.4 Read-only rendering of documents (history, autosave compare, library) is plain HTML display.
-- **👥:** still open: the concurrent-editing strategy (W-04) decides how F-43/F-44/F-47 behave.
+- **👥:** decided by W-04: one editor at a time with optimistic saves, so the editor needs no real-time sync. F-43/F-44/F-47 follow the W-04 rules.
 
 ### F-42 Each document in its own browser tab — 🟢 · 🔁
 - F-42.1 Today: each document opens in its own page-sized window, and several can be open side by side.
@@ -444,6 +446,78 @@ Implied web/multi-tenant capabilities that TRWEdit3 never needed are listed sepa
   - tracking down an old idea in a document that was later rewritten or deleted (pairs with all-versions search, F-60.5)
 - F-108.4 The time-travel view should make it obvious it's a historical, read-only view (banner with the date, no edit controls), and allow jumping from an item to its revision history (F-47) or opening the document text as of that date.
 
+## Tech Stack (decided)
+
+Decided in the stack planning session (2026-12). Items marked *(to validate)* are chosen but must pass the Phase 0 spike before real code depends on them.
+
+### Guiding constraint
+The developer works in C#/.NET and has **no JavaScript or React experience**, so everything must be readable and debuggable in C#. Use Blazor and NuGet component libraries; JavaScript is acceptable only *inside* maintained third-party components or as a few lines of isolated interop (e.g. clipboard on the web, F-46).
+
+### Platform
+| Topic | Decision |
+|---|---|
+| Runtime | **.NET 11** (STS, released 2026-11-10, end of support **2028-11-14**, the same date as .NET 10 LTS). Upgrade to .NET 12 LTS within a year of its release (Nov 2027). |
+| UI framework | **Blazor**, written once in a shared Razor Class Library and hosted in different shells. |
+| Data access | **EF Core 11**, PostgreSQL (server) and SQLite (local), one migrations assembly per provider (R-14). EF Core 11 throws on synchronous I/O, so the data layer is **async throughout**. |
+| Server interactivity | **Interactive Server** render mode. **No WebAssembly mode**: it would need an HTTP API between the UI and the data layer. |
+
+### Deployment hosts
+| Host | Shell | Database | Targets | Status |
+|---|---|---|---|---|
+| `Host.Web` | Blazor Web App, Interactive Server | PostgreSQL | Hosted multi-user server in a Linux LXC container | Decided |
+| `Host.Maui` | .NET MAUI Blazor Hybrid | SQLite | **Windows, Android** (required); iOS/macOS nice-to-have, untested (no Apple devices) | Decided |
+| `Host.Maui` Linux target | MAUI **GTK4 backend** from `dotnet/maui-labs` (`Microsoft.Maui.Platforms.Linux.Gtk4`, BlazorWebView on WebKitGTK 6) | SQLite | **Linux desktop** (required) | *(to validate)*: experimental preview; Linux is not an announced MAUI target |
+| `Host.Linux` (fallback) | **PhotinoX.Blazor** (Apache-2.0 fork of Photino.Blazor, WebKitGTK 4.1) | SQLite | Linux desktop | Only if the GTK4 backend fails the spike or is abandoned |
+
+- The Avalonia MAUI backend was evaluated and not chosen: it doesn't support BlazorWebView yet.
+- **Same services everywhere:** Interactive Server and Blazor Hybrid both run C# in a normal .NET process, so UI components call the same EF Core service classes directly in every host; only the database provider differs. A REST API is added only where something crosses the network outside the UI: `.trw3` upload (W-07), universe download/re-upload (W-08, W-13).
+- **Presence and live updates** (W-04.3, W-05) use the server-side Blazor connection plus an in-memory presence service; local apps don't need them.
+- **Opening documents** (F-42) *(proposed)*: an `IDocumentOpener` service with one implementation per host: a new browser tab on the web, a new window on desktop MAUI/Linux, in-place navigation on Android.
+
+### Solution layout *(proposed)*
+| Project | Contents |
+|---|---|
+| `ReunionLiterary.Core` | Domain types, write rules (A.4), fractional sort keys (A.6), word count (R-13); no EF or UI dependencies |
+| `ReunionLiterary.Data` | EF Core model, services, search abstraction (A.8) |
+| `ReunionLiterary.Data.Postgres` / `ReunionLiterary.Data.Sqlite` | Provider-specific configuration, FTS, migrations |
+| `ReunionLiterary.Importer` | `.trw3` importer (Appendix B) |
+| `ReunionLiterary.UI` | Razor Class Library: all pages and components |
+| `ReunionLiterary.Host.Web` / `ReunionLiterary.Host.Maui` (/ `ReunionLiterary.Host.Linux`) | Thin hosts |
+| Test projects | Unit, data (against both providers), component, and end-to-end tests |
+
+### Libraries
+| Need | Package | Notes |
+|---|---|---|
+| Component suite | **Radzen.Blazor 13.x** (MIT) *(to validate)* | HtmlEditor (F-41), Tree with drag-drop (F-10, F-13), DataGrid (F-21, F-30), ColorPicker (F-72), Autocomplete (F-51, F-104), Dialog, ContextMenu, Charts (F-18, F-80). Use 13.x: older versions don't target net11.0. **Fallback:** Syncfusion Blazor (Community License; stronger editor and tree drag-drop, but vendor lock-in). MudBlazor was rejected: no rich-text editor or tree drag-drop. |
+| Databases | `Npgsql.EntityFrameworkCore.PostgreSQL` 11.x, `Microsoft.EntityFrameworkCore.Sqlite` 11.x | |
+| HTML sanitizing (F-41.3) | `HtmlSanitizer` (Ganss.Xss) | Server side, on every save and import |
+| HTML normalization, plain-text extraction | `AngleSharp` or `HtmlAgilityPack` | Import (W-07.6) and `PlainText` (A.2) |
+| Revision diff (F-47) | `DiffPlex` or a C# port of diff-match-patch | Rendered to HTML on the server |
+| `.docx` manuscript export (F-17) | `DocumentFormat.OpenXml` + `HtmlToOpenXml` | |
+| Fractional sort keys (A.6) | **Own implementation** in `Core` (~150 lines) | Verified against the test cases of the `fractional-indexing` npm package; the `FractionalIndexing` NuGet port was judged too small and unproven |
+| Keyboard shortcuts (F-102) | `Toolbelt.Blazor.HotKeys2` | |
+| Clipboard (F-17, F-46) | MAUI Essentials `Clipboard` in local apps; a few lines of JS interop on the web | |
+| Encrypted `.trw3` import (W-07.4) | A SQLCipher-enabled SQLite build | **Open:** check which package is currently maintained |
+| Component tests | `bUnit` | C# |
+| End-to-end tests | `Microsoft.Playwright` (.NET) | Browser tests written in C# |
+
+### Development and test environment
+- Development on Windows (the .NET 11 SDK is installed).
+- **Linux builds are tested in a Linux VM** (desktop distro with GTK4/WebKitGTK 6, e.g. Ubuntu 24.04+ or Fedora 40+). WSLg is an option for quick checks. If WebKitGTK shows a blank window without GPU acceleration, try `WEBKIT_DISABLE_COMPOSITING_MODE=1` or enable 3D acceleration in the VM.
+- Initially build the Linux target inside the VM; whether it cross-builds from Windows is checked in the spike.
+- The hosted build can be tested in the same VM or a test LXC container with PostgreSQL.
+
+### Phase 0 spike (before real implementation)
+A throwaway solution with the shared UI library, `Host.Web`, and `Host.Maui` (Windows, Android, Linux GTK4 targets), to confirm:
+1. Radzen HtmlEditor round-trips real HTML from a `.trw3` file (after sanitizing) without mangling it.
+2. Radzen Tree drag-drop supports **reorder within siblings** and **re-parenting** (F-13), not just one of them.
+3. The editor and tree run reliably on all three platforms, especially the GTK4 Linux target. If Linux fails, add the PhotinoX host; if Radzen fails, try Syncfusion.
+
+### Still open for the stack
+- Android form factor: phone, tablet, or both (decides how much responsive layout, W-12, is needed).
+- Confirm `IDocumentOpener` behavior per host (F-42).
+- Tenancy and authentication (R-03, W-01–W-03).
+
 ## Schema Analysis & Recommendations (R-xx)
 
 Analyzed (historical): the original `ReunionEditor.LocalDb` EF Core project, since superseded (its tables are recorded in [Appendix C](#appendix-c--superseded-reunioneditor-schema-for-the-record)), plus how TRWEdit's EF Core "v4" adapter (`TRWEdit.Database/EfCore/*`) maps TRWEdit3 data onto those same tables.
@@ -585,12 +659,12 @@ Questions for that session: expected number and size of tenants; whether a user 
 | Q-05 | Structured tag columns (R-15), or keep the 4-digit encoded int? | R-15, F-70 | **Structured columns** (R-15 ✅) |
 | Q-06 | Expose point-in-time browsing ("view universe as of <date>") as a user feature, or keep it internal for statistics and history? | F-108.3 | **Expose as a secondary, read-only utility** for progress curiosity, past structure, and recovering old ideas (F-108.3) |
 | Q-07 | Should full-text search ever cover historical revisions, or only current content? | R-12, F-60 | **UI offers all-versions search, defaulting to latest only** (F-60.5, R-12) |
-| Q-08 | Real-time collaborative editing of the same document (W-04), or one editor at a time? Can be deferred to the UI and merge sessions. | W-04, F-41 | ⏳ Deferred to a future session |
+| Q-08 | Real-time collaborative editing of the same document (W-04), or one editor at a time? Can be deferred to the UI and merge sessions. | W-04, F-41 | **One editor at a time; no real-time co-editing** (see W-04). Real-time co-editing would need a JavaScript CRDT library (Yjs/Automerge) tied into the editor, which doesn't fit a C#/Blazor-first stack |
 | Q-09 | Clean up the legacy assumptions in the new project now (R-17)? | R-17 | Obsolete: a brand-new solution replaces ReunionEditor |
 
 ### Feature ↔ schema notes
 - **Covered by the target model:** the plot tree, concept lists, topics, planning documents, story text, revision history, soft delete and delete log (tombstone revisions), the historical library, point-in-time statistics (F-108), concept↔book links and cross-references (R-05).
-- **Deferred to future sessions:** tenancy (R-03), real-time co-editing (Q-08 / W-04), offline merge behavior (W-13.4), and UI planning. All other R-xx and Q-xx items are decided.
+- **Deferred to future sessions:** tenancy (R-03), offline merge behavior (W-13.4), and UI planning. Concurrent editing is decided (W-04 / Q-08). All other R-xx and Q-xx items are decided.
 - **Default node types seeded per new universe** (system types are marked `IsSystem`; the user can configure the rest):
 
   | Node type | Allowed under | Min/Max | Document? |
@@ -616,7 +690,7 @@ These don't exist in the desktop app; they're listed so they can be curated alon
 | W-01 | User accounts & authentication | ASP.NET Identity and/or OIDC (Keycloak/Authentik can run as another LXC) | ❓ |
 | W-02 | Tenants & membership | Tenant creation, invites, roles (owner/admin/member) | ❓ |
 | W-03 | Universe sharing & permissions | Per-universe roles: owner / editor / commenter / viewer | ❓ |
-| W-04 | Concurrent editing strategy | Locks vs optimistic concurrency vs real-time CRDT (see F-41) | ❓ |
+| W-04 | Concurrent editing strategy | **Decided:** one editor at a time; optimistic concurrency + presence + soft lock, no real-time CRDT. See details below | ✅ |
 | W-05 | Presence & live updates | "Who's here / who's editing", push tree and list changes (SignalR) | ❓ |
 | W-06 | Change attribution | "Edited by" in history, delete log, and autosaves | ❓ |
 | W-07 | Import `.trw3` files | **Required** (testing at minimum). See details below. | ✅ |
@@ -626,6 +700,16 @@ These don't exist in the desktop app; they're listed so they can be curated alon
 | W-11 | Comments / review notes | A common collaborative-writing need; optional | ❓ |
 | W-12 | Responsive / mobile layout | Desktop app assumes a ≥1000px window | ❓ |
 | W-13 | Offline round trip | Download a universe, edit it in the local app, re-upload. **Wanted.** See details below | ✅ |
+
+### W-04 Concurrent editing strategy — ✅ Decided
+One editor at a time per document, built on what Appendix A already provides. Real-time co-editing (Q-08) is not planned.
+- W-04.1 **Optimistic saves:** every save sends the `DocumentRevisions.Id` (or `NodeRevisions.Id` for metadata) it started from. If another save happened in between, the write is rejected (A.4; enforced by the partial unique index, R-04) and the user is told who saved the newer version.
+- W-04.2 **Private autosave drafts:** one `DocumentAutoSaves` row per user per document (F-44). When a draft's `BaseDocumentRevisionId` is no longer current, opening it warns that someone saved since.
+- W-04.3 **Presence:** show who is viewing or editing a document ("Alice is editing"), and push tree and list changes to other viewers (W-05). Hosted mode only; the local single-user apps skip it.
+- W-04.4 **Soft lock (optional):** opening a document that someone else is editing defaults to read-only with an "Edit anyway" action. Advisory only; W-04.1 remains the real guard.
+- W-04.5 **Conflict resolution:** a rejected save shows the other user's version next to the user's own using the history diff (F-47); the user merges by hand and saves again. Nothing is lost, because the user's text stays in their autosave draft.
+- W-04.6 Applies the same way to metadata edits (F-12, F-101) and moves (F-13): a stale write is rejected and the view refreshes.
+- W-04.7 Related: the offline round trip (W-13) has to handle conflicting revisions anyway; its merge rules (W-13.4) can reuse the W-04.5 conflict UI.
 
 ### W-13 Offline round trip — ✅ Wanted
 - W-13.1 **Download:** export a universe, including its full history, node types, reference types, settings, and palette, as a file the local app opens directly. The natural format is the local app's own SQLite database (same schema, R-14), so "download" is producing a one-universe SQLite file.
@@ -656,7 +740,7 @@ These don't exist in the desktop app; they're listed so they can be curated alon
 
 ## Hosting Flags (Linux LXC)
 
-> **UI technology:** the existing UIs (TRWEdit3 WPF and the Uno template in ReunionEditor) are being discarded; the new UI will be planned from scratch in a future session. Flags on F-41 (rich text) and F-42 (per-document tabs) assume a browser-based client and should be revisited once that plan picks a technology. Local single-user apps (R-14) may need their own equivalents.
+> **UI technology:** the existing UIs (TRWEdit3 WPF and the Uno template in ReunionEditor) are discarded; the new UI is Blazor (see [Tech Stack](#tech-stack-decided)). The hosted server runs on Linux in an LXC container; the local apps run on Windows, Android, and Linux through MAUI Blazor Hybrid. Native apps have no browser tabs, so F-42 goes through `IDocumentOpener` there.
 
 
 Things in TRWEdit3 that can't run in a Linux container as-is:
@@ -682,7 +766,7 @@ Things in TRWEdit3 that can't run in a Linux container as-is:
 
 # Appendix A — Target Schema Specification
 
-This appendix is the **authoritative, self-contained specification** of the new data model. It's written to be stack-neutral; notes for EF Core (the likely choice) are marked *EF:*. Nothing here depends on the ReunionEditor solution, which will be deleted; its old schema is summarized in Appendix C for the record only. The final stack is decided in a future planning session.
+This appendix is the **authoritative, self-contained specification** of the new data model. It's written to be stack-neutral; notes for EF Core (the chosen data layer) are marked *EF:*. Nothing here depends on the ReunionEditor solution, which will be deleted; its old schema is summarized in Appendix C for the record only. The stack is EF Core 11 on .NET 11 (see [Tech Stack](#tech-stack-decided)).
 
 ## A.1 Conventions
 
