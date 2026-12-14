@@ -198,23 +198,34 @@ else if (_open == Kind.QuickAdd && _model is not null)
         var typeId = _typeId;
         var description = _description.Trim();
         var tag = _tag;
-        var problem = await Writes.RunAsync(async () =>
-        {
-            var created = await Nodes.CreateAsync(model.Root.NodeId, typeId, name);
-            if (description.Length > 0 || tag != Tag.Default)
-            {
-                await Nodes.EditAsync(created.RevisionId, new NodeEdit(name, description, tag));
-            }
-        });
-
+        NodeSnapshot? created = null;
+        var problem = await Writes.RunAsync(async () => created = await Nodes.CreateAsync(model.Root.NodeId, typeId, name));
         if (problem is not null)
         {
             _problem = problem;
             return;
         }
 
+        // Created and edited are two writes. Once the node exists it is in the lists, whatever happens next, so the lists
+        // are told, and a retry (which would be refused as a duplicate name) is never the only way to finish.
+        string? incomplete = null;
+        if (created is not null && (description.Length > 0 || tag != Tag.Default))
+        {
+            var revisionId = created.RevisionId;
+            incomplete = await Writes.RunAsync(() => Nodes.EditAsync(revisionId, new NodeEdit(name, description, tag)));
+        }
+
         _open = Kind.None;
-        Notifications.Notify(NotificationSeverity.Success, "Added", $"{model.Type(typeId).Name} “{name}” was added.", TimeSpan.FromSeconds(4));
+        var typeName = model.Type(typeId).Name;
+        if (incomplete is null)
+        {
+            Notifications.Notify(NotificationSeverity.Success, "Added", $"{typeName} “{name}” was added.", TimeSpan.FromSeconds(4));
+        }
+        else
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Added, but not complete", $"{typeName} “{name}” was added, but its description or tag wasn't saved: {incomplete} Open it to set them.", TimeSpan.FromSeconds(10));
+        }
+
         Session.NotifyUniverseChanged(model.Universe.Id); // F-25.3: every open list reloads
     }
 

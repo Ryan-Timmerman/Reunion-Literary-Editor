@@ -25,7 +25,7 @@
                     {
                         var isDocument = Model.IsDocument(target);
                         <li class="rl-ref-row" @key="reference.Id">
-                            <span class="rl-ref-badge @(isDocument ? "document" : "")" style="background:@CssColors.ToCss(Model.TypeOf(target).ColorHex)" title="@(isDocument ? "A document" : "An item")">
+                            <span class="rl-ref-badge @(isDocument ? "document" : "") @OnDark(target)" style="background:@CssColors.ToCss(Model.TypeOf(target).ColorHex)" title="@(isDocument ? "A document" : "An item")">
                                 @Model.TypeOf(target).Name
                             </span>
                             @if (!TagIcon.IsBlank(target.Tag))
@@ -80,7 +80,7 @@
             @foreach (var source in _backlinks)
             {
                 <li class="rl-ref-row" @key="source.NodeId">
-                    <span class="rl-ref-badge @(Model.IsDocument(source) ? "document" : "")" style="background:@CssColors.ToCss(Model.TypeOf(source).ColorHex)">@Model.TypeOf(source).Name</span>
+                    <span class="rl-ref-badge @(Model.IsDocument(source) ? "document" : "") @OnDark(source)" style="background:@CssColors.ToCss(Model.TypeOf(source).ColorHex)">@Model.TypeOf(source).Name</span>
                     @if (Model.IsDocument(source))
                     {
                         <DocumentLink UniverseId="Model.Universe.Id" DocumentNodeId="source.NodeId" Class="rl-name rl-ref-name">@Model.DisplayName(source)</DocumentLink>
@@ -148,6 +148,7 @@
     private string? _problem;
     private SuggestionState? _suggestions;
     private Guid _loadedDocument;
+    private UniverseModel? _loadedModel;
 
     [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
 
@@ -158,16 +159,26 @@
 
     private IReadOnlyList<NodeSnapshot> Targets => _targets;
 
+    /// <summary>"on-dark" when the badge's color is dark, so its text is white.</summary>
+    private string OnDark(NodeSnapshot node) => CssColors.IsLight(Model.TypeOf(node).ColorHex) ? "" : "on-dark";
+
     protected override async Task OnParametersSetAsync()
     {
-        if (_loadedDocument == Document.NodeId)
+        // Another document, or the same one with a newer picture of the universe (something was added or renamed):
+        // what may be referenced, and the names shown, come from the model, so they are read again.
+        if (_loadedDocument == Document.NodeId && ReferenceEquals(_loadedModel, Model))
         {
             return;
         }
 
+        if (_loadedDocument != Document.NodeId)
+        {
+            _pending = null;
+        }
+
         _loadedDocument = Document.NodeId;
+        _loadedModel = Model;
         _type = Model.DocumentReferenceType(Document);
-        _pending = null;
         await ReloadAsync();
     }
 
@@ -238,11 +249,13 @@
             return;
         }
 
+        // A copy: the checked set can change while a write is awaited (a box ticked in the dialog).
+        var typeId = _type.Id;
         var added = 0;
         var skipped = 0;
-        foreach (var targetId in _suggestions.Checked)
+        foreach (var targetId in _suggestions.Checked.ToList())
         {
-            var problem = await Writes.RunAsync(() => References.AddAsync(Document.NodeId, targetId, _type.Id));
+            var problem = await Writes.RunAsync(() => References.AddAsync(Document.NodeId, targetId, typeId));
             if (problem is null)
             {
                 added++;

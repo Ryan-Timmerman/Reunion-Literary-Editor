@@ -63,6 +63,13 @@ public sealed class RevisionDiff
         return new RevisionDiff(unchanged, added, removed, writer.ToString());
     }
 
+    /// <summary>
+    /// <see cref="Between"/> on a worker thread. The comparison takes time that grows with the square of the text when
+    /// the two versions hardly match (seconds, for a whole novel replaced), and a page awaiting it would stay frozen.
+    /// </summary>
+    public static Task<RevisionDiff> BetweenAsync(string? previousPlainText, string? plainText) =>
+        Task.Run(() => Between(previousPlainText, plainText));
+
     /// <summary>The text as NUL-separated tokens: words and paragraph breaks. (A word can't hold a NUL: whitespace splits words and NULs are removed first.)</summary>
     private static string Join(string? plainText)
     {

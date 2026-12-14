@@ -222,7 +222,7 @@ else
 
         _selected = await Documents.GetRevisionAsync(revisionId);
         _previous = index > 0 ? await Documents.GetRevisionAsync(_revisions[index - 1].RevisionId) : null;
-        _diff = RevisionDiff.Between(_previous?.PlainText, _selected.PlainText);
+        _diff = await RevisionDiff.BetweenAsync(_previous?.PlainText, _selected.PlainText);
         _changes[revisionId] = _diff;
         _labelText = _labels.GetValueOrDefault(revisionId) ?? "";
         _notice = null;
@@ -239,9 +239,11 @@ else
             for (var i = start; i < revisions.Count && !ct.IsCancellationRequested; i++)
             {
                 var snapshot = await Documents.GetRevisionAsync(revisions[i].RevisionId, ct);
-                if (i > start && !_changes.ContainsKey(revisions[i].RevisionId))
+                // The first revision of the list is only the starting point, unless it is the document's first: that
+                // one is all new, so its bar needs no earlier text.
+                if ((i > start || i == 0) && !_changes.ContainsKey(revisions[i].RevisionId))
                 {
-                    var diff = RevisionDiff.Between(previousText, snapshot.PlainText);
+                    var diff = await RevisionDiff.BetweenAsync(previousText, snapshot.PlainText);
                     await InvokeAsync(() =>
                     {
                         _changes[revisions[i].RevisionId] = diff;

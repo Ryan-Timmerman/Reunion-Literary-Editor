@@ -254,6 +254,16 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Every_revision_of_a_short_history_gets_its_changes_bar_the_first_included_F47_1()
+    {
+        await TwoSavesAsync();
+
+        var page = OpenHistory();
+
+        page.WaitForAssertion(() => Assert.All(page.FindAll(".rl-history-list tbody tr"), row => Assert.NotEmpty(row.QuerySelectorAll(".rl-changes-bar"))), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task Selecting_a_revision_shows_its_text_and_its_change_from_the_one_before_F47_3()
     {
         var (first, second) = await TwoSavesAsync();

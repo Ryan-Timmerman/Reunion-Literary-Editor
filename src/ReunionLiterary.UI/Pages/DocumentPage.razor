@@ -233,6 +233,23 @@ else
     private bool _panelOpen = true;
     private string _tab = "text";
 
+    // While a document loads, the page holds the new node but not yet its text, so the background work waits.
+    private bool _loading;
+    private bool _disposed;
+    private bool _tickFailed;
+
+    // Set when the user was told that an import keeps the draft from being written; leaving again then goes through.
+    private bool _leaveWarned;
+
+    /// <summary>Shown for a failure nobody expected (a bug, or a database that went away); the text is still on the page.</summary>
+    private const string UnexpectedMessage = "Something unexpected went wrong. Your text is still on this page: save it, or copy it somewhere safe.";
+
+    /// <summary>The longest the page waits to write the last text to the draft as it closes.</summary>
+    private static readonly TimeSpan CloseFlushLimit = TimeSpan.FromSeconds(2);
+
+    /// <summary>Whether a failure should be shown to the user rather than crash the page: anything but a cancellation.</summary>
+    private static bool Unexpected(Exception ex) => ex is not OperationCanceledException;
+
     [Parameter] public Guid UniverseId { get; set; }
 
     [Parameter] public Guid NodeId { get; set; }
@@ -277,9 +294,41 @@ else
         }
     }
 
-    protected override void OnInitialized() => Session.LayoutChanged += OnLayoutChanged;
+    protected override void OnInitialized()
+    {
+        Session.LayoutChanged += OnLayoutChanged;
+        Session.UniverseChanged += OnUniverseChanged;
+    }
 
     private void OnLayoutChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Quick add created something, or another page renamed something (F-25.3): the references panel offers what's new.
+    private void OnUniverseChanged(Guid universeId)
+    {
+        if (universeId != UniverseId)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed || _loading)
+            {
+                return;
+            }
+
+            try
+            {
+                _model = await Loader.LoadAsync(UniverseId);
+                _node = _model.Node(NodeId) ?? _node;
+                StateHasChanged();
+            }
+            catch (Exception ex) when (ex is DataException or UniverseAccessDeniedException)
+            {
+                // The lists stay as they were; the next load shows what changed.
+            }
+        });
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -305,7 +354,7 @@ else
         {
             // Ctrl+S saves even while the editor has the focus (the browser would offer to save the page).
             _hotKeys = HotKeys.CreateContext()
-                .Add(ModCode.Ctrl, Code.S, () => InvokeAsync(SaveAsync), new HotKeyOptions { Exclude = Exclude.None, Description = "Save the document" });
+                .Add(ModCode.Ctrl, Code.S, () => InvokeAsync(SaveNowAsync), new HotKeyOptions { Exclude = Exclude.None, Description = "Save the document" });
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
         {
@@ -322,6 +371,11 @@ else
         _conflict = null;
         _offer = null;
         _draftProblem = null;
+
+        // Nothing of the document shown before may be taken for this one's (a tick between the two would discard its draft).
+        _loading = true;
+        _draftHtml = null;
+        _draftSavedAt = null;
         try
         {
             _model = await Loader.LoadAsync(UniverseId);
@@ -371,6 +425,10 @@ else
             _problem = "You don't have access to this document.";
             _node = null;
         }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     private static int IntSetting(IReadOnlyDictionary<string, string> settings, string key, int fallback) =>
@@ -394,6 +452,22 @@ else
         string? newer = null;
         if (draft.BaseDocumentRevisionId != current.RevisionId)
         {
+            // A draft that is just the older revision it started from holds no changes of the user's, and loading it
+            // would show that old text as if it were current: it is dropped like one equal to the saved text.
+            try
+            {
+                var started = await Documents.GetRevisionAsync(draft.BaseDocumentRevisionId);
+                if (DocumentMetrics.SameContent(draft.ContentHtml, started.ContentHtml))
+                {
+                    await Writes.RunAsync(() => Documents.DiscardAutoSaveAsync(NodeId));
+                    return;
+                }
+            }
+            catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+            {
+                // Its starting revision is gone: the draft is offered as it is.
+            }
+
             var names = await Users.GetDisplayNamesAsync([current.EditedBy]);
             newer = $"{names.GetValueOrDefault(current.EditedBy) ?? "Someone"} saved a newer version {Formats.Ago(current.ValidFrom, Clock.GetUtcNow().UtcDateTime)}, after you started this draft. Loading the draft keeps your text; saving it will show you both versions.";
         }
@@ -443,6 +517,7 @@ else
         _html = html;
         _lastChange = Clock.GetUtcNow().UtcDateTime;
         _wordsStale = true;
+        _leaveWarned = false;
     }
 
     /// <summary>Pasted text is cleaned with the same pipeline as a save (F-41.3), so Word's markup never gets into the editor.</summary>
@@ -457,17 +532,32 @@ else
         {
             while (await timer.WaitForNextTickAsync(ct))
             {
-                await InvokeAsync(TickAsync);
+                // One failed tick (a database error nobody expected) must not end the loop: from then on there would be
+                // no drafts and no live counts, and nothing to tell the user.
+                try
+                {
+                    await InvokeAsync(TickAsync);
+                }
+                catch (Exception ex) when (Unexpected(ex) && !ct.IsCancellationRequested)
+                {
+                    await InvokeAsync(() =>
+                    {
+                        _tickFailed = true;
+                        _draftProblem = UnexpectedMessage;
+                        StateHasChanged();
+                    });
+                }
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
+            // The page closed.
         }
     }
 
     private async Task TickAsync()
     {
-        if (_model is null || _node is null || _offer is not null)
+        if (_model is null || _node is null || _offer is not null || _loading || _disposed)
         {
             return;
         }
@@ -506,6 +596,18 @@ else
             changed = true;
         }
 
+        if (_tickFailed)
+        {
+            // This tick got through: the failure was passing.
+            _tickFailed = false;
+            if (_draftProblem == UnexpectedMessage)
+            {
+                _draftProblem = null;
+            }
+
+            changed = true;
+        }
+
         if (changed)
         {
             StateHasChanged();
@@ -529,6 +631,20 @@ else
 
     // ---- Saving (F-43, W-04) ----
 
+    /// <summary>
+    /// Ctrl+S: <see cref="SaveAsync"/>, and then the page is drawn again. A shortcut is a callback of the HotKeys package, not
+    /// an event of the page, so nothing else would redraw it: the status, the Save button and a conflict would stay as they were.
+    /// </summary>
+    public async Task SaveNowAsync()
+    {
+        await SaveAsync();
+        if (!_disposed)
+        {
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Saves the text as a new revision (the Save button).</summary>
     private async Task SaveAsync()
     {
         if (_offer is not null || !IsDirty)
@@ -539,7 +655,12 @@ else
         await _gate.WaitAsync();
         try
         {
-            await SaveCoreAsync();
+            // A double-click or a held Ctrl+S queues a second save behind the first: by now the text may be saved, and
+            // saving it again would only add an identical revision.
+            if (_offer is null && IsDirty)
+            {
+                await SaveCoreAsync();
+            }
         }
         finally
         {
@@ -573,7 +694,15 @@ else
         }
         catch (DataException ex) when (ex.Code == DataErrorCode.Conflict)
         {
-            await ShowConflictAsync(html);
+            // Showing the two versions reads the database again; a failure there must not take the page down with the text.
+            try
+            {
+                await ShowConflictAsync(html);
+            }
+            catch (Exception inner) when (Unexpected(inner))
+            {
+                _problemText = UiWrites.MessageFor(inner) ?? UnexpectedMessage;
+            }
         }
         catch (Exception ex) when (UiWrites.MessageFor(ex) is { } message)
         {
@@ -597,7 +726,7 @@ else
             theirs,
             names.GetValueOrDefault(theirs.EditedBy) ?? "Someone",
             Formats.Ago(theirs.ValidFrom, Clock.GetUtcNow().UtcDateTime),
-            RevisionDiff.Between(theirs.PlainText, HtmlText.ToPlainText(mine)));
+            await RevisionDiff.BetweenAsync(theirs.PlainText, HtmlText.ToPlainText(mine)));
     }
 
     private async Task SaveOverAsync()
@@ -661,11 +790,29 @@ else
             _gate.Release();
         }
 
-        if (_draftProblem is not null)
+        if (_draftProblem is null)
         {
-            _problemText = $"Your changes couldn't be kept as a draft: {_draftProblem} Save the document, or copy the text, before leaving.";
-            context.PreventNavigation();
+            _leaveWarned = false;
+            return;
         }
+
+        // While an import runs nothing can be written, Save included, and it can take a long time: the user must be
+        // able to leave. They are told once what leaving costs; going again then goes through.
+        if (_draftProblem == UiWrites.PausedMessage)
+        {
+            if (_leaveWarned)
+            {
+                return;
+            }
+
+            _leaveWarned = true;
+            _problemText = "An import is running, so your changes can't be kept as a draft or saved yet. Wait for it to finish, or leave again to leave without them.";
+            context.PreventNavigation();
+            return;
+        }
+
+        _problemText = $"Your changes couldn't be kept as a draft: {_draftProblem} Save the document, or copy the text, before leaving.";
+        context.PreventNavigation();
     }
 
     // ---- The title (F-40.2) ----
@@ -726,12 +873,16 @@ else
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         Session.LayoutChanged -= OnLayoutChanged;
+        Session.UniverseChanged -= OnUniverseChanged;
         if (_cts is not null)
         {
             await _cts.CancelAsync();
             _cts.Dispose();
         }
+
+        await FlushDraftAsync();
 
         if (_hotKeys is not null)
         {
@@ -743,6 +894,32 @@ else
             {
                 // The page is going away; there's nothing left to unregister.
             }
+        }
+    }
+
+    /// <summary>
+    /// As the page closes, text typed since the last draft write goes to the draft once more. Leaving through a link is
+    /// already covered by <see cref="BeforeNavigateAsync"/>; this is for closing the window on a local host (no leave
+    /// warning there) and for the browser's own prompt being accepted. Best effort, and brief: the page is going away.
+    /// </summary>
+    private async Task FlushDraftAsync()
+    {
+        if (_model is null || _node is null || _offer is not null || _loading || !IsDirty || Writes.Paused
+            || DocumentMetrics.SameContent(_html, _draftHtml ?? _baselineHtml))
+        {
+            return;
+        }
+
+        var html = _html;
+        var baseId = _baseRevisionId;
+        try
+        {
+            using var limit = new CancellationTokenSource(CloseFlushLimit);
+            await Writes.RunAsync(() => Documents.AutoSaveAsync(baseId, html, limit.Token));
+        }
+        catch (Exception ex) when (Unexpected(ex) || ex is OperationCanceledException)
+        {
+            // Nobody is left to tell, and the text was on the page for as long as it could be kept.
         }
     }
 

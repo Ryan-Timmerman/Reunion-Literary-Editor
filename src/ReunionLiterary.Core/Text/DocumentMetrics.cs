@@ -75,39 +75,52 @@ public static class DocumentMetrics
         delta == 0 ? "±0" : (delta > 0 ? "+" : "-") + Math.Abs(delta).ToString("0.#", culture ?? CultureInfo.CurrentCulture);
 
     /// <summary>
-    /// Whether two versions of a document's HTML are the same for "has it changed?" (F-43.3): whitespace and letter
-    /// case are ignored, because the editor reformats its HTML and the user shouldn't be asked to save for that.
+    /// Whether two versions of a document's HTML are the same for "has it changed?" (F-43.3): a run of whitespace
+    /// (spaces, line breaks, non-breaking spaces) counts as one, and whitespace at the start and end doesn't count,
+    /// because the editor reformats its HTML and the user shouldn't be asked to save for that. Letter case counts,
+    /// and so does whether there is whitespace at all: "john" to "John", "alot" to "a lot" and "every one" to
+    /// "everyone" are changes the user must be able to save, and a draft must keep.
     /// </summary>
     public static bool SameContent(string? a, string? b)
     {
         var x = a ?? "";
         var y = b ?? "";
-        var i = 0;
-        var j = 0;
-        while (true)
+        var i = SkipWhitespace(x, 0);
+        var j = SkipWhitespace(y, 0);
+        while (i < x.Length && j < y.Length)
         {
-            while (i < x.Length && char.IsWhiteSpace(x[i]))
-            {
-                i++;
-            }
-
-            while (j < y.Length && char.IsWhiteSpace(y[j]))
-            {
-                j++;
-            }
-
-            if (i == x.Length || j == y.Length)
-            {
-                return i == x.Length && j == y.Length;
-            }
-
-            if (char.ToUpperInvariant(x[i]) != char.ToUpperInvariant(y[j]))
+            var spaceX = char.IsWhiteSpace(x[i]);
+            if (spaceX != char.IsWhiteSpace(y[j]))
             {
                 return false;
             }
 
-            i++;
-            j++;
+            if (spaceX)
+            {
+                i = SkipWhitespace(x, i);
+                j = SkipWhitespace(y, j);
+            }
+            else if (x[i] == y[j])
+            {
+                i++;
+                j++;
+            }
+            else
+            {
+                return false;
+            }
         }
+
+        return SkipWhitespace(x, i) == x.Length && SkipWhitespace(y, j) == y.Length;
+    }
+
+    private static int SkipWhitespace(string text, int from)
+    {
+        while (from < text.Length && char.IsWhiteSpace(text[from]))
+        {
+            from++;
+        }
+
+        return from;
     }
 }

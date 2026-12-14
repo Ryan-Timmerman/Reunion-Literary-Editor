@@ -3,7 +3,7 @@ using ReunionLiterary.Core.Text;
 
 namespace ReunionLiterary.Core.Tests.Text;
 
-/// <summary>F-45: pages, read time and deltas; F-43.3: "changed" ignores whitespace and case.</summary>
+/// <summary>F-45: pages, read time and deltas; F-43.3: "changed" counts case and whether there is whitespace, not how much.</summary>
 public class DocumentMetricsTests
 {
     [Theory]
@@ -45,13 +45,19 @@ public class DocumentMetricsTests
 
     [Theory]
     [InlineData("<p>Hello world</p>", "<p>Hello world</p>", true)]
-    [InlineData("<p>Hello world</p>", "<P>HELLO   WORLD</P>\n", true)]      // F-43.3: whitespace and case
+    [InlineData("<p>Hello world</p>", "<p>Hello   world</p>\n", true)]      // F-43.3: a run of whitespace is one
+    [InlineData("<p>Hello world</p>", "\n<p>Hello  world</p>", true)]  // including a non-breaking space
     [InlineData("<p>Hello world</p>", "<p>Hello worlds</p>", false)]
     [InlineData("<p>a</p>", "<p>a</p><p></p>", false)]
     [InlineData("", "  \n ", true)]
     [InlineData(null, "", true)]
     [InlineData("abc", "ab", false)]
-    public void Same_content_ignores_whitespace_and_case_F43_3(string? a, string? b, bool same)
+    [InlineData("<p>john</p>", "<p>John</p>", false)]                          // F-43.3: a letter's case is a change
+    [InlineData("<p>alot</p>", "<p>a lot</p>", false)]                         // and so is a space added
+    [InlineData("<p>every one</p>", "<p>everyone</p>", false)]                 // or removed
+    [InlineData("<p>ab</p>", "<p>a b</p>", false)]
+    [InlineData("a b", "a  b ", true)]
+    public void Same_content_counts_case_and_whether_there_is_whitespace_F43_3(string? a, string? b, bool same)
     {
         Assert.Equal(same, DocumentMetrics.SameContent(a, b));
         Assert.Equal(same, DocumentMetrics.SameContent(b, a));
