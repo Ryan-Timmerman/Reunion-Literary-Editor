@@ -46,4 +46,20 @@ jobs:
 
       - run: dotnet build ${{ matrix.solution }} --no-restore --configuration Release
 
-      - run: dotnet test --solution ${{ matrix.solution }} --no-build --configuration Release
+      - name: Test
+        if: matrix.os == 'ubuntu-latest'
+        run: dotnet test --solution ${{ matrix.solution }} --no-build --configuration Release
+
+      # On Windows, "dotnet test --solution" also looks at the MAUI app (an Exe with an Android target), and on the runner
+      # that stops to ask which Android device to run it on ("multiple devices are available"). So the test projects
+      # are run one by one.
+      - name: Test (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($project in Get-ChildItem tests -Directory) {
+            dotnet test --project $project.FullName --no-build --configuration Release
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+          }
+          if ($failed) { exit 1 }
