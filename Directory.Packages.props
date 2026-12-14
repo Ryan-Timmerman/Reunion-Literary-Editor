@@ -8,18 +8,31 @@
     <PackageVersion Include="AngleSharp" Version="1.11.1" />
     <PackageVersion Include="HtmlAgilityPack" Version="1.12.4" />
     <PackageVersion Include="HtmlSanitizer" Version="11.0.88" />
+    <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite.Core" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
+    <PackageVersion Include="Radzen.Blazor" Version="13.7.0" />
     <!-- SQLite3 Multiple Ciphers: one native SQLite for the app database and for SQLCipher-encrypted .trw3 files (W-07.4). -->
     <PackageVersion Include="SQLite3MC.PCLRaw.bundle" Version="2.8.0" />
+  </ItemGroup>
+  <ItemGroup Label="Local app hosts">
+    <!-- MAUI is a NuGet package since .NET 9; pinned here rather than taken from the workload's $(MauiVersion). -->
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="11.0.20" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Debug" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Maui.Controls" Version="11.0.20" />
+    <!-- The GTK4 backend for Linux (preview, chosen in Phase 0). -->
+    <PackageVersion Include="Microsoft.Maui.Platforms.Linux.Gtk4" Version="0.1.0-preview.17.26612.1" />
+    <PackageVersion Include="Microsoft.Maui.Platforms.Linux.Gtk4.BlazorWebView" Version="0.1.0-preview.17.26612.1" />
+    <PackageVersion Include="Microsoft.Maui.Platforms.Linux.Gtk4.Essentials" Version="0.1.0-preview.17.26612.1" />
   </ItemGroup>
   <ItemGroup Label="Build tools">
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup Label="Tests">
+    <PackageVersion Include="bunit" Version="2.15.2" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />

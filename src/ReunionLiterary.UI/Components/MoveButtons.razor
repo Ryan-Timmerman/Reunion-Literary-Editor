@@ -1,0 +1,55 @@
+@* Moving without dragging (F-13): Up, Down, Indent, Outdent and Move into… on the selected node. Shown on
+   touch devices (a (pointer: coarse) media query in CSS); they share the drag-drop code, so the structure's
+   rules apply the same way, and choices that break them are left out. *@
+<div class="rl-move-buttons rl-touch-only">
+    @{
+        var (previous, next) = Model.Neighbours(Node, IsVisible);
+        var parent = Node.ParentNodeId is { } p ? Model.Node(p) : null;
+        var up = previous is null ? null : Model.MoveFor(Node, previous, DropPosition.Before);
+        var down = next is null ? null : Model.MoveFor(Node, next, DropPosition.After);
+        var indent = IsTree && previous is not null ? Model.MoveFor(Node, previous, DropPosition.Into) : null;
+        var outdent = IsTree && parent is not null && parent.NodeId != Model.Root.NodeId ? Model.MoveFor(Node, parent, DropPosition.After) : null;
+        var targets = IsTree ? Model.MoveIntoChoices(Node) : [];
+    }
+    <RadzenButton Icon="arrow_upward" Text="Up" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Disabled="up is null" Click="() => OnMove.InvokeAsync(up)" />
+    <RadzenButton Icon="arrow_downward" Text="Down" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Disabled="down is null" Click="() => OnMove.InvokeAsync(down)" />
+    @if (IsTree)
+    {
+        <RadzenButton Icon="format_indent_increase" Text="Indent" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Disabled="indent is null"
+                      title="Make it the last child of the item above" Click="() => OnMove.InvokeAsync(indent)" />
+        <RadzenButton Icon="format_indent_decrease" Text="Outdent" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Disabled="outdent is null"
+                      title="Put it after its parent" Click="() => OnMove.InvokeAsync(outdent)" />
+        @if (targets.Count > 0)
+        {
+            <div class="rl-move-into">
+                <RadzenDropDown TValue="Guid?" Data="targets" TextProperty="@nameof(NodeSnapshot.Name)" ValueProperty="@nameof(NodeSnapshot.NodeId)"
+                                @bind-Value="_target" Placeholder="Move into…" Style="min-width: 12rem" />
+                <RadzenButton Text="Move" Size="ButtonSize.Small" Disabled="_target is null" Click="MoveIntoAsync" />
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private Guid? _target;
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    [Parameter, EditorRequired] public NodeSnapshot Node { get; set; } = default!;
+
+    /// <summary>Indent, Outdent and Move into… only mean something in a tree.</summary>
+    [Parameter] public bool IsTree { get; set; }
+
+    [Parameter] public Func<NodeSnapshot, bool>? IsVisible { get; set; }
+
+    [Parameter] public EventCallback<NodeMove?> OnMove { get; set; }
+
+    private async Task MoveIntoAsync()
+    {
+        if (_target is { } id && Model.Node(id) is { } target && Model.MoveFor(Node, target, DropPosition.Into) is { } move)
+        {
+            _target = null;
+            await OnMove.InvokeAsync(move);
+        }
+    }
+}

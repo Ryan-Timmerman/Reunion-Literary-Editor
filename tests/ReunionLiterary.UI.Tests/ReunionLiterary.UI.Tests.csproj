@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!-- UI tests: the view rules in UniverseModel against real universes on SQLite, the UI's services
+       (startup, import jobs), the web host's loopback check, and components with bUnit. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="bunit" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ReunionLiterary.UI\ReunionLiterary.UI.csproj" />
+    <ProjectReference Include="..\..\src\ReunionLiterary.Host.Web\ReunionLiterary.Host.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Builds synthetic TRWEdit3 files; shared with the importer tests. -->
+    <Compile Include="..\ReunionLiterary.Importer.Tests\Infrastructure\LegacyFixture.cs" Link="Infrastructure\LegacyFixture.cs" />
+  </ItemGroup>
+</Project>

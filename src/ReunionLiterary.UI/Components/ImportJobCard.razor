@@ -1,0 +1,45 @@
+@* One import's progress and result (W-07.7). The report names keys and legacy IDs, never content. *@
+<section class="rl-panel rl-job @Job.State.ToString().ToLowerInvariant()">
+    @switch (Job.State)
+    {
+        case ImportState.Running:
+            <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" Style="height: 4px" />
+            <p>Importing <b>@Job.FileName</b> as “@Job.UniverseName”…</p>
+            break;
+
+        case ImportState.Succeeded:
+            var report = Job.Report!;
+            <p>
+                <b>@report.UniverseName</b> was imported from @Job.FileName.
+                @(report.Passed ? "Every check passed." : "Some checks failed: see the report.")
+                @if (report.Warnings.Count > 0)
+                {
+                    <span> @report.Warnings.Count warning(s).</span>
+                }
+            </p>
+            <div class="rl-actions">
+                <RadzenButton Text="Open" Icon="arrow_forward" ButtonStyle="ButtonStyle.Primary" Click="@(() => Navigation.NavigateTo($"universe/{report.UniverseId:D}"))" />
+                <RadzenButton Text="@(_showReport ? "Hide report" : "Report")" ButtonStyle="ButtonStyle.Light" Click="() => _showReport = !_showReport" />
+                <RadzenButton Text="Dismiss" ButtonStyle="ButtonStyle.Light" Click="OnDismiss" />
+            </div>
+            @if (_showReport)
+            {
+                <pre class="rl-report">@report.ToText()</pre>
+            }
+            break;
+
+        default:
+            <p class="rl-error">@Job.FileName wasn't imported. @Job.Error</p>
+            <RadzenButton Text="Dismiss" ButtonStyle="ButtonStyle.Light" Click="OnDismiss" />
+            break;
+    }
+</section>
+
+@inject NavigationManager Navigation
+@code {
+    private bool _showReport;
+
+    [Parameter, EditorRequired] public ImportJob Job { get; set; } = default!;
+
+    [Parameter] public EventCallback OnDismiss { get; set; }
+}

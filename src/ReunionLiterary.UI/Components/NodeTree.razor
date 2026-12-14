@@ -1,0 +1,109 @@
+@* A Tree view (F-10, F-110.6): the view's top-level nodes and their Nested children, with drag-drop (F-13).
+   Each row: drag handle (mouse only), tag, name, "- description" in gray italics, tinted by its tag (F-10.2, F-71),
+   and a ✏ for a child shown with an Edit button (Story Text, F-10.4). *@
+<div class="rl-tree @(Drag.IsDragging ? "dragging" : "")" @onpointerup="CancelDrag" @onpointerleave="CancelDrag">
+    <RadzenTree Value="@(Selected?.NodeId)" Change="OnChange" Style="width: 100%">
+        @foreach (var node in Model.TopLevelNodes(View))
+        {
+            @RenderNode(node, 0)
+        }
+    </RadzenTree>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    [Parameter, EditorRequired] public ViewInfo View { get; set; } = default!;
+
+    [Parameter] public NodeSnapshot? Selected { get; set; }
+
+    [Parameter, EditorRequired] public HashSet<Guid> Expanded { get; set; } = default!;
+
+    [Parameter, EditorRequired] public DragState Drag { get; set; } = default!;
+
+    [Parameter] public EventCallback<NodeSnapshot> OnSelect { get; set; }
+
+    [Parameter] public EventCallback<NodeMove> OnMove { get; set; }
+
+    [Parameter] public EventCallback<NodeSnapshot> OnWrite { get; set; }
+
+    private Task OnChange(TreeEventArgs args) =>
+        args.Value is Guid id && Model.Node(id) is { } node ? OnSelect.InvokeAsync(node) : Task.CompletedTask;
+
+    private void SetExpanded(Guid nodeId, bool expanded)
+    {
+        if (expanded)
+        {
+            Expanded.Add(nodeId);
+        }
+        else
+        {
+            Expanded.Remove(nodeId);
+        }
+    }
+
+    private void StartDrag(NodeSnapshot node, PointerEventArgs e) => Drag.Start(node, e.PointerType);
+
+    private void CancelDrag() => Drag.End();
+
+    private async Task DropAsync(NodeSnapshot target, DropPosition position)
+    {
+        if (Drag.End() is { } dragged && Model.MoveFor(dragged, target, position) is { } move)
+        {
+            if (position == DropPosition.Into)
+            {
+                Expanded.Add(target.NodeId);
+            }
+
+            await OnMove.InvokeAsync(move);
+        }
+    }
+
+    private string RowStyle(NodeSnapshot node) => Model.TintCss(node.Tag) is { } tint ? $"background:{tint}" : "";
+
+    private RenderFragment? RenderChildren(IReadOnlyList<NodeSnapshot> children, int depth) => children.Count == 0 ? null : __builder =>
+    {
+        foreach (var child in children)
+        {
+            @RenderNode(child, depth + 1)
+        }
+    };
+
+    private RenderFragment RenderNode(NodeSnapshot node, int depth) => __builder =>
+    {
+        var children = Model.ChildrenShown(node, ChildDisplay.Nested);
+        var writable = Model.ChildrenShown(node, ChildDisplay.EditButton).FirstOrDefault();
+
+        // Leaves get no ChildContent, otherwise RadzenTreeItem shows an expander on them.
+        <RadzenTreeItem @key="node.NodeId" Value="node.NodeId" HasChildren="children.Count > 0"
+                        Expanded="Expanded.Contains(node.NodeId)" ExpandedChanged="@((bool e) => SetExpanded(node.NodeId, e))"
+                        ChildContent="RenderChildren(children, depth)">
+            <Template>
+                <div class="rl-row @(node.NodeId == Selected?.NodeId ? "selected" : "") @(Drag.Dragged?.NodeId == node.NodeId ? "is-dragged" : "") @Drag.ZoneClass(Model, node, DropPosition.Into)"
+                     style="@RowStyle(node)"
+                     @onpointerover="() => Drag.Over(node.NodeId, DropPosition.Into)" @onpointerover:stopPropagation
+                     @onpointerup="() => DropAsync(node, DropPosition.Into)" @onpointerup:stopPropagation>
+                    <div class="rl-zone before @Drag.ZoneClass(Model, node, DropPosition.Before)"
+                         @onpointerover="() => Drag.Over(node.NodeId, DropPosition.Before)" @onpointerover:stopPropagation
+                         @onpointerup="() => DropAsync(node, DropPosition.Before)" @onpointerup:stopPropagation></div>
+                    <span class="rl-handle" title="Drag to move" @onpointerdown="e => StartDrag(node, e)" @onpointerdown:preventDefault @onpointerdown:stopPropagation>
+                        <RadzenIcon Icon="drag_indicator" />
+                    </span>
+                    <TagIcon Tag="node.Tag" Model="Model" />
+                    <span class="rl-name">@node.Name</span>
+                    @if (!string.IsNullOrWhiteSpace(node.Description))
+                    {
+                        <span class="rl-description"> - @node.Description</span>
+                    }
+                    @if (writable is not null)
+                    {
+                        <button type="button" class="rl-write" title="Write @writable.Name" @onclick="() => OnWrite.InvokeAsync(writable)" @onclick:stopPropagation>✏</button>
+                    }
+                    <div class="rl-zone after @Drag.ZoneClass(Model, node, DropPosition.After)"
+                         @onpointerover="() => Drag.Over(node.NodeId, DropPosition.After)" @onpointerover:stopPropagation
+                         @onpointerup="() => DropAsync(node, DropPosition.After)" @onpointerup:stopPropagation></div>
+                </div>
+            </Template>
+        </RadzenTreeItem>
+    };
+}

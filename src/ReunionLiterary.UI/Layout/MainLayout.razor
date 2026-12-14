@@ -1,0 +1,92 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AppStartup Startup
+@inject SessionState Session
+@inject UiWrites Writes
+
+@* The theme's stylesheets: Radzen's light or dark Material theme, then the app's own styles (which come last so
+   they win). Both Radzen sheets stay on the page and the unused one is disabled, so switching doesn't reload. *@
+<link rel="stylesheet" href="_content/Radzen.Blazor/css/material-base.css" disabled="@AppThemes.IsDark(Session.Theme)" />
+<link rel="stylesheet" href="_content/Radzen.Blazor/css/material-dark-base.css" disabled="@(!AppThemes.IsDark(Session.Theme))" />
+<link rel="stylesheet" href="_content/ReunionLiterary.UI/reunion.css" />
+<div class="rl-app @AppThemes.CssClass(Session.Theme)">
+
+@* The three layouts (W-12) are chosen by CSS media queries; RadzenMediaQuery also tells C# which one is
+   showing, so navigation can match it (the drawer and the detail pane add a history entry). *@
+<RadzenMediaQuery Query="(max-width: 599.98px)" Change="@(narrow => SetLayout(narrow, null))" />
+<RadzenMediaQuery Query="(max-width: 1023.98px)" Change="@(medium => SetLayout(null, medium))" />
+<RadzenComponents />
+
+@if (_startError is not null)
+{
+    <div class="rl-message">
+        <h1>The app couldn't start</h1>
+        <p>@_startError</p>
+        <RadzenButton Text="Try again" Click="StartAsync" />
+    </div>
+}
+else if (!_started)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <ErrorBoundary @ref="_errors">
+        <ChildContent>@Body</ChildContent>
+        <ErrorContent Context="ex">
+            <div class="rl-message">
+                <h1>Something went wrong</h1>
+                <p>@ErrorText(ex)</p>
+                <RadzenButton Text="Continue" Click="Recover" />
+                <a class="rl-link" href="">Back to your universes</a>
+            </div>
+        </ErrorContent>
+    </ErrorBoundary>
+}
+</div>
+
+@code {
+    private bool _started;
+    private string? _startError;
+    private ErrorBoundary? _errors;
+    private bool _narrow;
+    private bool _medium;
+
+    protected override Task OnInitializedAsync()
+    {
+        Session.ThemeChanged += OnThemeChanged;
+        return StartAsync();
+    }
+
+    private async Task StartAsync()
+    {
+        _startError = null;
+        try
+        {
+            await Startup.EnsureStartedAsync();
+            Session.Theme = AppThemes.Parse(await Writes.TryGetPreferenceAsync(PreferenceKeys.Theme));
+            _started = true;
+        }
+        catch (Exception ex) when (ex is DataException or InvalidOperationException or IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            _startError = ex.Message;
+        }
+    }
+
+    private void SetLayout(bool? narrow, bool? medium)
+    {
+        _narrow = narrow ?? _narrow;
+        _medium = medium ?? _medium;
+        Session.Layout = _narrow ? LayoutMode.Narrow : _medium ? LayoutMode.Medium : LayoutMode.Wide;
+    }
+
+    private void Recover() => _errors?.Recover();
+
+    private void OnThemeChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Session.ThemeChanged -= OnThemeChanged;
+
+    // Data and access errors carry messages written for users, without content (A.13 rule 8).
+    private static string ErrorText(Exception ex) =>
+        UiWrites.MessageFor(ex) ?? "An unexpected error happened. Your last change may not have been saved.";
+}

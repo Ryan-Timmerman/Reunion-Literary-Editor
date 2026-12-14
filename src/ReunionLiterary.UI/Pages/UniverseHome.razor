@@ -1,0 +1,50 @@
+@page "/universe/{UniverseId:guid}"
+@inject UniverseService Universes
+@inject PreferenceService Preferences
+@inject NavigationManager Navigation
+
+@* Opens the universe's last view, else its first (UI layout decisions, "Routes and URLs"). *@
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else
+{
+    <div class="rl-message">Loading…</div>
+}
+
+@code {
+    private string? _problem;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            var structure = await Universes.GetStructureRowsAsync(UniverseId);
+            var views = structure.Views.Where(v => !v.IsArchived).ToList();
+            var last = await Preferences.GetAsync(PreferenceKeys.LastView(UniverseId));
+            var view = views.FirstOrDefault(v => v.Key == last) ?? views.FirstOrDefault();
+            if (view is null)
+            {
+                _problem = "This universe has no views.";
+                return;
+            }
+
+            Navigation.NavigateTo($"universe/{UniverseId:D}/view/{Uri.EscapeDataString(view.Key)}", replace: true);
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            _problem = "This universe doesn't exist, or it was deleted.";
+        }
+        catch (ReunionLiterary.Core.Access.UniverseAccessDeniedException)
+        {
+            _problem = "You don't have access to this universe.";
+        }
+    }
+}

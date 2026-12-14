@@ -93,6 +93,20 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
     public Task<IReadOnlyList<ReferenceSnapshot>> GetIncomingAsync(Guid nodeId, DateTime? at = null, CancellationToken ct = default) =>
         QueryAsync(nodeId, r => r.TargetNodeId == nodeId, at, ct);
 
+    /// <summary>
+    /// Every reference of one type in a universe at <paramref name="at"/> (or current): what a view's
+    /// reference filter (F-23) and the linking lists (F-24) are built from, in one query.
+    /// </summary>
+    public async Task<IReadOnlyList<ReferenceSnapshot>> GetOfTypeAsync(Guid universeId, Guid referenceTypeId, DateTime? at = null, CancellationToken ct = default)
+    {
+        await EnsureAsync(universeId, UniverseRole.Viewer, ct).ConfigureAwait(false);
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var rows = await db.NodeReferences.AsNoTracking().AsOf(at)
+            .Where(r => r.UniverseId == universeId && r.ReferenceTypeId == referenceTypeId)
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.OrderBy(r => r.ValidFrom).ThenBy(r => r.Id).Select(ToSnapshot)];
+    }
+
     private async Task<IReadOnlyList<ReferenceSnapshot>> QueryAsync(
         Guid nodeId, System.Linq.Expressions.Expression<Func<NodeReference, bool>> filter, DateTime? at, CancellationToken ct)
     {

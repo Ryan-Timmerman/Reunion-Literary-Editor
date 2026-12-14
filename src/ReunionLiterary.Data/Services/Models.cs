@@ -13,6 +13,15 @@ public sealed record UniverseSummary(
 }
 
 /// <summary>
+/// What the dashboard shows about a universe (F-06): its manuscript words (null when its structure has no
+/// manuscript text), the words in all its documents, its latest change if any, and its live nodes per type.
+/// </summary>
+public sealed record UniverseActivity(int? ManuscriptWords, int TotalWords, DateTime? LastEditedAt, IReadOnlyList<NodeTypeTally> Types);
+
+/// <summary>How many live nodes of one type a universe has and the words in their documents, with the type's configured names and color.</summary>
+public sealed record NodeTypeTally(Guid NodeTypeId, string Name, string PluralName, string ColorHex, int Nodes, int Words, bool HasDocument);
+
+/// <summary>
 /// A universe's structure rows with their IDs (A.2 "Configuration"), including archived ones: what the
 /// UI builds its views and create menus from, and the IDs that node and reference writes take.
 /// </summary>

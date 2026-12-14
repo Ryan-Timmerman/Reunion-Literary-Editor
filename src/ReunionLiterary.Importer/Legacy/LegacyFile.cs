@@ -72,6 +72,9 @@ public sealed class LegacyFile : IDisposable
         }
     }
 
+    /// <summary>Whether an existing file has no plain SQLite header, so opening it needs a password.</summary>
+    public static bool NeedsPassword(string path) => File.Exists(path) && !HasPlainHeader(path);
+
     private static bool HasPlainHeader(string path)
     {
         Span<byte> header = stackalloc byte[16];

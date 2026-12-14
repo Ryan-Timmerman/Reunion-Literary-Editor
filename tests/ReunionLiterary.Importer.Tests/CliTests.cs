@@ -91,6 +91,42 @@ public sealed class CliTests : IDisposable
         Assert.False(File.Exists(options.Output));
     }
 
+    [Fact]
+    public async Task Appending_to_a_database_with_several_users_imports_as_its_oldest_user()
+    {
+        using var file = new LegacyFixture();
+        file.Series(1, "Series", at: 0);
+        var source = file.Close();
+        var first = Options(source);
+        Assert.Equal(0, await ImportCommand.RunAsync(first, TextWriter.Null));
+        await ExecuteAsync(first.Output, "INSERT INTO Users (Id, DisplayName, CreatedAt) VALUES ('0193f0a0-0000-7000-8000-00000000beef', 'Later', '9999-01-01T00:00:00.000000Z')");
+
+        Assert.Equal(0, await ImportCommand.RunAsync(first with { Append = true }, TextWriter.Null));
+
+        // The same rule as the local apps: the oldest user owns it, and no third user appears.
+        Assert.Equal(2L, await ScalarAsync(first.Output, "SELECT count(*) FROM Users"));
+        Assert.Equal(1L, await ScalarAsync(first.Output, "SELECT count(DISTINCT OwnerUserId) FROM Universes"));
+        Assert.Equal(0L, await ScalarAsync(first.Output, "SELECT count(*) FROM Universes WHERE OwnerUserId = '0193f0a0-0000-7000-8000-00000000beef'"));
+    }
+
+    private static async Task ExecuteAsync(string database, string sql)
+    {
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<long> ScalarAsync(string database, string sql)
+    {
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
     private ImportOptions Options(string source) =>
         new(source, In("out.reunion.db"), In("out.import-report.md"), null, "Test User", null, Overwrite: false, Append: false);
 

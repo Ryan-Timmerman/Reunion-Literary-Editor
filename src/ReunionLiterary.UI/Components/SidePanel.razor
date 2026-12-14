@@ -1,0 +1,178 @@
+@* The side panel for the selected node (UI layout decisions): a header with its tag, type, name and ⋯ menu;
+   the Name / Description / Tag editor with Apply (F-12, F-101); its Edit-button document (Story Text) and
+   documents panel (F-40); create buttons for its tree children; its links (F-24); and, on touch devices,
+   the move buttons (F-13). Writes go back to the view page, which runs them and reloads. *@
+<div class="rl-side">
+    <header class="rl-side-header" style="@HeaderStyle">
+        @if (OnClose.HasDelegate)
+        {
+            <RadzenButton Icon="@(Layout == LayoutMode.Narrow ? "arrow_back" : "close")" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light"
+                          Size="ButtonSize.Small" title="Back to the list" Click="OnClose" />
+        }
+        <TagIcon Tag="Node.Tag" Model="Model" Size="20" />
+        <div class="rl-side-title">
+            <span class="rl-side-type">@Model.TypeOf(Node).Name</span>
+            <span class="rl-side-name">@Node.Name</span>
+        </div>
+        <ActionMenu StayOpen="true">
+            @foreach (var kind in Model.LinkKinds(Node))
+            {
+                <button type="button" class="rl-menu-item" @onclick="() => _openLinks = kind.Key">@kind.Label…</button>
+            }
+            <ConfirmButton Text="@($"Delete {Model.TypeOf(Node).Name}")" ConfirmText="Click again to delete" Icon="delete"
+                           Style="ButtonStyle.Light" Variant="Variant.Text" Class="rl-menu-item"
+                           OnConfirm="() => OnDelete.InvokeAsync(Node)" />
+        </ActionMenu>
+    </header>
+
+    @if (Ancestors.Count > 0)
+    {
+        <nav class="rl-breadcrumb" aria-label="Where it is">
+            @foreach (var ancestor in Ancestors)
+            {
+                <button type="button" class="rl-crumb" @onclick="() => OnSelect.InvokeAsync(ancestor)">@ancestor.Name</button>
+                <span aria-hidden="true">›</span>
+            }
+            <span>@Node.Name</span>
+        </nav>
+    }
+
+    @foreach (var write in Model.ChildrenShown(Node, ChildDisplay.EditButton))
+    {
+        <RadzenButton class="rl-write-button" Icon="edit" Text="@($"Write {write.Name.ToLower(CultureInfo.CurrentCulture)}")" ButtonStyle="ButtonStyle.Secondary"
+                      Click="() => OnWrite.InvokeAsync(write)" />
+    }
+
+    <section class="rl-editor">
+        <div class="rl-editor-row">
+            <TagPicker Value="Editor.Tag" ValueChanged="tag => Editor.Tag = tag" Model="Model" />
+            <RadzenTextBox @bind-Value="Editor.Name" Immediate="true" Placeholder="Name" class="rl-editor-name" aria-label="Name" MaxLength="500" />
+        </div>
+        <RadzenTextArea @bind-Value="Editor.Description" Immediate="true" Placeholder="Description" Rows="3" class="rl-editor-description" aria-label="Description" />
+        @if (Editor.Problem is not null)
+        {
+            <p class="rl-error">@Editor.Problem</p>
+        }
+        <div class="rl-actions">
+            <RadzenButton Text="Apply" Icon="check" Click="OnApply" Disabled="!Editor.IsDirty || !Editor.IsValid"
+                          ButtonStyle="@(Editor.IsDirty ? ButtonStyle.Warning : ButtonStyle.Light)" />
+            @if (Editor.IsDirty)
+            {
+                <RadzenButton Text="Undo changes" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" Click="() => Editor.Load(Node)" />
+            }
+        </div>
+    </section>
+
+    <MoveButtons Model="Model" Node="Node" IsTree="IsTree" IsVisible="IsVisible" OnMove="move => move is null ? Task.CompletedTask : OnMove.InvokeAsync(move)" />
+
+    @foreach (var choice in Model.ChildChoices(Node, ChildDisplay.DocumentsPanel))
+    {
+        var documents = Model.ChildrenShown(Node, ChildDisplay.DocumentsPanel).Where(d => d.NodeTypeId == choice.Type.Id).ToList();
+        <section class="rl-documents">
+            <h3>@choice.Type.PluralName</h3>
+            @foreach (var document in documents)
+            {
+                <div class="rl-document-row">
+                    <RadzenIcon Icon="description" class="rl-document-icon" />
+                    @if (!TagIcon.IsBlank(document.Tag))
+                    {
+                        <TagIcon Tag="document.Tag" Model="Model" />
+                    }
+                    <button type="button" class="rl-name rl-document-open" title="@($"Open {document.Name}")" @onclick="() => OnWrite.InvokeAsync(document)">@document.Name</button>
+                    <RadzenButton Text="✏ Write" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="() => OnWrite.InvokeAsync(document)" />
+                    <ConfirmButton Text="⌦" ConfirmText="Delete?" Size="ButtonSize.ExtraSmall" Title="@($"Delete {document.Name}")"
+                                   OnConfirm="() => OnDelete.InvokeAsync(document)" />
+                </div>
+            }
+            @if (documents.Count == 0)
+            {
+                <p class="rl-hint">None yet.</p>
+            }
+            <RadzenButton Text="@choice.Label" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                          Disabled="!Model.HasRoomFor(Node, choice.Type.Id)" Click="() => OnCreate.InvokeAsync(new(Node, choice.Type))" />
+        </section>
+    }
+
+    @if (IsTree)
+    {
+        var nested = Model.ChildChoices(Node, ChildDisplay.Nested);
+        @if (nested.Count > 0)
+        {
+            <section class="rl-create">
+                @foreach (var choice in nested)
+                {
+                    <RadzenButton Text="@choice.Label" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                  Disabled="!Model.HasRoomFor(Node, choice.Type.Id)" Click="() => OnCreate.InvokeAsync(new(Node, choice.Type))" />
+                }
+            </section>
+        }
+    }
+
+    @foreach (var kind in Model.LinkKinds(Node))
+    {
+        <section class="rl-link-section">
+            <h3>
+                <button type="button" class="rl-section-toggle" @onclick="() => _openLinks = _openLinks == kind.Key ? null : kind.Key">
+                    @(_openLinks == kind.Key ? "▾" : "▸") @kind.Label
+                </button>
+            </h3>
+            @if (_openLinks == kind.Key)
+            {
+                <LinkEditor Model="Model" Node="Node" Kind="kind" OnChanged="OnLinksChanged" />
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private string? _openLinks;
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    [Parameter, EditorRequired] public NodeSnapshot Node { get; set; } = default!;
+
+    [Parameter, EditorRequired] public NodeEditor Editor { get; set; } = default!;
+
+    [Parameter] public bool IsTree { get; set; }
+
+    /// <summary>What the list shows (a filter may hide some), so Up and Down step over what's hidden.</summary>
+    [Parameter] public Func<NodeSnapshot, bool>? IsVisible { get; set; }
+
+    [Parameter] public LayoutMode Layout { get; set; }
+
+    [Parameter] public EventCallback OnApply { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    [Parameter] public EventCallback<NodeSnapshot> OnSelect { get; set; }
+
+    [Parameter] public EventCallback<NodeSnapshot> OnDelete { get; set; }
+
+    [Parameter] public EventCallback<NodeSnapshot> OnWrite { get; set; }
+
+    [Parameter] public EventCallback<NodeMove> OnMove { get; set; }
+
+    [Parameter] public EventCallback<CreateRequest> OnCreate { get; set; }
+
+    [Parameter] public EventCallback OnLinksChanged { get; set; }
+
+    private IReadOnlyList<NodeSnapshot> Ancestors => Model.Ancestors(Node);
+
+    private string HeaderStyle
+    {
+        get
+        {
+            var color = Model.TypeOf(Node).ColorHex;
+            return string.IsNullOrEmpty(color) ? "" : $"background:{CssColors.ToCss(color)};color:{(CssColors.IsLight(color) ? "#1b1b1b" : "#ffffff")}";
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        // A link section opened for another node closes when the selection changes.
+        if (_openLinks is not null && Model.LinkKinds(Node).All(k => k.Key != _openLinks))
+        {
+            _openLinks = null;
+        }
+    }
+}

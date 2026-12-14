@@ -1,0 +1,71 @@
+@* New universe (F-01, F-110): a name, and a template or another universe's structure to start from.
+   Advanced settings come in Phase 8; sharing in Phase 6. *@
+@inject TemplateService Templates
+@inject UniverseService UniverseService
+@inject NavigationManager Navigation
+@inject UiWrites Writes
+
+<section class="rl-panel">
+    <h2>New universe</h2>
+    <div class="rl-form">
+        <RadzenLabel Text="Name" Component="newName" />
+        <RadzenTextBox Name="newName" @bind-Value="_name" Placeholder="My Saga" MaxLength="200" />
+
+        <RadzenLabel Text="Description" Component="newDescription" />
+        <RadzenTextArea Name="newDescription" @bind-Value="_description" Rows="2" />
+
+        <RadzenLabel Text="Start from" Component="startFrom" />
+        <RadzenDropDown Name="startFrom" TValue="string" Data="_sources" TextProperty="Text" ValueProperty="Key" @bind-Value="_source" Style="width: 100%" />
+        @if (_sources.FirstOrDefault(s => s.Key == _source) is { Description.Length: > 0 } chosen)
+        {
+            <p class="rl-hint">@chosen.Description</p>
+        }
+    </div>
+    @if (_error is not null)
+    {
+        <p class="rl-error">@_error</p>
+    }
+    <div class="rl-actions">
+        <RadzenButton Text="Create" Icon="check" Click="CreateAsync" Disabled="_busy || string.IsNullOrWhiteSpace(_name) || _source is null" ButtonStyle="ButtonStyle.Primary" />
+        <RadzenButton Text="Cancel" Click="OnCancel" ButtonStyle="ButtonStyle.Light" />
+    </div>
+</section>
+
+@code {
+    private sealed record Source(string Key, string Text, string Description);
+
+    private List<Source> _sources = [];
+    private string? _source;
+    private string _name = "";
+    private string _description = "";
+    private string? _error;
+    private bool _busy;
+
+    /// <summary>The universes whose structure can be copied (F-110.4).</summary>
+    [Parameter] public IReadOnlyList<UniverseSummary>? Universes { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var templates = await Templates.ListAsync();
+        _sources = [.. templates.Select(t => new Source($"t:{t.Id:D}", $"Template: {t.Name}", t.Description))];
+        _sources.AddRange((Universes ?? []).Select(u => new Source($"u:{u.Id:D}", $"Structure of: {u.Name}", "Copies its views, types and colors, but none of its content.")));
+        _source = _sources.FirstOrDefault(s => s.Key == $"t:{ReunionLiterary.Core.Structures.BuiltInTemplates.TrwEdit3ClassicId:D}")?.Key ?? _sources.FirstOrDefault()?.Key;
+    }
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        UniverseSummary? created = null;
+        var id = Guid.Parse(_source![2..]);
+        _error = await Writes.RunAsync(async () => created = _source.StartsWith("t:", StringComparison.Ordinal)
+            ? await UniverseService.CreateFromTemplateAsync(id, _name.Trim(), _description)
+            : await UniverseService.CreateFromUniverseAsync(id, _name.Trim(), _description));
+        _busy = false;
+        if (created is not null)
+        {
+            Navigation.NavigateTo($"universe/{created.Id:D}");
+        }
+    }
+}

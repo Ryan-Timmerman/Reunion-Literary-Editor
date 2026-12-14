@@ -1,0 +1,63 @@
+@* Picks a tag (F-12): a shape and three palette slots (fill, outline, background). *@
+<div class="rl-tag-picker">
+    <button type="button" class="rl-tag-button" style="@BackgroundStyle(Value)" title="Change the tag" @onclick="() => _open = !_open">
+        <TagIcon Tag="Value" Model="Model" Size="20" ShowBlank="true" />
+    </button>
+    @if (_open)
+    {
+        <div class="rl-popup rl-tag-popup">
+            <div class="rl-tag-section">
+                <span class="rl-label">Shape</span>
+                <div class="rl-swatches">
+                    @foreach (var shape in TagShapes.All)
+                    {
+                        <button type="button" class="rl-swatch @(shape == Value.Shape ? "selected" : "")" title="@TagShapes.Name(shape)"
+                                @onclick="() => Change(new Tag(shape, Value.Fill, Value.Stroke, Value.Background))">
+                            <TagIcon Tag="new Tag(shape, Value.Fill, Value.Stroke, 0)" Model="Model" ShowBlank="true" />
+                        </button>
+                    }
+                </div>
+            </div>
+            @foreach (var (label, part) in Parts)
+            {
+                <div class="rl-tag-section">
+                    <span class="rl-label">@label</span>
+                    <div class="rl-swatches">
+                        @foreach (var slot in Model.Palette)
+                        {
+                            <button type="button" class="rl-swatch @(Slot(Value, part) == slot.Slot ? "selected" : "")"
+                                    title="@(slot.Label ?? $"Color {slot.Slot}")" style="background:@Model.PaletteCss(slot.Slot)"
+                                    @onclick="() => Change(With(Value, part, slot.Slot))"></button>
+                        }
+                    </div>
+                </div>
+            }
+            <RadzenButton Text="Done" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="() => _open = false" />
+        </div>
+    }
+</div>
+
+@code {
+    private bool _open;
+
+    [Parameter, EditorRequired] public Tag Value { get; set; }
+
+    [Parameter] public EventCallback<Tag> ValueChanged { get; set; }
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    private static readonly (string Label, int Part)[] Parts = [("Fill", 0), ("Outline", 1), ("Background", 2)];
+
+    private static int Slot(Tag tag, int part) => part switch { 0 => tag.Fill, 1 => tag.Stroke, _ => tag.Background };
+
+    private static Tag With(Tag tag, int part, int slot) => part switch
+    {
+        0 => new Tag(tag.Shape, slot, tag.Stroke, tag.Background),
+        1 => new Tag(tag.Shape, tag.Fill, slot, tag.Background),
+        _ => new Tag(tag.Shape, tag.Fill, tag.Stroke, slot),
+    };
+
+    private string BackgroundStyle(Tag tag) => Model.TintCss(tag) is { } tint ? $"background:{tint}" : "";
+
+    private Task Change(Tag tag) => ValueChanged.InvokeAsync(tag);
+}

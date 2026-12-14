@@ -7,6 +7,7 @@
     <File Path="global.json" />
     <File Path="testenvironments.json" />
     <File Path="CLAUDE.md" />
+    <File Path="ReunionLiterary.Linux.slnf" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/ReunionLiterary.Core/ReunionLiterary.Core.csproj" />
@@ -16,11 +17,16 @@
     <Project Path="src/ReunionLiterary.Html/ReunionLiterary.Html.csproj" />
     <Project Path="src/ReunionLiterary.Importer/ReunionLiterary.Importer.csproj" />
     <Project Path="src/ReunionLiterary.Cli/ReunionLiterary.Cli.csproj" />
+    <Project Path="src/ReunionLiterary.UI/ReunionLiterary.UI.csproj" />
+    <Project Path="src/ReunionLiterary.Host.Web/ReunionLiterary.Host.Web.csproj" />
+    <Project Path="src/ReunionLiterary.Host.Maui/ReunionLiterary.Host.Maui.csproj" />
+    <Project Path="src/ReunionLiterary.Host.Linux/ReunionLiterary.Host.Linux.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ReunionLiterary.Core.Tests/ReunionLiterary.Core.Tests.csproj" />
     <Project Path="tests/ReunionLiterary.Data.Tests/ReunionLiterary.Data.Tests.csproj" />
     <Project Path="tests/ReunionLiterary.Html.Tests/ReunionLiterary.Html.Tests.csproj" />
     <Project Path="tests/ReunionLiterary.Importer.Tests/ReunionLiterary.Importer.Tests.csproj" />
+    <Project Path="tests/ReunionLiterary.UI.Tests/ReunionLiterary.UI.Tests.csproj" />
   </Folder>
 </Solution>

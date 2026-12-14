@@ -75,11 +75,19 @@ internal static class TreeQuery
         return [.. children.OrderBy(c => c.Sort, SortKey.Comparer).ThenBy(c => c.NodeId)];
     }
 
+    /// <summary>Where a node goes: its sort key, and the tied siblings that get new keys to make room (A.6).</summary>
+    public sealed record Placement(string Sort, IReadOnlyList<Rekey> Rekeyed);
+
+    /// <summary>A sibling's new sort key.</summary>
+    public sealed record Rekey(Guid NodeId, string Sort);
+
     /// <summary>
-    /// The sort key that places a node at <paramref name="position"/> among <paramref name="siblings"/>
-    /// (in sibling order, without the node itself), per A.6.
+    /// Places a node at <paramref name="position"/> among <paramref name="siblings"/> (in sibling order,
+    /// without the node itself), per A.6. No key fits strictly inside a group of equal keys (possible
+    /// after imports and offline edits), so when the place falls inside one, the whole tied group gets
+    /// fresh keys around it, and the node lands exactly where it was asked to.
     /// </summary>
-    public static string KeyFor(IReadOnlyList<Sibling> siblings, NodePosition position)
+    public static Placement Place(IReadOnlyList<Sibling> siblings, NodePosition position)
     {
         var index = position.Kind switch
         {
@@ -91,19 +99,36 @@ internal static class TreeQuery
         };
 
         var before = index > 0 ? siblings[index - 1].Sort : null;
-        string? after = null;
-        for (var i = index; i < siblings.Count; i++)
+        var after = index < siblings.Count ? siblings[index].Sort : null;
+        if (before is null || after is null || SortKey.Comparer.Compare(before, after) != 0)
         {
-            // Equal keys (possible after offline edits, A.6) have no key between them: use the
-            // next larger key. Ties are ordered by NodeId, so the node lands after the equal ones.
-            if (before is null || SortKey.Comparer.Compare(siblings[i].Sort, before) > 0)
-            {
-                after = siblings[i].Sort;
-                break;
-            }
+            return new Placement(SortKey.Between(before, after), []);
         }
 
-        return SortKey.Between(before, after);
+        // Inside a tie: find the whole run of equal keys, and re-key it with the node in its place.
+        var first = index - 1;
+        while (first > 0 && SortKey.Comparer.Compare(siblings[first - 1].Sort, before) == 0)
+        {
+            first--;
+        }
+
+        var last = index;
+        while (last < siblings.Count - 1 && SortKey.Comparer.Compare(siblings[last + 1].Sort, before) == 0)
+        {
+            last++;
+        }
+
+        var lower = first > 0 ? siblings[first - 1].Sort : null;
+        var upper = last < siblings.Count - 1 ? siblings[last + 1].Sort : null;
+        // One key per group member plus one for the node, which sits between siblings[index - 1] and siblings[index].
+        var keys = SortKey.ManyBetween(lower, upper, last - first + 2);
+        var rekeyed = new List<Rekey>(last - first + 1);
+        for (var i = first; i <= last; i++)
+        {
+            rekeyed.Add(new Rekey(siblings[i].NodeId, keys[i < index ? i - first : i - first + 1]));
+        }
+
+        return new Placement(keys[index - first], rekeyed);
     }
 
     private static int IndexOf(IReadOnlyList<Sibling> siblings, Guid nodeId)

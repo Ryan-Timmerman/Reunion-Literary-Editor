@@ -162,6 +162,175 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
     }
 
     /// <summary>
+    /// Renames a universe and changes its description (Q-14, Manager role). The name is the root node's,
+    /// so this writes a new root revision; <paramref name="expectedRootRevisionId"/> is the one the user
+    /// edited, as for any node edit (W-04.6). The tag is kept.
+    /// </summary>
+    public async Task<UniverseSummary> RenameAsync(
+        Guid universeId, Guid expectedRootRevisionId, string name, string description, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(description);
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new DataException(DataErrorCode.Invalid, "A universe needs a name.");
+        }
+
+        // Checked before the revision is read, so nothing about it leaks to someone without the role.
+        await EnsureAsync(universeId, UniverseRole.Manager, ct).ConfigureAwait(false);
+        Tag tag;
+        await using (var db = await OpenAsync(ct).ConfigureAwait(false))
+        {
+            var revision = await db.NodeRevisions.AsNoTracking().SingleOrDefaultAsync(r => r.Id == expectedRootRevisionId, ct).ConfigureAwait(false)
+                ?? throw NotFound("revision", expectedRootRevisionId);
+            tag = new Tag((TagShape)revision.TagShape, revision.TagFill, revision.TagStroke, revision.TagBackground);
+        }
+
+        await nodes.ReviseAsync(expectedRootRevisionId, new NodeEdit(name.Trim(), description, tag), universeId, ct).ConfigureAwait(false);
+        return await GetAsync(universeId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What the dashboard shows per universe (F-06): its manuscript words (live documents of types whose
+    /// manuscript role is Text, inside a live node whose role is Manuscript: what an export would contain;
+    /// null if the structure has no Text type), the words in all its live documents, how many live nodes
+    /// of each type it has, and when anything in it last changed. Universes the user can't view are left out.
+    /// </summary>
+    /// <remarks>Reads IDs, types and the stored <c>WordCount</c> column, never content (A.13 rule 3).</remarks>
+    public async Task<IReadOnlyDictionary<Guid, UniverseActivity>> GetActivityAsync(IEnumerable<Guid> universeIds, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(universeIds);
+        var ids = new List<Guid>();
+        foreach (var id in universeIds.Distinct())
+        {
+            try
+            {
+                await EnsureAsync(id, UniverseRole.Viewer, ct).ConfigureAwait(false);
+                ids.Add(id);
+            }
+            catch (UniverseAccessDeniedException)
+            {
+            }
+        }
+
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var liveNodes = await IdChunks.LoadAsync(ids, chunk => (
+                from r in db.NodeRevisions.Current()
+                join n in db.Nodes on r.NodeId equals n.Id
+                where chunk.Contains(r.UniverseId) && !r.IsDeleted
+                select new { r.UniverseId, r.NodeId, r.ParentNodeId, n.NodeTypeId }).ToListAsync(ct)).ConfigureAwait(false);
+        var documents = await IdChunks.LoadAsync(ids, chunk => db.DocumentRevisions.Current()
+            .Where(d => chunk.Contains(d.UniverseId))
+            .Select(d => new { d.NodeId, d.WordCount }).ToListAsync(ct)).ConfigureAwait(false);
+        var types = await IdChunks.LoadAsync(ids, chunk => db.NodeTypes.AsNoTracking()
+            .Where(t => chunk.Contains(t.UniverseId))
+            .ToListAsync(ct)).ConfigureAwait(false);
+        var views = await IdChunks.LoadAsync(ids, chunk => db.UniverseViews.AsNoTracking()
+            .Where(v => chunk.Contains(v.UniverseId))
+            .ToListAsync(ct)).ConfigureAwait(false);
+        var childRules = await IdChunks.LoadAsync(ids, chunk => db.NodeTypeChildRules.AsNoTracking()
+            .Where(r => chunk.Contains(r.UniverseId))
+            .ToListAsync(ct)).ConfigureAwait(false);
+
+        // Latest change: the newest revision of a node or a document. (SQLite's fixed-width UTC text sorts like the time.)
+        var nodeTimes = await IdChunks.LoadAsync(ids, chunk => db.NodeRevisions.AsNoTracking()
+            .Where(r => chunk.Contains(r.UniverseId))
+            .GroupBy(r => r.UniverseId)
+            .Select(g => new { UniverseId = g.Key, Latest = g.Max(r => r.ValidFrom) }).ToListAsync(ct)).ConfigureAwait(false);
+        var documentTimes = await IdChunks.LoadAsync(ids, chunk => db.DocumentRevisions.AsNoTracking()
+            .Where(r => chunk.Contains(r.UniverseId))
+            .GroupBy(r => r.UniverseId)
+            .Select(g => new { UniverseId = g.Key, Latest = g.Max(r => r.ValidFrom) }).ToListAsync(ct)).ConfigureAwait(false);
+
+        var words = documents.ToDictionary(d => d.NodeId, d => d.WordCount);
+        var typesById = types.ToDictionary(t => t.Id);
+        var result = new Dictionary<Guid, UniverseActivity>();
+        foreach (var id in ids)
+        {
+            var nodes = liveNodes.Where(n => n.UniverseId == id).ToList();
+            var parents = nodes.ToDictionary(n => n.NodeId, n => n.ParentNodeId);
+            var typeOf = nodes.ToDictionary(n => n.NodeId, n => typesById[n.NodeTypeId]);
+
+            // A live node's ancestors are live (deleting a node deletes its subtree), so walking up stays in the tree.
+            bool InManuscript(Guid nodeId)
+            {
+                for (var at = parents[nodeId]; at is { } parent && typeOf.TryGetValue(parent, out var type); at = parents[parent])
+                {
+                    if (type.ManuscriptRole == ManuscriptRole.Manuscript)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            var hasText = types.Any(t => t.UniverseId == id && t.ManuscriptRole == ManuscriptRole.Text);
+            int? manuscriptWords = hasText
+                ? nodes.Where(n => typeOf[n.NodeId].ManuscriptRole == ManuscriptRole.Text && InManuscript(n.NodeId))
+                    .Sum(n => words.GetValueOrDefault(n.NodeId))
+                : null;
+            var totalWords = nodes.Sum(n => words.GetValueOrDefault(n.NodeId));
+
+            var viewOrder = HomeViewOrder(
+                types.Where(t => t.UniverseId == id).ToList(),
+                views.Where(v => v.UniverseId == id).ToList(),
+                childRules.Where(r => r.UniverseId == id).ToList());
+            var tallies = nodes
+                .GroupBy(n => n.NodeTypeId)
+                .Select(g => typesById[g.Key])
+                .Where(t => t.SystemKey != UniverseStructure.UniverseSystemKey)
+                .OrderBy(t => viewOrder.GetValueOrDefault(t.Id, int.MaxValue))
+                .ThenBy(t => t.HasDocument)
+                .ThenBy(t => t.SortOrder)
+                .ThenBy(t => t.Name, StringComparer.Ordinal)
+                .Select(t =>
+                {
+                    var ofType = nodes.Where(n => n.NodeTypeId == t.Id).ToList();
+                    return new NodeTypeTally(t.Id, t.Name, t.PluralName, t.ColorHex, ofType.Count, ofType.Sum(n => words.GetValueOrDefault(n.NodeId)), t.HasDocument);
+                })
+                .ToList();
+
+            var latest = nodeTimes.Where(t => t.UniverseId == id).Select(t => (DateTime?)t.Latest)
+                .Concat(documentTimes.Where(t => t.UniverseId == id).Select(t => (DateTime?)t.Latest))
+                .Max();
+            result[id] = new UniverseActivity(manuscriptWords, totalWords, latest, tallies);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The place of each type's view among the universe's views, so the dashboard lists types the way the views
+    /// show them: a type with a view is in that view; a nested type is in the first view (by view order) whose
+    /// tree reaches it through child rules. Types no view reaches have no entry.
+    /// </summary>
+    private static Dictionary<Guid, int> HomeViewOrder(List<NodeType> types, List<UniverseView> views, List<NodeTypeChildRule> rules)
+    {
+        var order = new Dictionary<Guid, int>();
+        var children = rules.ToLookup(r => r.ParentNodeTypeId, r => r.ChildNodeTypeId);
+        var position = 0;
+        foreach (var view in views.OrderBy(v => v.SortOrder))
+        {
+            var pending = new Queue<Guid>(types.Where(t => t.ViewId == view.Id).OrderBy(t => t.SortOrder).Select(t => t.Id));
+            while (pending.TryDequeue(out var typeId))
+            {
+                if (order.TryAdd(typeId, position))
+                {
+                    foreach (var child in children[typeId])
+                    {
+                        pending.Enqueue(child);
+                    }
+                }
+            }
+
+            position++;
+        }
+
+        return order;
+    }
+
+    /// <summary>
     /// Archives a universe (A.4 "Archive universe", Owner only): it leaves the universe list but keeps
     /// everything, and can be unarchived. Archiving an archived universe changes nothing.
     /// </summary>
@@ -208,8 +377,12 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
 
         // Preferences that name the universe (A.2 UserPreferences: universe IDs in the Guid "D" format).
         var idText = universeId.ToString("D");
-        var filterKey = $"BookFilter:{idText}";
-        await db.UserPreferences.Where(p => p.Key == filterKey || (p.Key == "LastUniverseId" && p.Value == idText))
+        var filterKey = PreferenceKeys.BookFilter(universeId);
+        var viewKey = PreferenceKeys.LastView(universeId);
+        var selectionPrefix = PreferenceKeys.LastSelectionPrefix(universeId);
+        await db.UserPreferences.Where(p =>
+                p.Key == filterKey || p.Key == viewKey || p.Key.StartsWith(selectionPrefix)
+                || (p.Key == PreferenceKeys.LastUniverseId && p.Value == idText))
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         await db.Universes.Where(x => x.Id == universeId).ExecuteDeleteAsync(ct).ConfigureAwait(false);

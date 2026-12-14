@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- The local app on Linux: MAUI's GTK4 backend (preview, chosen in Phase 0) with the shared UI on a SQLite
+       database. Needs GTK4 and WebKitGTK 6 at run time. Razor SDK, so the UI library's static assets are served. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ReunionLiterary.Host.Linux</RootNamespace>
+    <ApplicationId>net.reunionliterary.editor</ApplicationId>
+    <ApplicationTitle>Reunion Literary Editor</ApplicationTitle>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Platforms.Linux.Gtk4" />
+    <PackageReference Include="Microsoft.Maui.Platforms.Linux.Gtk4.Essentials" />
+    <PackageReference Include="Microsoft.Maui.Platforms.Linux.Gtk4.BlazorWebView" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.UI\ReunionLiterary.UI.csproj" />
+  </ItemGroup>
+
+  <!--
+    Visual Studio's WSL launch profile runs this Windows build output inside WSL (Phase 0, check 5).
+    The static web assets manifest lists Windows paths (C:\...), which WSL can't open, so rewrite them
+    to /mnt/c/... after each Windows build.
+  -->
+  <Target Name="RewriteStaticWebAssetsManifestForWsl" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+    <PropertyGroup>
+      <_SwaManifest>$(OutDir)$(AssemblyName).staticwebassets.runtime.json</_SwaManifest>
+    </PropertyGroup>
+    <PropertyGroup Condition="Exists('$(_SwaManifest)')">
+      <_SwaJson>$([System.IO.File]::ReadAllText('$(_SwaManifest)'))</_SwaJson>
+      <_SwaJson>$(_SwaJson.Replace('"C:\\', '"/mnt/c/').Replace('"c:\\', '"/mnt/c/').Replace('"D:\\', '"/mnt/d/').Replace('"d:\\', '"/mnt/d/'))</_SwaJson>
+      <_SwaJson>$(_SwaJson.Replace('\\', '/'))</_SwaJson>
+    </PropertyGroup>
+    <WriteLinesToFile Condition="Exists('$(_SwaManifest)')" File="$(_SwaManifest)" Lines="$(_SwaJson)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+</Project>

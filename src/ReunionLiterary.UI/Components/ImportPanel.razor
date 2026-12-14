@@ -1,0 +1,148 @@
+@* Import a TRWEdit3 file from the dashboard (W-07): the same importer as `reunion import`. The file is
+   copied into a folder of its own and imported in the background (W-07.8); the password is asked for only
+   when the file is encrypted, used once, and never kept. *@
+@implements IDisposable
+@inject ImportJobs Jobs
+@inject ImportOptions Options
+@inject ReunionLiterary.Core.Access.ICurrentUser User
+
+<section class="rl-panel">
+    <h2>Import a TRWEdit3 file</h2>
+    <p class="rl-hint">Choose a <code>.trw3</code> or <code>.trwedit</code> file. It becomes a new universe with its whole history; the file itself isn't changed.</p>
+    <div class="rl-form">
+        <RadzenLabel Text="File" />
+        <InputFile OnChange="ChooseAsync" accept=".trw3,.trwedit" disabled="@_busy" />
+
+        @if (_fileName is not null)
+        {
+            <RadzenLabel Text="Universe name" Component="importName" />
+            <RadzenTextBox Name="importName" @bind-Value="_name" MaxLength="200" />
+        }
+        @if (_needsPassword)
+        {
+            <RadzenLabel Text="Password" Component="importPassword" />
+            <RadzenPassword Name="importPassword" @bind-Value="_password" AutoComplete="false" Placeholder="The file is encrypted" />
+        }
+    </div>
+    @if (_status is not null)
+    {
+        <p class="rl-hint">@_status</p>
+    }
+    @if (_error is not null)
+    {
+        <p class="rl-error">@_error</p>
+    }
+    @if (Jobs.WritesPaused)
+    {
+        <p class="rl-hint">Another import is running; this one can start when it finishes.</p>
+    }
+    <div class="rl-actions">
+        <RadzenButton Text="Import" Icon="upload_file" Click="Import" ButtonStyle="ButtonStyle.Primary"
+                      Disabled="@(_busy || Jobs.WritesPaused || _uploaded is null || string.IsNullOrWhiteSpace(_name) || (_needsPassword && string.IsNullOrEmpty(_password)))" />
+        <RadzenButton Text="Cancel" Click="CancelAsync" ButtonStyle="ButtonStyle.Light" />
+    </div>
+</section>
+
+@code {
+    private readonly CancellationTokenSource _cancel = new();
+    private string? _uploadFolder;
+    private string? _uploaded;
+    private string? _fileName;
+    private string _name = "";
+    private string? _password;
+    private bool _needsPassword;
+    private bool _busy;
+    private string? _status;
+    private string? _error;
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    [Parameter] public EventCallback OnStarted { get; set; }
+
+    private async Task ChooseAsync(InputFileChangeEventArgs e)
+    {
+        Discard();
+        _error = null;
+        var file = e.File;
+        if (file.Size > Options.MaxFileBytes)
+        {
+            _error = $"The file is larger than the {Options.MaxFileBytes / (1024 * 1024)} MB this app accepts.";
+            return;
+        }
+
+        _busy = true;
+        _status = "Reading the file…";
+
+        // Known from the start, so leaving the page mid-upload (Dispose) deletes the partial copy too.
+        _uploadFolder = ImportJobs.NewUploadFolder();
+        var completed = false;
+        try
+        {
+            // Keep the file name's characters out of the path: the copy gets a fixed name.
+            var path = Path.Combine(_uploadFolder, "upload.trw3");
+            await using (var target = File.Create(path))
+            await using (var source = file.OpenReadStream(Options.MaxFileBytes, _cancel.Token))
+            {
+                await source.CopyToAsync(target, _cancel.Token);
+            }
+
+            _uploaded = path;
+            _fileName = file.Name;
+            _name = Path.GetFileNameWithoutExtension(file.Name);
+            _needsPassword = ReunionLiterary.Importer.Trw3Importer.NeedsPassword(path);
+            _status = null;
+            completed = true;
+        }
+        catch (IOException ex)
+        {
+            _status = null;
+            _error = $"The file couldn't be read: {ex.Message}";
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or JSException or JSDisconnectedException or ObjectDisposedException)
+        {
+            // The page closed or the connection dropped mid-upload.
+            _status = null;
+        }
+        finally
+        {
+            if (!completed)
+            {
+                Discard();
+            }
+
+            _busy = false;
+        }
+    }
+
+    private async Task Import()
+    {
+        Jobs.Start(User, _uploaded!, _fileName!, _name.Trim(), _needsPassword ? _password : null);
+        _uploaded = null; // the job owns the file and its folder now
+        _uploadFolder = null;
+        _password = null;
+        await OnStarted.InvokeAsync();
+    }
+
+    private async Task CancelAsync()
+    {
+        Discard();
+        await OnCancel.InvokeAsync();
+    }
+
+    private void Discard()
+    {
+        ImportJobs.DeleteFolder(_uploadFolder);
+        _uploadFolder = null;
+        _uploaded = null;
+        _fileName = null;
+        _password = null;
+        _needsPassword = false;
+    }
+
+    public void Dispose()
+    {
+        _cancel.Cancel(); // stops an upload in progress, whose catch then deletes its folder
+        Discard();
+        _cancel.Dispose();
+    }
+}

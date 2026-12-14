@@ -1,0 +1,74 @@
+@* The universe shell's top bar (UI layout decisions): the universe name with a ▾ menu (All universes,
+   Universe settings), then a tab per view in the structure's order (F-110.6). On phones the view tabs move
+   to a bottom tab bar (CSS chooses; past five views the rest go into a "More" menu). Search and Tools
+   join it with the tools themselves (Phase 7). *@
+<header class="rl-topbar">
+    <div class="rl-universe-menu">
+        <button type="button" class="rl-universe-name" @onclick="() => _open = !_open" aria-haspopup="menu">
+            @Model.Universe.Name <span aria-hidden="true">▾</span>
+        </button>
+        @if (_open)
+        {
+            <div class="rl-menu-backdrop" @onclick="() => _open = false"></div>
+            <div class="rl-popup rl-menu-items" role="menu">
+                <a class="rl-menu-item" href="" role="menuitem">All universes</a>
+                <a class="rl-menu-item" href="@($"universe/{Model.Universe.Id:D}/settings")" role="menuitem">Universe settings</a>
+            </div>
+        }
+    </div>
+    @if (Model.Universe.IsArchived)
+    {
+        <span class="rl-badge">Archived</span>
+    }
+    <nav class="rl-view-tabs" aria-label="Views">
+        @foreach (var view in Model.Views)
+        {
+            <a class="rl-view-tab @(view.Key == ActiveViewKey ? "active" : "")" href="@Href(view)">@view.Name</a>
+        }
+    </nav>
+</header>
+
+<nav class="rl-bottom-tabs" aria-label="Views">
+    @foreach (var view in Model.Views.Take(Model.Views.Count > MaxBottomTabs ? MaxBottomTabs - 1 : MaxBottomTabs))
+    {
+        <a class="rl-bottom-tab @(view.Key == ActiveViewKey ? "active" : "")" href="@Href(view)">
+            <RadzenIcon Icon="@(view.Icon ?? DefaultIcon(view.Kind))" />
+            <span>@view.Name</span>
+        </a>
+    }
+    @if (Model.Views.Count > MaxBottomTabs)
+    {
+        <div class="rl-bottom-more">
+            <button type="button" class="rl-bottom-tab" @onclick="() => _more = !_more"><RadzenIcon Icon="more_horiz" /><span>More</span></button>
+            @if (_more)
+            {
+                <div class="rl-menu-backdrop" @onclick="() => _more = false"></div>
+                <div class="rl-popup rl-menu-items rl-more-items">
+                    @foreach (var view in Model.Views.Skip(MaxBottomTabs - 1))
+                    {
+                        <a class="rl-menu-item" href="@Href(view)">@view.Name</a>
+                    }
+                </div>
+            }
+        </div>
+    }
+</nav>
+
+@code {
+    private const int MaxBottomTabs = 5;
+    private bool _open;
+    private bool _more;
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    [Parameter] public string? ActiveViewKey { get; set; }
+
+    private string Href(ViewInfo view) => $"universe/{Model.Universe.Id:D}/view/{Uri.EscapeDataString(view.Key)}";
+
+    private static string DefaultIcon(ViewKind kind) => kind switch
+    {
+        ViewKind.Tree => "account_tree",
+        ViewKind.TabbedLists => "tab",
+        _ => "list",
+    };
+}

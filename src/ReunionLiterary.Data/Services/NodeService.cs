@@ -39,8 +39,11 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         var siblings = await TreeQuery.LiveChildrenAsync(db, parentNodeId, ct).ConfigureAwait(false);
         EnsureRoomFor(rule, type, siblings);
 
-        var now = WriteTime();
-        var revision = AddNodeTree(db, rules, parent.UniverseId, parentNodeId, type, name ?? type.DefaultNewName, TreeQuery.KeyFor(siblings, position), now);
+        var placement = TreeQuery.Place(siblings, position);
+        var rekeyed = await LoadRekeyedAsync(db, placement, ct).ConfigureAwait(false);
+        var now = WriteTime(rekeyed.Select(r => r.ValidFrom));
+        await RekeyAsync(db, rekeyed, placement, now, ct).ConfigureAwait(false);
+        var revision = AddNodeTree(db, rules, parent.UniverseId, parentNodeId, type, name ?? type.DefaultNewName, placement.Sort, now);
         await SaveAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return ToSnapshot(revision, type.Id);
@@ -50,12 +53,36 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
     /// Changes a node's name, description and tag (A.4 "Edit metadata"). <paramref name="expectedRevisionId"/>
     /// is the revision the user edited; if it's no longer current, this fails with <see cref="DataErrorCode.Conflict"/>.
     /// </summary>
-    public async Task<NodeSnapshot> EditAsync(Guid expectedRevisionId, NodeEdit edit, CancellationToken ct = default)
+    /// <remarks>The universe's root can't be edited here: its name is the universe's name, renamed by <see cref="UniverseService.RenameAsync"/> (Q-14).</remarks>
+    public Task<NodeSnapshot> EditAsync(Guid expectedRevisionId, NodeEdit edit, CancellationToken ct = default) =>
+        ReviseAsync(expectedRevisionId, edit, universeIdOfRoot: null, ct);
+
+    /// <summary>
+    /// Writes a new metadata revision. With <paramref name="universeIdOfRoot"/> null, the revision must
+    /// be a normal node's (Editor role); otherwise it must be that universe's root (Manager role, Q-14).
+    /// </summary>
+    internal async Task<NodeSnapshot> ReviseAsync(Guid expectedRevisionId, NodeEdit edit, Guid? universeIdOfRoot, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(edit);
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
-        var current = await ExpectedRevisionAsync(db, expectedRevisionId, ct).ConfigureAwait(false);
-        await EnsureAsync(current.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
+        var current = await ExpectedRevisionAsync(
+            db, expectedRevisionId, universeIdOfRoot is null ? UniverseRole.Editor : UniverseRole.Manager, universeIdOfRoot, ct).ConfigureAwait(false);
+        var isRoot = current.ParentNodeId is null;
+        if (universeIdOfRoot is { } universeId)
+        {
+            if (!isRoot || current.UniverseId != universeId)
+            {
+                throw new DataException(DataErrorCode.Invalid, "That revision isn't this universe's root.");
+            }
+        }
+        else
+        {
+            if (isRoot)
+            {
+                throw new DataException(DataErrorCode.Invalid, "The universe is renamed from its settings page, not edited as a node.");
+            }
+        }
+
         var node = await FindNodeAsync(db, current.NodeId, ct).ConfigureAwait(false);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -76,15 +103,16 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
 
     /// <summary>
     /// Moves a node under <paramref name="newParentNodeId"/> (which may be its current parent, to
-    /// reorder) at <paramref name="position"/> (A.4 "Move / reorder"). Only the moved node gets a
-    /// new revision (R-16). Checks the child rules and refuses cycles.
+    /// reorder) at <paramref name="position"/> (A.4 "Move / reorder"). Usually only the moved node gets a
+    /// new revision (R-16); when the place falls inside a group of equal sort keys, the tied siblings get new
+    /// revisions with fresh keys too, at the same time and by the same user (A.6). Checks the child rules and
+    /// refuses cycles.
     /// </summary>
     public async Task<NodeSnapshot> MoveAsync(
         Guid expectedRevisionId, Guid newParentNodeId, NodePosition position = default, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
-        var current = await ExpectedRevisionAsync(db, expectedRevisionId, ct).ConfigureAwait(false);
-        await EnsureAsync(current.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
+        var current = await ExpectedRevisionAsync(db, expectedRevisionId, UniverseRole.Editor, universeId: null, ct).ConfigureAwait(false);
         if (current.ParentNodeId is not { } oldParentId)
         {
             throw new DataException(DataErrorCode.Invalid, "The universe itself can't be moved.");
@@ -117,11 +145,14 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
             await EnsureMinimumKeptAsync(db, rules, oldParentId, type, ct).ConfigureAwait(false);
         }
 
-        var now = WriteTime(current.ValidFrom);
+        var placement = TreeQuery.Place(siblings, position);
+        var rekeyed = await LoadRekeyedAsync(db, placement, ct).ConfigureAwait(false);
+        var now = WriteTime(rekeyed.Select(r => r.ValidFrom).Append(current.ValidFrom));
         await CloseAsync(db.NodeRevisions, current.Id, now, ct).ConfigureAwait(false);
+        await RekeyAsync(db, rekeyed, placement, now, ct).ConfigureAwait(false);
         var next = current.CopyAsNext(NewId(), now, UserId);
         next.ParentNodeId = newParentNodeId;
-        next.Sort = TreeQuery.KeyFor(siblings, position);
+        next.Sort = placement.Sort;
         db.NodeRevisions.Add(next);
         await SaveAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -136,8 +167,7 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
     public async Task DeleteAsync(Guid expectedRevisionId, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
-        var current = await ExpectedRevisionAsync(db, expectedRevisionId, ct).ConfigureAwait(false);
-        await EnsureAsync(current.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
+        var current = await ExpectedRevisionAsync(db, expectedRevisionId, UniverseRole.Editor, universeId: null, ct).ConfigureAwait(false);
         if (current.ParentNodeId is not { } parentId)
         {
             throw new DataException(DataErrorCode.Invalid, "The universe itself can't be deleted here.");
@@ -303,11 +333,17 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         return revision;
     }
 
-    /// <summary>The revision a client edited; it must still be current and not deleted.</summary>
-    private static async Task<NodeRevision> ExpectedRevisionAsync(ReunionDbContext db, Guid revisionId, CancellationToken ct)
+    /// <summary>
+    /// The revision a client edited, after checking <paramref name="role"/> on its universe (or on
+    /// <paramref name="universeId"/>, when the caller names one): it must still be current and not deleted.
+    /// The access check comes before those two, so someone without access can't learn whether a revision is
+    /// current or deleted (only that an ID exists, which UUIDv7s don't let anyone guess).
+    /// </summary>
+    private async Task<NodeRevision> ExpectedRevisionAsync(ReunionDbContext db, Guid revisionId, UniverseRole role, Guid? universeId, CancellationToken ct)
     {
         var revision = await db.NodeRevisions.AsNoTracking().SingleOrDefaultAsync(r => r.Id == revisionId, ct).ConfigureAwait(false)
             ?? throw NotFound("revision", revisionId);
+        await EnsureAsync(universeId ?? revision.UniverseId, role, ct).ConfigureAwait(false);
         if (revision.ValidTo is not null)
         {
             throw Conflict();
@@ -358,6 +394,37 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
             }
 
             ancestor = await db.NodeRevisions.Current().Where(r => r.NodeId == id).Select(r => r.ParentNodeId).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The current revisions of the siblings a placement re-keys (A.6 ties); usually none.</summary>
+    private static async Task<List<NodeRevision>> LoadRekeyedAsync(ReunionDbContext db, TreeQuery.Placement placement, CancellationToken ct)
+    {
+        if (placement.Rekeyed.Count == 0)
+        {
+            return [];
+        }
+
+        var nodeIds = placement.Rekeyed.Select(r => r.NodeId).ToList();
+        return await IdChunks.LoadAsync(nodeIds, chunk =>
+            db.NodeRevisions.AsNoTracking().Current().Where(r => chunk.Contains(r.NodeId)).ToListAsync(ct)).ConfigureAwait(false);
+    }
+
+    /// <summary>Gives each re-keyed sibling a new revision with its new sort key, at the write's <paramref name="now"/>.</summary>
+    private async Task RekeyAsync(ReunionDbContext db, List<NodeRevision> revisions, TreeQuery.Placement placement, DateTime now, CancellationToken ct)
+    {
+        if (revisions.Count == 0)
+        {
+            return;
+        }
+
+        await CloseAllAsync(db, [.. revisions.Select(r => r.Id)], now, ct).ConfigureAwait(false);
+        var sorts = placement.Rekeyed.ToDictionary(r => r.NodeId, r => r.Sort);
+        foreach (var revision in revisions)
+        {
+            var next = revision.CopyAsNext(NewId(), now, UserId);
+            next.Sort = sorts[revision.NodeId];
+            db.NodeRevisions.Add(next);
         }
     }
 

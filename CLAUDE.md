@@ -24,6 +24,18 @@ Windows, Android and Linux.
 - `ReunionLiterary.Core` has no EF Core or UI dependencies. It must stay trimming/AOT safe
   (`IsAotCompatible`): use source-generated JSON (`StructureJsonContext`), no reflection.
 - Projects are added in the phase that fills them (Data in Phase 2, Importer in 3, UI and hosts in 4).
+- Sort keys on ties: placing inside a group of equal keys re-keys the group (`TreeQuery.Place`, A.6).
+- `ReunionLiterary.UI` is the shared Razor UI. View rules (what a view shows, create buttons, allowed moves) live in
+  `UniverseModel` in C#; components only draw them. Hosts: `Host.Web` (Blazor Server; until Phase 6 one dev user and
+  loopback only, it stops otherwise), `Host.Maui` (Windows, Android; needs the `maui-android` / `maui-windows`
+  workloads), `Host.Linux` (GTK4, run from Windows builds in WSL). Local hosts call `AddReunionLocalApp`.
+  `ReunionLiterary.Linux.slnf` is the solution without the MAUI project (Linux CI).
+- Pages write through `UiWrites` (it pauses writes while an import holds SQLite's one writer and turns expected
+  failures into messages); preference writes are best-effort (`TrySetPreferenceAsync`).
+- Themes: colors in `reunion.css` come from per-theme variables (`--rl-*`), never fixed values; `MainLayout` draws the
+  stylesheets (hosts' pages don't link them).
+- No JavaScript files: layout is CSS media queries (`RadzenMediaQuery` tells C# which layout shows); drag-drop is
+  pointer events in C#; the only interop is `history.back`.
 - `ReunionLiterary.Html` holds `DocumentHtmlCleaner`, the one HTML pipeline (F-41.3): every host registers it as
   `IHtmlCleaner`. `ReunionLiterary.Cli` is the `reunion` tool (`reunion import <file>`, Appendix B).
 - SQLite comes from `SQLite3MC.PCLRaw.bundle` (with `Microsoft.EntityFrameworkCore.Sqlite.Core`) everywhere; don't

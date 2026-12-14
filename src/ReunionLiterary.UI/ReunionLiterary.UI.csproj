@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- The shared UI (Razor Class Library): every page and component, used by the web host and the local apps. -->
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
+    <PackageReference Include="Radzen.Blazor" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.Data\ReunionLiterary.Data.csproj" />
+    <ProjectReference Include="..\ReunionLiterary.Data.Sqlite\ReunionLiterary.Data.Sqlite.csproj" />
+    <ProjectReference Include="..\ReunionLiterary.Html\ReunionLiterary.Html.csproj" />
+    <ProjectReference Include="..\ReunionLiterary.Importer\ReunionLiterary.Importer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ReunionLiterary.UI.Tests" />
+  </ItemGroup>
+
+</Project>

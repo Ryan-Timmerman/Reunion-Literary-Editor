@@ -87,24 +87,14 @@ internal static class ImportCommand
     }
 
     /// <summary>
-    /// The user who owns the import. A database that already has exactly one user (a local app's) keeps
-    /// it; otherwise a new user is created.
+    /// The user who owns the import: the database's local user (its oldest user, as in the local apps), or a
+    /// new user for a new database.
     /// </summary>
     private static async Task<Guid> LocalUserIdAsync(string connectionString, CancellationToken ct)
     {
-        var options = new DbContextOptionsBuilder<SqliteReunionDbContext>().UseSqlite(connectionString).Options;
-        await using var db = new SqliteReunionDbContext(options);
-        if (await db.Database.CanConnectAsync(ct).ConfigureAwait(false)
-            && (await db.Database.GetAppliedMigrationsAsync(ct).ConfigureAwait(false)).Any())
-        {
-            var users = await db.Users.Select(u => u.Id).Take(2).ToListAsync(ct).ConfigureAwait(false);
-            if (users.Count == 1)
-            {
-                return users[0];
-            }
-        }
-
-        return Ids.New(TimeProvider.System);
+        // The same rule as the local apps: the oldest user is the local user.
+        var users = await LocalUsers.FindAsync(connectionString, ct).ConfigureAwait(false);
+        return users.Count > 0 ? users[0] : Ids.New(TimeProvider.System);
     }
 
     private static void DeleteDatabase(string path)

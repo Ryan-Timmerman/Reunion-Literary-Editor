@@ -1,0 +1,613 @@
+@page "/universe/{UniverseId:guid}/view/{ViewKey}"
+@implements IDisposable
+@inject UniverseLoader Loader
+@inject NodeService Nodes
+@inject SnapshotService Snapshots
+@inject UserService Users
+@inject UiWrites Writes
+@inject SessionState Session
+@inject NavigationManager Navigation
+@inject NotificationService Notifications
+@inject TimeProvider Clock
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else if (_model is null || _view is null)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <PageTitle>@_view.Name · @_model.Universe.Name</PageTitle>
+    <NavigationLock ConfirmExternalNavigation="_editor.IsDirty" OnBeforeInternalNavigation="BeforeNavigateAsync" />
+    <UniverseTopBar Model="_model" ActiveViewKey="@_view.Key" />
+
+    <div class="rl-view layout-@Session.Layout.ToString().ToLowerInvariant()">
+        @if (Session.Layout == LayoutMode.Wide)
+        {
+            <RadzenSplitter class="rl-splitter">
+                <RadzenSplitterPane Size="@Percent(100 - Session.PanelPercent)" Min="25%" Max="75%">
+                    <div class="rl-list-pane">@ListContent</div>
+                </RadzenSplitterPane>
+                <RadzenSplitterPane>
+                    <div class="rl-side-pane">@PanelContent</div>
+                </RadzenSplitterPane>
+            </RadzenSplitter>
+        }
+        else
+        {
+            <div class="rl-list-pane @(DetailOpen ? "covered" : "")">@ListContent</div>
+            @if (DetailOpen)
+            {
+                <div class="rl-drawer-backdrop" @onclick="CloseDetailAsync"></div>
+                <div class="rl-drawer">@PanelContent</div>
+            }
+        }
+    </div>
+}
+
+@code {
+    private UniverseModel? _model;
+    private ViewInfo? _view;
+    private NodeSnapshot? _selected;
+    private readonly NodeEditor _editor = new();
+    private readonly DragState _drag = new();
+    private HashSet<Guid> _filter = [];
+    private string? _problem;
+    private Task<bool>? _applying;
+
+    /// <summary>Whether this page added the history entry that opened the detail, so ✕ can go Back to the list.</summary>
+    private bool _pushedOpen;
+    private Guid _loadedUniverse;
+    private string? _loadedView;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    [Parameter] public string ViewKey { get; set; } = "";
+
+    /// <summary>The TabbedLists sub-tab: a node type's key.</summary>
+    [SupplyParameterFromQuery(Name = "type")] public string? TypeKey { get; set; }
+
+    [SupplyParameterFromQuery(Name = "node")] public Guid? NodeId { get; set; }
+
+    /// <summary>The drawer or detail pane is open (medium and narrow layouts), so Back closes it.</summary>
+    [SupplyParameterFromQuery(Name = "open")] public bool? Open { get; set; }
+
+    private bool IsTree => _view?.Kind == ViewKind.Tree;
+
+    private bool DetailOpen => _selected is not null && Open == true;
+
+    private static string Percent(double value) => $"{value.ToString("0.#", CultureInfo.InvariantCulture)}%";
+
+    protected override void OnInitialized() => Session.LayoutChanged += OnLayoutChanged;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _problem = null;
+        try
+        {
+            if (_model is null || _loadedUniverse != UniverseId)
+            {
+                _model = await Loader.LoadAsync(UniverseId);
+                _loadedUniverse = UniverseId;
+                _loadedView = null;
+                await Writes.TrySetPreferenceAsync(PreferenceKeys.LastUniverseId, UniverseId.ToString("D"));
+            }
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            _problem = "This universe doesn't exist, or it was deleted.";
+            return;
+        }
+        catch (ReunionLiterary.Core.Access.UniverseAccessDeniedException)
+        {
+            _problem = "You don't have access to this universe.";
+            return;
+        }
+
+        _view = _model.View(ViewKey);
+        if (_view is null)
+        {
+            _problem = "This universe has no such view.";
+            return;
+        }
+
+        var firstVisit = _loadedView != _view.Key;
+        if (firstVisit)
+        {
+            _loadedView = _view.Key;
+            await Writes.TrySetPreferenceAsync(PreferenceKeys.LastView(UniverseId), _view.Key);
+            ExpandTopLevels();
+            await LoadFilterAsync();
+        }
+
+        var requested = NodeId is { } id ? _model.Node(id) : null;
+        if (requested is null && NodeId is null && firstVisit
+            && Guid.TryParse(await Writes.TryGetPreferenceAsync(PreferenceKeys.LastSelection(UniverseId, _view.Key)), out var lastId)
+            && _model.Node(lastId) is { } last && BelongsHere(last))
+        {
+            // A view opens with its last selected item selected again (UI layout decisions).
+            Navigation.NavigateTo(Url(last, TypeKeyFor(last), open: false), replace: true);
+            return;
+        }
+
+        if (requested is not null && !BelongsHere(requested))
+        {
+            requested = null;
+        }
+
+        if (requested?.NodeId != _selected?.NodeId || _editor.Node?.NodeId != requested?.NodeId)
+        {
+            _selected = requested;
+            _editor.Load(requested);
+            if (requested is not null)
+            {
+                ExpandTo(requested);
+            }
+        }
+    }
+
+    // ---- What the list shows ----
+
+    private RenderFragment ListContent => __builder =>
+    {
+        var model = _model!;
+        var view = _view!;
+        switch (view.Kind)
+        {
+            case ViewKind.Tree:
+                <NodeTree Model="model" View="view" Selected="_selected" Expanded="Session.Expanded(UniverseId, view.Key)" Drag="_drag"
+                          OnSelect="SelectAsync" OnMove="MoveAsync" OnWrite="WriteAsync" />
+                @CreateButtons(model.TopLevelChoices(view))
+                break;
+
+            case ViewKind.TabbedLists:
+                var types = model.TopLevelTypes(view);
+                var type = CurrentType(types);
+                <div class="rl-subtabs">
+                    <div class="rl-subtab-list" role="tablist">
+                        @foreach (var t in types)
+                        {
+                            <button type="button" role="tab" class="rl-subtab @(t.Id == type?.Id ? "active" : "")" @onclick="() => SelectTabAsync(t)">@t.PluralName</button>
+                        }
+                    </div>
+                    @FilterControl
+                </div>
+                @if (type is not null)
+                {
+                    <NodeGrid Model="model" Nodes="Filtered(model.TopLevelNodes(view, type.Id))" Selected="_selected" Drag="_drag"
+                              OnSelect="SelectAsync" OnMove="MoveAsync" Empty="@EmptyText(type.PluralName)" />
+                    @CreateButtons(model.TopLevelChoices(view).Where(c => c.Type.Id == type.Id).ToList())
+                }
+                break;
+
+            default:
+                @if (view.FilterReferenceTypeId is not null)
+                {
+                    <div class="rl-subtabs">@FilterControl</div>
+                }
+                <NodeGrid Model="model" Nodes="Filtered(model.TopLevelNodes(view))" Selected="_selected" Drag="_drag"
+                          ShowType="@(model.TopLevelTypes(view).Count > 1)" OnSelect="SelectAsync" OnMove="MoveAsync" Empty="@EmptyText(view.Name)" />
+                @CreateButtons(model.TopLevelChoices(view))
+                break;
+        }
+    };
+
+    private RenderFragment CreateButtons(IReadOnlyList<ChildChoice> choices) => __builder =>
+    {
+        <div class="rl-create">
+            @foreach (var choice in choices)
+            {
+                <RadzenButton Text="@choice.Label" Icon="add" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                              Disabled="!_model!.HasRoomFor(_model.Root, choice.Type.Id)" Click="() => CreateAsync(new CreateRequest(_model!.Root, choice.Type))" />
+            }
+        </div>
+    };
+
+    // The view's reference filter (F-23): "Filter: 2 books ▾", highlighted while active, remembered per user.
+    private RenderFragment FilterControl => __builder =>
+    {
+        if (_view!.FilterReferenceTypeId is not null)
+        {
+            var targets = _model!.FilterTargets(_view);
+            var plural = targets.Select(t => _model.TypeOf(t).PluralName.ToLower(CultureInfo.CurrentCulture)).FirstOrDefault() ?? "items";
+            <div class="rl-filter @(_filter.Count > 0 ? "active" : "")">
+                <RadzenDropDown TValue="IEnumerable<Guid>" Data="targets" Multiple="true" AllowClear="true"
+                                TextProperty="@nameof(NodeSnapshot.Name)" ValueProperty="@nameof(NodeSnapshot.NodeId)"
+                                Value="_filter" ValueChanged="SetFilterAsync" Placeholder="@($"Filter by {plural}")"
+                                SelectedItemsText="@plural" MaxSelectedLabels="2" Style="min-width: 12rem" />
+            </div>
+        }
+    };
+
+    /// <summary>What the list shows, so Up and Down step over what the filter hides (null: everything shows).</summary>
+    private Func<NodeSnapshot, bool>? VisibleInList =>
+        _filter.Count == 0 || _view!.Kind == ViewKind.Tree ? null : n => _model!.PassesFilter(_view!, n, _filter);
+
+    private IReadOnlyList<NodeSnapshot> Filtered(IReadOnlyList<NodeSnapshot> nodes) =>
+        _filter.Count == 0 ? nodes : [.. nodes.Where(n => _model!.PassesFilter(_view!, n, _filter))];
+
+    private string EmptyText(string what) => _filter.Count > 0 ? $"No {what.ToLower(CultureInfo.CurrentCulture)} match the filter." : $"No {what.ToLower(CultureInfo.CurrentCulture)} yet.";
+
+    private NodeTypeInfo? CurrentType(IReadOnlyList<NodeTypeInfo> types) =>
+        types.FirstOrDefault(t => t.Key == TypeKey)
+        ?? (_selected is { } s ? types.FirstOrDefault(t => t.Id == s.NodeTypeId) : null)
+        ?? types.FirstOrDefault(t => t.Key == Session.SubTab(UniverseId, _view!.Key))
+        ?? types.FirstOrDefault();
+
+    // ---- The side panel ----
+
+    private RenderFragment PanelContent => __builder =>
+    {
+        if (_selected is { } node)
+        {
+            <SidePanel Model="_model!" Node="node" Editor="_editor" IsTree="IsTree" Layout="Session.Layout" IsVisible="VisibleInList"
+                       OnApply="ApplyAsync" OnClose="@(Session.Layout == LayoutMode.Wide ? default : EventCallback.Factory.Create(this, CloseDetailAsync))"
+                       OnSelect="SelectAsync" OnDelete="DeleteAsync" OnWrite="WriteAsync" OnMove="MoveAsync" OnCreate="CreateAsync" OnLinksChanged="ReloadAsync" />
+        }
+        else
+        {
+            <div class="rl-side rl-side-empty">
+                <p class="rl-hint">Select an item to see and edit it here.</p>
+                @CreateButtons(_model!.TopLevelChoices(_view!))
+            </div>
+        }
+    };
+
+    // ---- Selection and navigation ----
+
+    /// <summary>Whether a node is shown in this view (so the URL may select it here).</summary>
+    private bool BelongsHere(NodeSnapshot node) => node.NodeId != _model!.Root.NodeId && _model.ViewOf(node)?.Id == _view!.Id;
+
+    private string? TypeKeyFor(NodeSnapshot node) =>
+        _view!.Kind == ViewKind.TabbedLists ? _model!.TypeOf(node).Key : null;
+
+    private string Url(NodeSnapshot? node, string? typeKey, bool open)
+    {
+        var url = $"universe/{UniverseId:D}/view/{Uri.EscapeDataString(_view!.Key)}";
+        var query = new List<string>();
+        if (typeKey is not null)
+        {
+            query.Add($"type={Uri.EscapeDataString(typeKey)}");
+        }
+
+        if (node is not null)
+        {
+            query.Add($"node={node.NodeId:D}");
+            if (open)
+            {
+                query.Add("open=true");
+            }
+        }
+
+        return query.Count == 0 ? url : $"{url}?{string.Join('&', query)}";
+    }
+
+    private async Task SelectAsync(NodeSnapshot node)
+    {
+        if (!await ApplyAsync())
+        {
+            return;
+        }
+
+        if (!BelongsHere(node))
+        {
+            return;
+        }
+
+        _selected = node;
+        _editor.Load(node);
+        ExpandTo(node);
+        await Writes.TrySetPreferenceAsync(PreferenceKeys.LastSelection(UniverseId, _view!.Key), node.NodeId.ToString("D"));
+
+        // Selecting replaces the URL, so Back leaves the view. In the drawer and one-pane layouts,
+        // opening the detail adds an entry, so Back (Android's too) returns to the list.
+        // The current entry first becomes this node, so Back closes the detail onto this selection.
+        var typeKey = TypeKeyFor(node);
+        if (Session.Layout == LayoutMode.Wide || Open == true)
+        {
+            Navigation.NavigateTo(Url(node, typeKey, open: Open == true), replace: true);
+        }
+        else
+        {
+            Navigation.NavigateTo(Url(node, typeKey, open: false), replace: true);
+            Navigation.NavigateTo(Url(node, typeKey, open: true));
+            _pushedOpen = true;
+        }
+    }
+
+    private async Task SelectTabAsync(NodeTypeInfo type)
+    {
+        if (!await ApplyAsync())
+        {
+            return;
+        }
+
+        Session.SetSubTab(UniverseId, _view!.Key, type.Key);
+        _selected = null;
+        _editor.Load(null);
+        Navigation.NavigateTo(Url(null, type.Key, open: false), replace: true);
+    }
+
+    private async Task CloseDetailAsync()
+    {
+        if (!await ApplyAsync())
+        {
+            return;
+        }
+
+        // A detail opened from a link or bookmark has no entry of ours before it: replace instead of going Back,
+        // which would leave the app.
+        if (!_pushedOpen)
+        {
+            Navigation.NavigateTo(Url(_selected, _selected is null ? null : TypeKeyFor(_selected), open: false), replace: true);
+            return;
+        }
+
+        // Back, so the history entry that opened the detail is used up (Android's Back would do the same).
+        _pushedOpen = false;
+        try
+        {
+            await JS.InvokeVoidAsync("history.back");
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            Navigation.NavigateTo(Url(_selected, _selected is null ? null : TypeKeyFor(_selected), open: false), replace: true);
+        }
+    }
+
+    /// <summary>Leaving the view or the app applies the pending edit first; a conflict keeps the user here (UI layout decisions).</summary>
+    private async Task BeforeNavigateAsync(LocationChangingContext context)
+    {
+        if (_editor.IsDirty && !await ApplyAsync())
+        {
+            context.PreventNavigation();
+        }
+    }
+
+    /// <summary>
+    /// The saved filter (F-23), keeping only targets this view still offers: a deleted book drops out, and is
+    /// dropped from the preference too. The preference is per universe, so each view filters with what fits it.
+    /// </summary>
+    private async Task LoadFilterAsync()
+    {
+        var saved = PreferenceKeys.ParseIds(await Writes.TryGetPreferenceAsync(PreferenceKeys.BookFilter(UniverseId)));
+        _filter = [.. _model!.LiveFilter(_view!, saved)];
+        if (_view!.FilterReferenceTypeId is not null && _filter.Count != saved.Count)
+        {
+            await Writes.TrySetPreferenceAsync(PreferenceKeys.BookFilter(UniverseId), _filter.Count == 0 ? null : PreferenceKeys.FormatIds(_filter));
+        }
+    }
+
+    private async Task SetFilterAsync(IEnumerable<Guid>? selected)
+    {
+        _filter = [.. selected ?? []];
+        await Writes.TrySetPreferenceAsync(PreferenceKeys.BookFilter(UniverseId), _filter.Count == 0 ? null : PreferenceKeys.FormatIds(_filter));
+    }
+
+    private void ExpandTopLevels()
+    {
+        if (_view!.Kind != ViewKind.Tree || Session.HasExpansion(UniverseId, _view.Key))
+        {
+            return;
+        }
+
+        var expanded = Session.Expanded(UniverseId, _view.Key);
+        var level = _model!.TopLevelNodes(_view);
+        for (var depth = 0; depth < SessionState.DefaultExpandDepth && level.Count > 0; depth++)
+        {
+            expanded.UnionWith(level.Select(n => n.NodeId));
+            level = [.. level.SelectMany(n => _model.ChildrenShown(n, ChildDisplay.Nested))];
+        }
+    }
+
+    private void ExpandTo(NodeSnapshot node)
+    {
+        if (_view!.Kind == ViewKind.Tree)
+        {
+            Session.Expanded(UniverseId, _view.Key).UnionWith(_model!.Ancestors(node).Select(a => a.NodeId));
+        }
+    }
+
+    // ---- Writes: each one reloads the model, and errors are shown, never thrown at the user ----
+
+    private async Task ReloadAsync()
+    {
+        _model = await Loader.LoadAsync(UniverseId);
+        _view = _model.View(ViewKey) ?? _view;
+        _selected = _selected is { } s ? _model.Node(s.NodeId) : null;
+        _editor.Refresh(_selected);
+
+        // A filter target that was deleted drops out of the filter (otherwise nothing would ever match).
+        _filter = [.. _model.LiveFilter(_view!, _filter)];
+    }
+
+    /// <summary>Runs a write through <see cref="UiWrites"/> (which shows nothing itself), shows any problem, and reloads.</summary>
+    private async Task<bool> RunAsync(Func<Task> write)
+    {
+        var problem = await Writes.RunAsync(write);
+        if (problem is not null)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Not done", problem, TimeSpan.FromSeconds(8));
+        }
+
+        await ReloadAsync();
+        return problem is null;
+    }
+
+    /// <summary>
+    /// Applies the pending Name / Description / Tag edit (F-101); true if there was none or it was saved. One apply
+    /// runs at a time: a second request (a double-click, a click while saving) waits for the first, and anything
+    /// typed while a save ran is applied after it.
+    /// </summary>
+    private async Task<bool> ApplyAsync()
+    {
+        while (_applying is { } running)
+        {
+            await running;
+        }
+
+        while (_editor.IsDirty)
+        {
+            _applying = ApplyOnceAsync();
+            bool saved;
+            try
+            {
+                saved = await _applying;
+            }
+            finally
+            {
+                _applying = null;
+            }
+
+            if (!saved)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private async Task<bool> ApplyOnceAsync()
+    {
+        if (Writes.Paused)
+        {
+            _editor.Problem = UiWrites.PausedMessage;
+            return false;
+        }
+
+        if (!_editor.IsValid)
+        {
+            _editor.Problem = "A name is required.";
+            return false;
+        }
+
+        var node = _editor.Node!;
+        var edit = _editor.ToEdit();
+        try
+        {
+            await Nodes.EditAsync(node.RevisionId, edit);
+        }
+        catch (DataException ex) when (ex.Code is DataErrorCode.Conflict or DataErrorCode.Deleted)
+        {
+            // Say who changed it, and keep the user's edit (W-04.6).
+            var current = await Snapshots.GetNodeAsync(node.NodeId);
+            var who = current is null ? null : (await Users.GetDisplayNamesAsync([current.EditedBy])).GetValueOrDefault(current.EditedBy);
+            var when = current is null ? "" : Formats.Ago(current.ValidFrom, Clock.GetUtcNow().UtcDateTime);
+            if (current is null || current.IsDeleted)
+            {
+                // Nothing to apply it to: say so where it stays visible, drop the edit, and let the click go on.
+                Notifications.Notify(NotificationSeverity.Warning, "Your change wasn't saved",
+                    $"{who ?? "Someone"} deleted “{node.Name}” {when}, so your change to it couldn't be saved.", TimeSpan.FromSeconds(12));
+                _editor.Load(null);
+                await ReloadAsync();
+                return true;
+            }
+
+            _editor.Rebase(current, $"{who ?? "Someone"} changed this {when}. Your edit is still here: Apply again to replace their change, or Undo changes to see theirs.");
+            await ReloadAsync();
+            return false;
+        }
+        catch (Exception ex) when (UiWrites.MessageFor(ex) is { } message)
+        {
+            _editor.Problem = message;
+            return false;
+        }
+
+        // Saved. What was typed while it saved stays in the fields, now based on the new revision.
+        await ReloadAsync();
+        if (_model!.Node(node.NodeId) is { } current2)
+        {
+            if (_editor.ToEdit() == edit)
+            {
+                _editor.Load(current2);
+            }
+            else
+            {
+                _editor.Rebase(current2, problem: null);
+            }
+        }
+
+        return true;
+    }
+
+    private async Task CreateAsync(CreateRequest request)
+    {
+        if (!await ApplyAsync())
+        {
+            return;
+        }
+
+        NodeSnapshot? created = null;
+        await RunAsync(async () => created = await Nodes.CreateAsync(request.Parent.NodeId, request.Type.Id));
+        if (created is not null && _model!.Node(created.NodeId) is { } node && BelongsHere(node)
+            && _model.RuleOf(node)?.ChildDisplay is ChildDisplay.Nested)
+        {
+            await SelectAsync(node);
+        }
+    }
+
+    private async Task DeleteAsync(NodeSnapshot node)
+    {
+        var current = _model!.Node(node.NodeId) ?? node;
+        var parent = current.ParentNodeId is { } p ? _model.Node(p) : null;
+
+        // Deleting the selected node, or an ancestor of it, takes the selection (and its pending edit) with it,
+        // but only once the delete has worked. A pending edit on anything else is saved first.
+        var takesSelection = _selected is { } s && _model.IsSelfOrAncestor(node.NodeId, s.NodeId);
+        if (!takesSelection && !await ApplyAsync())
+        {
+            return;
+        }
+
+        if (!await RunAsync(() => Nodes.DeleteAsync(current.RevisionId)) || !takesSelection)
+        {
+            return; // refused: the selection and any edit stay as they were
+        }
+
+        _editor.Load(null);
+        _selected = null;
+        if (parent is not null && _model.Node(parent.NodeId) is { } live && BelongsHere(live))
+        {
+            await SelectAsync(live);
+        }
+        else
+        {
+            await Writes.TrySetPreferenceAsync(PreferenceKeys.LastSelection(UniverseId, _view!.Key), null);
+            Navigation.NavigateTo(Url(null, TypeKey, open: false), replace: true);
+        }
+    }
+
+    private async Task MoveAsync(NodeMove move)
+    {
+        if (!await ApplyAsync())
+        {
+            return;
+        }
+
+        var current = _model!.Node(move.Node.NodeId) ?? move.Node;
+        if (await RunAsync(() => Nodes.MoveAsync(current.RevisionId, move.NewParentId, move.Position)) && IsTree)
+        {
+            Session.Expanded(UniverseId, _view!.Key).Add(move.NewParentId);
+        }
+    }
+
+    private Task WriteAsync(NodeSnapshot document)
+    {
+        // The document editor (F-41) is Phase 5; IDocumentOpener will open it here.
+        Notifications.Notify(NotificationSeverity.Info, "Not available yet", $"Writing “{document.Name}” comes with the document editor, in the next version.", TimeSpan.FromSeconds(6));
+        return Task.CompletedTask;
+    }
+
+    private void OnLayoutChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Session.LayoutChanged -= OnLayoutChanged;
+}

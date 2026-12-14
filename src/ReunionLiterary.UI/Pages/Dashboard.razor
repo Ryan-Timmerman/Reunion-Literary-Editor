@@ -1,0 +1,222 @@
+@page "/"
+@implements IDisposable
+@inject UniverseService Universes
+@inject SnapshotService Snapshots
+@inject UiWrites Writes
+@inject ImportJobs Jobs
+@inject ReunionLiterary.Core.Access.ICurrentUser User
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
+@inject SessionState Session
+@inject DatabaseLocation Database
+
+<PageTitle>Reunion Literary Editor</PageTitle>
+
+<div class="rl-dashboard">
+    <header class="rl-dashboard-header">
+        <h1>Your universes</h1>
+        @if (_continue is not null)
+        {
+            <RadzenButton class="rl-continue" Icon="play_arrow" Text="@_continue.Label" Click="() => Navigation.NavigateTo(_continue.Href)" />
+        }
+        <div class="rl-actions">
+            <RadzenButton Icon="add" Text="New universe" Click="() => Show(Panel.New)" ButtonStyle="ButtonStyle.Primary" />
+            <RadzenButton Icon="upload_file" Text="Import .trw3" Click="() => Show(Panel.Import)" ButtonStyle="ButtonStyle.Light" />
+            @* One unit, so the box and its label wrap to the next line together. *@
+            <span class="rl-check">
+                <RadzenCheckBox TValue="bool" Value="_showArchived" ValueChanged="ToggleArchivedAsync" Name="showArchived" />
+                <RadzenLabel Text="Show archived" Component="showArchived" />
+            </span>
+        </div>
+    </header>
+
+    @if (_panel == Panel.New)
+    {
+        <NewUniversePanel Universes="_universes" OnCancel="() => Show(Panel.None)" />
+    }
+    else if (_panel == Panel.Import)
+    {
+        <ImportPanel OnCancel="() => Show(Panel.None)" OnStarted="() => Show(Panel.None)" />
+    }
+
+    @foreach (var job in Jobs.For(User.UserId))
+    {
+        <ImportJobCard Job="job" OnDismiss="() => Jobs.Dismiss(job)" />
+    }
+
+    @if (_universes is null)
+    {
+        <p>Loading…</p>
+    }
+    else if (_universes.Count == 0)
+    {
+        <div class="rl-empty">
+            <p>No universes yet. Start a <b>new universe</b> from a template, or <b>import</b> a TRWEdit3 file.</p>
+        </div>
+    }
+    else
+    {
+        <div class="rl-cards">
+            @foreach (var universe in Ordered())
+            {
+                var activity = _activity.GetValueOrDefault(universe.Id);
+                var expanded = _expanded.Contains(universe.Id);
+                <div class="rl-card @(universe.IsArchived ? "archived" : "")">
+                    <a class="rl-card-link" href="@($"universe/{universe.Id:D}")">
+                        <span class="rl-card-name">@universe.Name</span>
+                    </a>
+                    @if (!string.IsNullOrWhiteSpace(universe.Description))
+                    {
+                        <span class="rl-card-description">@universe.Description</span>
+                    }
+                    <span class="rl-card-words">
+                        @if (activity?.ManuscriptWords is { } manuscript)
+                        {
+                            <span><b>@Formats.Count(manuscript, "manuscript word", "manuscript words")</b> · </span>
+                        }
+                        <span>@Formats.Count(activity?.TotalWords ?? 0, "word in all documents", "words in all documents")</span>
+                    </span>
+                    <span class="rl-card-meta">
+                        @if (activity?.LastEditedAt is { } edited)
+                        {
+                            <span>Edited @Formats.Ago(edited, Now)</span>
+                        }
+                        @if (universe.IsArchived)
+                        {
+                            <span class="rl-badge">Archived</span>
+                        }
+                    </span>
+                    @if (activity is { Types.Count: > 0 })
+                    {
+                        <button type="button" class="rl-card-toggle" aria-expanded="@(expanded ? "true" : "false")" @onclick="() => ToggleExpanded(universe.Id)">
+                            @(expanded ? "▾" : "▸") What's inside
+                        </button>
+                        @if (expanded)
+                        {
+                            <ul class="rl-card-types">
+                                @foreach (var type in activity.Types)
+                                {
+                                    <li>
+                                        <span class="rl-type-swatch" style="background:@CssColors.ToCss(type.ColorHex)"></span>
+                                        <span>@Formats.Count(type.Nodes, type.Name, type.PluralName)</span>
+                                        @if (type.HasDocument)
+                                        {
+                                            <span class="rl-muted">@Formats.Words(type.Words)</span>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    }
+                </div>
+            }
+        </div>    }
+
+    <footer class="rl-app-info">
+        <div class="rl-info-row">
+            <span class="rl-label">@Database.Kind</span>
+            <span class="rl-path">@Database.Where</span>
+        </div>
+        <div class="rl-info-row">
+            <RadzenLabel Text="Theme" Component="theme" />
+            <RadzenDropDown TValue="AppTheme" Data="AppThemes.All" Value="Session.Theme" ValueChanged="SetThemeAsync" Name="theme"
+                            TextProperty="@null" Style="width: 12rem">
+                <Template Context="option">@AppThemes.Label((AppTheme)option)</Template>
+                <ValueTemplate Context="option">@AppThemes.Label((AppTheme)option)</ValueTemplate>
+            </RadzenDropDown>
+        </div>
+    </footer>
+</div>
+
+@code {
+    private enum Panel { None, New, Import }
+
+    private sealed record ContinueTarget(string Label, string Href);
+
+    private IReadOnlyList<UniverseSummary>? _universes;
+    private IReadOnlyDictionary<Guid, UniverseActivity> _activity = new Dictionary<Guid, UniverseActivity>();
+    private ContinueTarget? _continue;
+    private readonly HashSet<Guid> _expanded = [];
+    private bool _showArchived;
+    private Panel _panel;
+
+    private DateTime Now => Clock.GetUtcNow().UtcDateTime;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Jobs.Changed += OnJobsChanged;
+        await LoadAsync();
+        _continue = await ContinueAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _universes = await Universes.ListAsync(_showArchived);
+        _activity = await Universes.GetActivityAsync(_universes.Select(u => u.Id));
+    }
+
+    // Most recently edited first (UI layout decisions), then by name.
+    private IEnumerable<UniverseSummary> Ordered() => _universes!
+        .OrderByDescending(u => _activity.GetValueOrDefault(u.Id)?.LastEditedAt ?? u.CreatedAt)
+        .ThenBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase);
+
+    /// <summary>"Continue: My Saga › Text Library › Scene 2" (F-03): hidden on first run and when that universe is gone or archived.</summary>
+    private async Task<ContinueTarget?> ContinueAsync()
+    {
+        if (!Guid.TryParse(await Writes.TryGetPreferenceAsync(PreferenceKeys.LastUniverseId), out var universeId)
+            || _universes?.FirstOrDefault(u => u.Id == universeId) is not { IsArchived: false } universe)
+        {
+            return null;
+        }
+
+        var label = $"Continue: {universe.Name}";
+        var href = $"universe/{universeId:D}";
+        var viewKey = await Writes.TryGetPreferenceAsync(PreferenceKeys.LastView(universeId));
+        var structure = await Universes.GetStructureRowsAsync(universeId);
+        if (structure.Views.FirstOrDefault(v => v.Key == viewKey && !v.IsArchived) is not { } view)
+        {
+            return new ContinueTarget(label, href);
+        }
+
+        label += $" › {view.Name}";
+        href += $"/view/{Uri.EscapeDataString(view.Key)}";
+        if (Guid.TryParse(await Writes.TryGetPreferenceAsync(PreferenceKeys.LastSelection(universeId, view.Key)), out var nodeId)
+            && await Snapshots.GetNodeAsync(nodeId) is { IsDeleted: false, UniverseId: var nodeUniverse } node && nodeUniverse == universeId)
+        {
+            label += $" › {node.Name}";
+            href += $"?node={nodeId:D}";
+        }
+
+        return new ContinueTarget(label, href);
+    }
+
+    private void Show(Panel panel) => _panel = panel;
+
+    private void ToggleExpanded(Guid universeId)
+    {
+        if (!_expanded.Remove(universeId))
+        {
+            _expanded.Add(universeId);
+        }
+    }
+
+    private async Task SetThemeAsync(AppTheme theme)
+    {
+        Session.Theme = theme;
+        await Writes.TrySetPreferenceAsync(PreferenceKeys.Theme, AppThemes.Key(theme));
+    }
+
+    private async Task ToggleArchivedAsync(bool show)
+    {
+        _showArchived = show;
+        await LoadAsync();
+    }
+
+    private void OnJobsChanged() => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Jobs.Changed -= OnJobsChanged;
+}

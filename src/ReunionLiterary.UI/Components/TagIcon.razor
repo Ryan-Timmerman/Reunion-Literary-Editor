@@ -1,0 +1,30 @@
+@* A node's tag (A.7, F-70) as inline SVG: the shape filled and outlined with two palette colors. In lists the
+   blank tag (a circle in slot 0's color, which is what a new node gets) is left out, keeping its space: an empty
+   circle beside every row reads as a radio button. The tag picker shows it, since it's a choice there. *@
+<svg class="rl-tag" width="@Size" height="@Size" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    @if (ShowBlank || !IsBlank(Tag))
+    {
+        if (TagShapes.Points(Tag.Shape) is { } points)
+        {
+            <polygon points="@points" fill="@Model.PaletteCss(Tag.Fill)" stroke="@Model.PaletteCss(Tag.Stroke)" stroke-width="2" stroke-linejoin="round" />
+        }
+        else
+        {
+            <circle cx="8" cy="8" r="6" fill="@Model.PaletteCss(Tag.Fill)" stroke="@Model.PaletteCss(Tag.Stroke)" stroke-width="2" />
+        }
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public Tag Tag { get; set; }
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    [Parameter] public int Size { get; set; } = 16;
+
+    /// <summary>Draw the blank tag too (the tag picker).</summary>
+    [Parameter] public bool ShowBlank { get; set; }
+
+    /// <summary>The default tag's shape and colors (its background, a row highlight, doesn't matter).</summary>
+    public static bool IsBlank(Tag tag) => tag.Shape == Tag.Default.Shape && tag.Fill == Tag.Default.Fill && tag.Stroke == Tag.Default.Stroke;
+}

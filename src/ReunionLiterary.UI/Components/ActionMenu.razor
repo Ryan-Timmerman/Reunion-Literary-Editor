@@ -1,0 +1,31 @@
+@* The "⋯" menu (F-16, F-22): a button that opens a small list of actions. Plain C#, no context menu. *@
+<div class="rl-menu">
+    <RadzenButton Icon="more_horiz" ButtonStyle="ButtonStyle.Light" Variant="Variant.Text" Size="ButtonSize.Small"
+                  title="@Title" Click="() => _open = !_open" />
+    @if (_open)
+    {
+        <div class="rl-menu-backdrop" @onclick="() => _open = false"></div>
+        <div class="rl-popup rl-menu-items" @onclick="Close">
+            @ChildContent
+        </div>
+    }
+</div>
+
+@code {
+    private bool _open;
+
+    [Parameter] public string Title { get; set; } = "More actions";
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Keep the menu open on a click inside (e.g. the first click of a two-click delete).</summary>
+    [Parameter] public bool StayOpen { get; set; }
+
+    private void Close()
+    {
+        if (!StayOpen)
+        {
+            _open = false;
+        }
+    }
+}

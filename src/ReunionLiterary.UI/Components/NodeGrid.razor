@@ -1,0 +1,75 @@
+@* A Tag / Name / Description grid (F-21, F-30), rows tinted by their tag (F-71). A Type column appears
+   when the grid holds several types (List views, F-110.6). Mouse users reorder by dragging a row's handle
+   onto the top or bottom half of another row (F-13). Rows are divs, so the drop zones can cover a whole row. *@
+<div class="rl-grid @(ShowType ? "with-type" : "") @(Drag.IsDragging ? "dragging" : "")" role="grid" @onpointerup="() => Drag.End()" @onpointerleave="() => Drag.End()">
+    @if (Nodes.Count == 0)
+    {
+        <p class="rl-hint">@Empty</p>
+    }
+    else
+    {
+        <div class="rl-grid-row rl-grid-head" role="row">
+            <span></span>
+            <span role="columnheader">Tag</span>
+            @if (ShowType)
+            {
+                <span role="columnheader">Type</span>
+            }
+            <span role="columnheader">Name</span>
+            <span role="columnheader" class="rl-col-description">Description</span>
+        </div>
+        @foreach (var node in Nodes)
+        {
+            <div @key="node.NodeId" role="row" style="@RowStyle(node)" @onclick="() => OnSelect.InvokeAsync(node)"
+                 class="rl-grid-row @(node.NodeId == Selected?.NodeId ? "selected" : "") @(Drag.Dragged?.NodeId == node.NodeId ? "is-dragged" : "")">
+                <span class="rl-handle" title="Drag to move" @onpointerdown="e => Drag.Start(node, e.PointerType)" @onpointerdown:preventDefault @onpointerdown:stopPropagation>
+                    <RadzenIcon Icon="drag_indicator" />
+                </span>
+                <span role="gridcell"><TagIcon Tag="node.Tag" Model="Model" /></span>
+                @if (ShowType)
+                {
+                    <span role="gridcell">@Model.TypeOf(node).Name</span>
+                }
+                <span role="gridcell" class="rl-name">@node.Name</span>
+                <span role="gridcell" class="rl-description rl-col-description">@node.Description</span>
+                @if (Drag.IsDragging)
+                {
+                    <div class="rl-row-zone before @Drag.ZoneClass(Model, node, DropPosition.Before)"
+                         @onpointerover="() => Drag.Over(node.NodeId, DropPosition.Before)" @onpointerover:stopPropagation
+                         @onpointerup="() => DropAsync(node, DropPosition.Before)" @onpointerup:stopPropagation></div>
+                    <div class="rl-row-zone after @Drag.ZoneClass(Model, node, DropPosition.After)"
+                         @onpointerover="() => Drag.Over(node.NodeId, DropPosition.After)" @onpointerover:stopPropagation
+                         @onpointerup="() => DropAsync(node, DropPosition.After)" @onpointerup:stopPropagation></div>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    [Parameter, EditorRequired] public IReadOnlyList<NodeSnapshot> Nodes { get; set; } = default!;
+
+    [Parameter] public NodeSnapshot? Selected { get; set; }
+
+    [Parameter] public bool ShowType { get; set; }
+
+    [Parameter] public string Empty { get; set; } = "Nothing here yet.";
+
+    [Parameter, EditorRequired] public DragState Drag { get; set; } = default!;
+
+    [Parameter] public EventCallback<NodeSnapshot> OnSelect { get; set; }
+
+    [Parameter] public EventCallback<NodeMove> OnMove { get; set; }
+
+    private string RowStyle(NodeSnapshot node) => Model.TintCss(node.Tag) is { } tint ? $"background:{tint}" : "";
+
+    private async Task DropAsync(NodeSnapshot target, DropPosition position)
+    {
+        if (Drag.End() is { } dragged && Model.MoveFor(dragged, target, position) is { } move)
+        {
+            await OnMove.InvokeAsync(move);
+        }
+    }
+}

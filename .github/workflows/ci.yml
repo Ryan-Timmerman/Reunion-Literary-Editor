@@ -13,7 +13,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        include:
+          # Windows builds everything, including the MAUI app (Windows and Android targets).
+          - os: windows-latest
+            solution: ReunionLiterary.slnx
+          # Linux builds everything but the MAUI app, which needs the Android workload; the Linux app
+          # (GTK4) has its own host project that is built here.
+          - os: ubuntu-latest
+            solution: ReunionLiterary.Linux.slnf
     runs-on: ${{ matrix.os }}
     env:
       DOTNET_NOLOGO: true
@@ -29,8 +36,12 @@ jobs:
         with:
           global-json-file: global.json
 
-      - run: dotnet restore ReunionLiterary.slnx
+      - name: Install the MAUI workloads
+        if: matrix.os == 'windows-latest'
+        run: dotnet workload install maui-android maui-windows
 
-      - run: dotnet build ReunionLiterary.slnx --no-restore --configuration Release
+      - run: dotnet restore ${{ matrix.solution }}
 
-      - run: dotnet test --solution ReunionLiterary.slnx --no-build --configuration Release
+      - run: dotnet build ${{ matrix.solution }} --no-restore --configuration Release
+
+      - run: dotnet test --solution ${{ matrix.solution }} --no-build --configuration Release

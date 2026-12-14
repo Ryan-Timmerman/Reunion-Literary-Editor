@@ -216,6 +216,8 @@ public abstract class AccessTests(IDatabaseProvider provider) : DataTestBase(pro
         Access.MaximumRole = UniverseRole.Editor;
         await DeniedAsync(() => H.Settings.SetSettingAsync(u.Id, "WordsPerPage", "1"));
         await DeniedAsync(() => H.Settings.SetPaletteSlotAsync(u.Id, 1, "#123456", null));
+        var root = (await H.Snapshots.GetNodeAsync(u.Root))!;
+        await DeniedAsync(() => H.Universes.RenameAsync(u.Id, root.RevisionId, "Renamed", ""));
         Access.MaximumRole = UniverseRole.Manager;
         await DeniedAsync(() => H.Universes.ArchiveAsync(u.Id));
         await DeniedAsync(() => H.Universes.UnarchiveAsync(u.Id));
@@ -236,6 +238,7 @@ public abstract class AccessTests(IDatabaseProvider provider) : DataTestBase(pro
         await DeniedAsync(() => H.Documents.GetLabelsAsync(document.NodeId));
         await DeniedAsync(() => H.References.GetOutgoingAsync(person.NodeId));
         await DeniedAsync(() => H.References.GetIncomingAsync(book.NodeId));
+        await DeniedAsync(() => H.References.GetOfTypeAsync(u.Id, u.ReferenceTypes["appearsIn"]));
         await DeniedAsync(() => H.Settings.GetSettingsAsync(u.Id));
         await DeniedAsync(() => H.Settings.GetPaletteAsync(u.Id));
         await DeniedAsync(() => H.Universes.GetAsync(u.Id));
@@ -246,8 +249,29 @@ public abstract class AccessTests(IDatabaseProvider provider) : DataTestBase(pro
         // Every check was about this universe, never the other one.
         Assert.All(Access.Checks, check => Assert.Equal(u.Id, check.UniverseId));
 
-        // The universe list leaves out what the user can't see.
+        // The universe list and the dashboard's activity leave out what the user can't see.
         Assert.Empty(await H.Universes.ListAsync(includeArchived: true));
+        Assert.Empty(await H.Universes.GetActivityAsync([u.Id]));
+    }
+
+    [Fact]
+    public async Task A_user_without_access_learns_nothing_about_a_revisions_state()
+    {
+        var u = await H.CreateClassicAsync();
+        var created = await H.Nodes.CreateAsync(u.Root, u.Types["person"]);
+        await H.Nodes.EditAsync(created.RevisionId, new NodeEdit("Edited", "", Tag.Default)); // created is now stale
+        var gone = await H.Nodes.CreateAsync(u.Root, u.Types["person"], "Gone");
+        await H.Nodes.DeleteAsync(gone.RevisionId);
+        var tombstone = (await H.Snapshots.GetNodeAsync(gone.NodeId))!;
+        var root = (await H.Snapshots.GetNodeAsync(u.Root))!;
+        Access.MaximumRole = UniverseRole.None;
+
+        // Without access: denied, not Conflict or Deleted.
+        await DeniedAsync(() => H.Nodes.EditAsync(created.RevisionId, new NodeEdit("x", "", Tag.Default)));
+        await DeniedAsync(() => H.Nodes.MoveAsync(created.RevisionId, u.Root));
+        await DeniedAsync(() => H.Nodes.DeleteAsync(tombstone.RevisionId));
+        await DeniedAsync(() => H.Universes.RenameAsync(u.Id, created.RevisionId, "x", ""));
+        await DeniedAsync(() => H.Universes.RenameAsync(u.Id, root.RevisionId, "x", ""));
     }
 
     private static Task<UniverseAccessDeniedException> DeniedAsync(Func<Task> action) => Assert.ThrowsAsync<UniverseAccessDeniedException>(action);

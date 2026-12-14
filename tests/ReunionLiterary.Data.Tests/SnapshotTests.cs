@@ -108,8 +108,72 @@ public abstract class SnapshotTests(IDatabaseProvider provider) : DataTestBase(p
         var children = await H.Snapshots.GetChildrenAsync(u.Root);
         Assert.Equal(new[] { a.NodeId, b.NodeId }.Order(), children.Select(c => c.NodeId));
 
-        // A node placed after the first of them still gets a valid key.
+        // A node placed between them lands exactly there: the tied pair is re-keyed around it (A.6, Phase 4).
+        H.Tick();
         var c = await H.Nodes.CreateAsync(u.Root, u.Types["series"], "C", NodePosition.After(children[0].NodeId));
-        Assert.True(string.CompareOrdinal(c.Sort, "a5") > 0);
+        var after = await H.Snapshots.GetChildrenAsync(u.Root);
+        Assert.Equal([children[0].NodeId, c.NodeId, children[1].NodeId], after.Select(n => n.NodeId));
+        Assert.Equal(3, after.Select(n => n.Sort).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(after, n => Assert.Equal(c.ValidFrom, n.ValidFrom)); // one write, one timestamp (A.1)
+    }
+
+    [Fact]
+    public async Task A_move_into_a_tied_group_re_keys_only_that_group_A6()
+    {
+        var u = await H.CreateClassicAsync();
+        var first = await H.Nodes.CreateAsync(u.Root, u.Types["series"], "First");
+        var tied = new[]
+        {
+            await H.Nodes.CreateAsync(u.Root, u.Types["series"], "T1"),
+            await H.Nodes.CreateAsync(u.Root, u.Types["series"], "T2"),
+            await H.Nodes.CreateAsync(u.Root, u.Types["series"], "T3"),
+        };
+        var last = await H.Nodes.CreateAsync(u.Root, u.Types["series"], "Last");
+        var mover = await H.Nodes.CreateAsync(u.Root, u.Types["series"], "Mover");
+        var tiedIds = tied.Select(t => t.NodeId).ToHashSet();
+        await using (var db = await H.OpenDbAsync())
+        {
+            foreach (var r in db.NodeRevisions.Where(r => r.ValidTo == null && tiedIds.Contains(r.NodeId)))
+            {
+                r.Sort = tied[1].Sort;
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var ordered = (await H.Snapshots.GetChildrenAsync(u.Root)).Select(n => n.NodeId).ToList();
+        H.Tick();
+
+        // Before the third of the tied nodes (in NodeId order).
+        await H.Nodes.MoveAsync(mover.RevisionId, u.Root, NodePosition.Before(ordered[3]));
+
+        var after = await H.Snapshots.GetChildrenAsync(u.Root);
+        Assert.Equal([first.NodeId, ordered[1], ordered[2], mover.NodeId, ordered[3], last.NodeId], after.Select(n => n.NodeId));
+        Assert.Equal(after.Count, after.Select(n => n.Sort).Distinct(StringComparer.Ordinal).Count());
+        Assert.Single(await H.Snapshots.GetHistoryAsync(first.NodeId)); // outside the group: untouched
+        Assert.Single(await H.Snapshots.GetHistoryAsync(last.NodeId));
+    }
+
+    [Fact]
+    public async Task Placing_next_to_a_tied_group_but_not_inside_it_re_keys_nothing_A6()
+    {
+        var u = await H.CreateClassicAsync();
+        var a = await H.Nodes.CreateAsync(u.Root, u.Types["series"], "A");
+        var b = await H.Nodes.CreateAsync(u.Root, u.Types["series"], "B");
+        await using (var db = await H.OpenDbAsync())
+        {
+            foreach (var r in db.NodeRevisions.Where(r => r.ValidTo == null && (r.NodeId == a.NodeId || r.NodeId == b.NodeId)))
+            {
+                r.Sort = "a5";
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        await H.Nodes.CreateAsync(u.Root, u.Types["series"], "At the end");
+        await H.Nodes.CreateAsync(u.Root, u.Types["series"], "At the start", NodePosition.First);
+
+        Assert.Single(await H.Snapshots.GetHistoryAsync(a.NodeId));
+        Assert.Single(await H.Snapshots.GetHistoryAsync(b.NodeId));
     }
 }

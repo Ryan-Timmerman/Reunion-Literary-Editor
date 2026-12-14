@@ -1,0 +1,202 @@
+@page "/universe/{UniverseId:guid}/settings"
+@inject UniverseLoader Loader
+@inject UniverseService Universes
+@inject SettingsService Settings
+@inject SnapshotService Snapshots
+@inject NotificationService Notifications
+@inject UiWrites Writes
+@inject NavigationManager Navigation
+
+@* Universe settings (Q-14): name and description (a universe rename, Manager), the tag palette (F-72),
+   IsProtected (F-05.4: stored now; protected universes open read-only in test builds from Phase 6), and
+   archive (Owner, Q-13). Sharing joins it in Phase 6. Local apps show all of it to the local user. *@
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else if (_model is null)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <PageTitle>Settings · @_model.Universe.Name</PageTitle>
+    <UniverseTopBar Model="_model" />
+    <div class="rl-settings">
+        <h1>Universe settings</h1>
+
+        <section class="rl-panel">
+            <h2>Name and description</h2>
+            <div class="rl-form">
+                <RadzenLabel Text="Name" Component="universeName" />
+                <RadzenTextBox Name="universeName" @bind-Value="_name" Immediate="true" MaxLength="200" />
+                <RadzenLabel Text="Description" Component="universeDescription" />
+                <RadzenTextArea Name="universeDescription" @bind-Value="_description" Immediate="true" Rows="3" />
+            </div>
+            @if (_renameProblem is not null)
+            {
+                <p class="rl-error">@_renameProblem</p>
+            }
+            <RadzenButton Text="Apply" Icon="check" Click="RenameAsync" Disabled="!NameDirty || string.IsNullOrWhiteSpace(_name)"
+                          ButtonStyle="@(NameDirty ? ButtonStyle.Warning : ButtonStyle.Light)" />
+        </section>
+
+        <section class="rl-panel">
+            <h2>Tag colors</h2>
+            <p class="rl-hint">The ten colors tags are drawn with. Color 0 as a background means “no highlight”.</p>
+            <div class="rl-palette">
+                @foreach (var slot in _palette)
+                {
+                    <div class="rl-palette-slot">
+                        <span class="rl-palette-number">@slot.Slot</span>
+                        <input type="color" value="@ColorInputValue(slot.ColorHex)" aria-label="@($"Color {slot.Slot}")"
+                               @onchange="e => SetColorAsync(slot, e.Value as string)" />
+                        <RadzenTextBox Value="@slot.Label" Placeholder="Label" Change="label => SetLabelAsync(slot, label)" MaxLength="50" />
+                    </div>
+                }
+            </div>
+        </section>
+
+        <section class="rl-panel">
+            <h2>Protection</h2>
+            <div class="rl-editor-row">
+                <RadzenSwitch Value="_protected" ValueChanged="SetProtectedAsync" Name="isProtected" />
+                <RadzenLabel Text="Protected universe" Component="isProtected" />
+            </div>
+            <p class="rl-hint">Marks real work. Test and beta versions of the app will open a protected universe read-only, until it's unlocked for that session.</p>
+        </section>
+
+        <section class="rl-panel">
+            <h2>Archive</h2>
+            @if (_model.Universe.IsArchived)
+            {
+                <p class="rl-hint">This universe is archived: it's hidden from your universes unless “Show archived” is on.</p>
+                <RadzenButton Text="Unarchive" Icon="unarchive" ButtonStyle="ButtonStyle.Light" Click="UnarchiveAsync" />
+            }
+            else
+            {
+                <p class="rl-hint">Archiving hides the universe from your universes. Nothing is deleted, and it can be unarchived.</p>
+                <ConfirmButton Text="Archive this universe" ConfirmText="Click again to archive" Icon="archive" OnConfirm="ArchiveAsync" />
+            }
+        </section>
+    </div>
+}
+
+@code {
+    private UniverseModel? _model;
+    private NodeSnapshot? _root;
+    private IReadOnlyList<PaletteSlot> _palette = [];
+    private string _name = "";
+    private string _description = "";
+    private bool _protected;
+    private string? _problem;
+    private string? _renameProblem;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    private bool NameDirty => _root is not null && (_name.Trim() != _root.Name || _description != _root.Description);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            await LoadAsync();
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            _problem = "This universe doesn't exist, or it was deleted.";
+        }
+        catch (ReunionLiterary.Core.Access.UniverseAccessDeniedException)
+        {
+            _problem = "You don't have access to this universe.";
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _model = await Loader.LoadAsync(UniverseId);
+        _root = _model.Root;
+        _name = _root.Name;
+        _description = _root.Description;
+        _palette = _model.Palette;
+        var settings = await Settings.GetSettingsAsync(UniverseId);
+        _protected = settings.GetValueOrDefault(UniverseSettingKeys.IsProtected) == "true";
+    }
+
+    private async Task RenameAsync()
+    {
+        _renameProblem = null;
+        var conflict = false;
+        _renameProblem = await Writes.RunAsync(async () =>
+        {
+            try
+            {
+                await Universes.RenameAsync(UniverseId, _root!.RevisionId, _name, _description);
+            }
+            catch (DataException ex) when (ex.Code == DataErrorCode.Conflict)
+            {
+                conflict = true;
+                throw;
+            }
+        });
+
+        if (conflict)
+        {
+            // Keep what was typed; base it on the current revision so Apply replaces the other change knowingly.
+            _root = await Snapshots.GetNodeAsync(_model!.Root.NodeId);
+            _renameProblem = "Someone else renamed this universe meanwhile. Apply again to replace their change.";
+        }
+        else if (_renameProblem is null)
+        {
+            await LoadAsync();
+            Notifications.Notify(NotificationSeverity.Success, "Saved", "", TimeSpan.FromSeconds(3));
+        }
+    }
+
+    // <input type="color"> takes only #rrggbb, so an #AARRGGBB color shows without its alpha.
+    private static string ColorInputValue(string stored) => CssColors.ToCss(stored, 0xFF).ToLowerInvariant();
+
+    private async Task SetColorAsync(PaletteSlot slot, string? color)
+    {
+        if (color is { Length: 7 })
+        {
+            await RunAsync(() => Settings.SetPaletteSlotAsync(UniverseId, slot.Slot, color.ToUpperInvariant(), slot.Label));
+        }
+    }
+
+    private Task SetLabelAsync(PaletteSlot slot, string? label) =>
+        RunAsync(() => Settings.SetPaletteSlotAsync(UniverseId, slot.Slot, slot.ColorHex, string.IsNullOrWhiteSpace(label) ? null : label.Trim()));
+
+    private Task SetProtectedAsync(bool value) =>
+        RunAsync(() => Settings.SetSettingAsync(UniverseId, UniverseSettingKeys.IsProtected, value ? "true" : "false"));
+
+    private async Task ArchiveAsync()
+    {
+        if (await RunAsync(() => Universes.ArchiveAsync(UniverseId)))
+        {
+            Navigation.NavigateTo("");
+        }
+    }
+
+    private Task UnarchiveAsync() => RunAsync(() => Universes.UnarchiveAsync(UniverseId));
+
+    private async Task<bool> RunAsync(Func<Task> write)
+    {
+        var problem = await Writes.RunAsync(write);
+        if (problem is not null)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Not done", problem, TimeSpan.FromSeconds(8));
+        }
+
+        var name = _name;
+        var description = _description;
+        await LoadAsync();
+        _name = name; // keep an unapplied rename while other settings save
+        _description = description;
+        return problem is null;
+    }
+}

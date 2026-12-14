@@ -1,0 +1,22 @@
+{
+  "solution": {
+    "path": "ReunionLiterary.slnx",
+    "projects": [
+      "src/ReunionLiterary.Core/ReunionLiterary.Core.csproj",
+      "src/ReunionLiterary.Data/ReunionLiterary.Data.csproj",
+      "src/ReunionLiterary.Data.Postgres/ReunionLiterary.Data.Postgres.csproj",
+      "src/ReunionLiterary.Data.Sqlite/ReunionLiterary.Data.Sqlite.csproj",
+      "src/ReunionLiterary.Html/ReunionLiterary.Html.csproj",
+      "src/ReunionLiterary.Importer/ReunionLiterary.Importer.csproj",
+      "src/ReunionLiterary.Cli/ReunionLiterary.Cli.csproj",
+      "src/ReunionLiterary.UI/ReunionLiterary.UI.csproj",
+      "src/ReunionLiterary.Host.Web/ReunionLiterary.Host.Web.csproj",
+      "src/ReunionLiterary.Host.Linux/ReunionLiterary.Host.Linux.csproj",
+      "tests/ReunionLiterary.Core.Tests/ReunionLiterary.Core.Tests.csproj",
+      "tests/ReunionLiterary.Data.Tests/ReunionLiterary.Data.Tests.csproj",
+      "tests/ReunionLiterary.Html.Tests/ReunionLiterary.Html.Tests.csproj",
+      "tests/ReunionLiterary.Importer.Tests/ReunionLiterary.Importer.Tests.csproj",
+      "tests/ReunionLiterary.UI.Tests/ReunionLiterary.UI.Tests.csproj"
+    ]
+  }
+}

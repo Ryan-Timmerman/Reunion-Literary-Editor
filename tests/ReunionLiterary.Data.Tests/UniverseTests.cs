@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Structures;
 using ReunionLiterary.Data.Entities;
+using ReunionLiterary.Data.Services;
 using ReunionLiterary.Data.Tests.Infrastructure;
 
 namespace ReunionLiterary.Data.Tests;
@@ -146,6 +147,9 @@ public abstract class UniverseTests(IDatabaseProvider provider) : DataTestBase(p
             db.UserPreferences.Add(new UserPreference { Id = Guid.CreateVersion7(), UserId = H.UserId, Key = "LastUniverseId", Value = doomed.Id.ToString("D"), UpdatedAt = H.Now });
             db.UserPreferences.Add(new UserPreference { Id = Guid.CreateVersion7(), UserId = H.UserId, Key = $"BookFilter:{doomed.Id:D}", Value = "[]", UpdatedAt = H.Now });
             db.UserPreferences.Add(new UserPreference { Id = Guid.CreateVersion7(), UserId = H.UserId, Key = "UiTheme", Value = "dark", UpdatedAt = H.Now });
+            db.UserPreferences.Add(new UserPreference { Id = Guid.CreateVersion7(), UserId = H.UserId, Key = PreferenceKeys.LastView(doomed.Id), Value = "textLibrary", UpdatedAt = H.Now });
+            db.UserPreferences.Add(new UserPreference { Id = Guid.CreateVersion7(), UserId = H.UserId, Key = PreferenceKeys.LastSelection(doomed.Id, "textLibrary"), Value = Guid.Empty.ToString("D"), UpdatedAt = H.Now });
+            db.UserPreferences.Add(new UserPreference { Id = Guid.CreateVersion7(), UserId = H.UserId, Key = PreferenceKeys.LastSelection(doomed.Id, "scratchpad"), Value = Guid.Empty.ToString("D"), UpdatedAt = H.Now });
             await db.SaveChangesAsync();
         }
 

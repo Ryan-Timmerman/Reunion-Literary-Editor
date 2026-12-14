@@ -1,0 +1,72 @@
+@* Two-click confirm (F-100): the first click arms the button and changes its text; the second does it.
+   Moving the pointer away or waiting disarms it. *@
+<RadzenButton Text="@(_armed ? ConfirmText : Text)" Icon="@Icon" Size="Size" Disabled="Disabled"
+              ButtonStyle="@(_armed ? ButtonStyle.Danger : Style)" Variant="@(_armed ? Variant.Filled : Variant)"
+              Click="ClickAsync" @onmouseleave="Disarm" title="@Title" class="@Class" />
+
+@implements IDisposable
+@code {
+    private bool _armed;
+    private CancellationTokenSource? _timer;
+
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    [Parameter] public string ConfirmText { get; set; } = "Click again to confirm";
+
+    [Parameter] public string? Icon { get; set; }
+
+    [Parameter] public string? Title { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public ButtonSize Size { get; set; } = ButtonSize.Medium;
+
+    [Parameter] public ButtonStyle Style { get; set; } = ButtonStyle.Light;
+
+    [Parameter] public Variant Variant { get; set; } = Variant.Filled;
+
+    [Parameter] public EventCallback OnConfirm { get; set; }
+
+    private async Task ClickAsync()
+    {
+        if (!_armed)
+        {
+            _armed = true;
+            _ = DisarmLaterAsync(); // runs on, so the second click can come in meanwhile
+            return;
+        }
+
+        Disarm();
+        await OnConfirm.InvokeAsync();
+    }
+
+    private void Disarm()
+    {
+        _timer?.Cancel();
+        _armed = false;
+    }
+
+    private async Task DisarmLaterAsync()
+    {
+        _timer?.Cancel();
+        _timer = new CancellationTokenSource();
+        var token = _timer.Token;
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(4), token);
+            _armed = false;
+            StateHasChanged();
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _timer?.Cancel();
+        _timer?.Dispose();
+    }
+}

@@ -14,6 +14,12 @@ namespace ReunionLiterary.Importer;
 public sealed class Trw3Importer(
     ImportService imports, UniverseService universes, SnapshotService snapshots, DocumentService documents, TimeProvider clock)
 {
+    /// <summary>
+    /// Whether <paramref name="path"/> lacks a plain SQLite header, so it needs a password (W-07.4): lets
+    /// the app ask for one before importing. A file that isn't a database at all also answers true.
+    /// </summary>
+    public static bool NeedsPassword(string path) => LegacyFile.NeedsPassword(path);
+
     /// <summary>Imports <paramref name="path"/> (<c>.trw3</c> or <c>.trwedit</c>, W-07.2), named after the file unless <paramref name="universeName"/> is given.</summary>
     /// <exception cref="ImportException">The file can't be read (missing, wrong password, unknown version).</exception>
     /// <exception cref="Data.DataException">The mapped history broke a data rule; nothing was written.</exception>

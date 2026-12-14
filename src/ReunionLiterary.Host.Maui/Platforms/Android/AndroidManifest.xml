@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:allowBackup="true" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true" android:label="Reunion Literary Editor"></application>
+    <!-- The WebView needs this permission even for the app's own pages, which BlazorWebView serves from
+         inside the app. The app itself makes no outbound connections ("no data leaves the network"). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+</manifest>

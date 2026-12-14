@@ -1,0 +1,1163 @@
+/* Reunion Literary Editor: the app's own styles, on top of Radzen's Material theme (light or dark).
+   Served by the app itself (no CDN). Breakpoints (W-12): wide >= 1024px, medium 600-1023px, narrow < 600px.
+
+   Themes: MainLayout puts .rl-theme-<key> on the page and turns on Radzen's light or dark stylesheet. Each theme
+   sets the app's own colors (--rl-*); the Solarized themes also recolor Radzen's (--rz-*). Declared on :root
+   through :has() so popups and the page background follow too. */
+
+:root {
+    --rl-topbar-height: 3rem;
+    --rl-bottom-height: 3.5rem;
+}
+
+:root:has(.rl-theme-light) {
+    color-scheme: light;
+    --rl-bg: #ffffff;
+    --rl-text: #1b1b1b;
+    --rl-surface: #ffffff;
+    --rl-bar: #fafafa;
+    --rl-header: #f3f3f3;
+    --rl-hover: #f0f0f0;
+    --rl-subtle: #eeeeee;
+    --rl-line: #eeeeee;
+    --rl-border: #d9d9d9;
+    --rl-muted: #6b6b6b;
+    --rl-handle: #9a9a9a;
+    --rl-selected: #dbe9ff;
+    --rl-accent: #3f51b5;
+    --rl-danger: #c62828;
+    --rl-valid: #2e7d32;
+    --rl-warning-bg: #fff3cd;
+    --rl-shadow: rgba(0, 0, 0, 0.15);
+}
+
+:root:has(.rl-theme-dark) {
+    color-scheme: dark;
+    --rl-bg: #121212;
+    --rl-text: #e0e0e0;
+    --rl-surface: #1e1e1e;
+    --rl-bar: #1a1a1a;
+    --rl-header: #2a2a2a;
+    --rl-hover: #2e2e2e;
+    --rl-subtle: #333333;
+    --rl-line: #2a2a2a;
+    --rl-border: #3d3d3d;
+    --rl-muted: #a0a0a0;
+    --rl-handle: #777777;
+    --rl-selected: #243452;
+    --rl-accent: #8c9eff;
+    --rl-danger: #ef5350;
+    --rl-valid: #66bb6a;
+    --rl-warning-bg: #4d3b00;
+    --rl-shadow: rgba(0, 0, 0, 0.5);
+}
+
+/* Solarized (Ethan Schoonover's palette): base03 #002b36, base02 #073642, base01 #586e75, base00 #657b83,
+   base0 #839496, base1 #93a1a1, base2 #eee8d5, base3 #fdf6e3; blue #268bd2, cyan #2aa198, green #859900,
+   red #dc322f, yellow #b58900. */
+:root:has(.rl-theme-solarized-light) {
+    color-scheme: light;
+    --rl-bg: #fdf6e3;
+    --rl-text: #586e75;
+    --rl-surface: #fdf6e3;
+    --rl-bar: #eee8d5;
+    --rl-header: #eee8d5;
+    --rl-hover: #eee8d5;
+    --rl-subtle: #eee8d5;
+    --rl-line: #eee8d5;
+    --rl-border: #d9d2bd;
+    --rl-muted: #839496;
+    --rl-handle: #93a1a1;
+    --rl-selected: #dce8ec;
+    --rl-accent: #268bd2;
+    --rl-danger: #dc322f;
+    --rl-valid: #859900;
+    --rl-warning-bg: #f5e6b8;
+    --rl-shadow: rgba(88, 110, 117, 0.25);
+
+    --rz-white: #fdf6e3;
+    --rz-base-50: #fbf3dd;
+    --rz-base-100: #f5eedb;
+    --rz-base-200: #eee8d5;
+    --rz-base-300: #e2dbc6;
+    --rz-base-400: #c9c3ae;
+    --rz-base-500: #93a1a1;
+    --rz-base-600: #839496;
+    --rz-base-700: #657b83;
+    --rz-base-800: #586e75;
+    --rz-base-900: #073642;
+    --rz-base-light: #eee8d5;
+    --rz-base-lighter: #fdf6e3;
+    --rz-base-dark: #839496;
+    --rz-base-darker: #073642;
+    --rz-on-base: #586e75;
+    --rz-on-base-light: #586e75;
+    --rz-on-base-lighter: #586e75;
+    --rz-primary: #268bd2;
+    --rz-primary-light: #4ea1db;
+    --rz-primary-lighter: rgba(38, 139, 210, 0.14);
+    --rz-primary-dark: #1f71ab;
+    --rz-primary-darker: #195b8a;
+    --rz-on-primary: #fdf6e3;
+    --rz-on-primary-lighter: #268bd2;
+    --rz-secondary: #2aa198;
+}
+
+:root:has(.rl-theme-solarized-dark) {
+    color-scheme: dark;
+    --rl-bg: #002b36;
+    --rl-text: #93a1a1;
+    --rl-surface: #002b36;
+    --rl-bar: #073642;
+    --rl-header: #073642;
+    --rl-hover: #073642;
+    --rl-subtle: #073642;
+    --rl-line: #073642;
+    --rl-border: #1b4d5a;
+    --rl-muted: #839496;
+    --rl-handle: #586e75;
+    --rl-selected: #0d4356;
+    --rl-accent: #268bd2;
+    --rl-danger: #dc322f;
+    --rl-valid: #859900;
+    --rl-warning-bg: #4a3c00;
+    --rl-shadow: rgba(0, 0, 0, 0.5);
+
+    --rz-base-50: #eee8d5;
+    --rz-base-100: #93a1a1;
+    --rz-base-200: #839496;
+    --rz-base-300: #657b83;
+    --rz-base-400: #2c5562;
+    --rz-base-500: #1b4d5a;
+    --rz-base-600: #0e4352;
+    --rz-base-700: #073642;
+    --rz-base-800: #002b36;
+    --rz-base-900: #00212b;
+    --rz-base-light: #93a1a1;
+    --rz-base-dark: #073642;
+    --rz-base-darker: #00212b;
+    --rz-text-color: #93a1a1;
+    --rz-text-secondary-color: #839496;
+    --rz-text-tertiary-color: #657b83;
+    --rz-primary: #268bd2;
+    --rz-primary-light: #4ea1db;
+    --rz-primary-lighter: rgba(38, 139, 210, 0.2);
+    --rz-primary-dark: #1f71ab;
+    --rz-primary-darker: #195b8a;
+    --rz-on-primary: #fdf6e3;
+    --rz-on-primary-lighter: #4ea1db;
+    --rz-secondary: #2aa198;
+}
+
+/* The layout's theme wrapper takes no space of its own. */
+.rl-app {
+    display: contents;
+}
+
+html, body {
+    margin: 0;
+    height: 100%;
+    font-family: var(--rz-text-font-family, system-ui, sans-serif);
+    background: var(--rl-bg);
+    color: var(--rl-text);
+}
+#blazor-error-ui {
+    display: none; /* shown by Blazor when needed */
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 0.6rem 1rem;
+    background: var(--rl-warning-bg);
+    box-shadow: 0 -1px 4px var(--rl-shadow);
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    float: right;
+}
+
+.rl-message {
+    max-width: 40rem;
+    margin: 4rem auto;
+    padding: 0 1rem;
+}
+
+.rl-link {
+    margin-left: 1rem;
+}
+
+.rl-hint {
+    color: var(--rl-muted);
+    margin: 0.25rem 0;
+}
+
+.rl-error {
+    color: var(--rl-danger);
+    margin: 0.5rem 0;
+}
+
+.rl-badge {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0 0.4rem;
+    border-radius: 0.6rem;
+    background: var(--rl-subtle);
+    color: var(--rl-muted);
+    font-size: 0.75rem;
+}
+
+.rl-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+
+.rl-panel {
+    border: 1px solid var(--rl-border);
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+    margin: 0.75rem 0;
+    background: var(--rl-surface);
+}
+
+.rl-panel h2 {
+    font-size: 1.1rem;
+    margin: 0 0 0.5rem;
+}
+
+.rl-form {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.5rem 0.75rem;
+    align-items: center;
+}
+
+.rl-form > .rl-hint, .rl-form > .rl-error {
+    grid-column: 1 / -1;
+}
+
+.rl-form > .rz-textbox, .rl-form > .rz-textarea, .rl-form > .rz-dropdown {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.rl-report {
+    white-space: pre-wrap;
+    font-size: 0.8rem;
+    max-height: 24rem;
+    overflow: auto;
+    background: var(--rl-bar);
+    padding: 0.5rem;
+}
+
+/* ---- Dashboard (F-02, F-06) ---- */
+
+.rl-dashboard, .rl-settings {
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 1rem;
+}
+
+.rl-dashboard-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+}
+
+.rl-dashboard-header h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    flex: 1 1 auto;
+}
+
+.rl-continue {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    order: 3;
+}
+
+.rl-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+/* A card is one link (stretched over the whole card) plus the "What's inside" toggle, which sits above it. */
+.rl-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--rl-border);
+    border-radius: 0.5rem;
+    background: var(--rl-surface);
+    align-self: start;
+}
+
+.rl-card-link {
+    color: inherit;
+    text-decoration: none;
+}
+
+.rl-card-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.rl-card:hover, .rl-card:focus-within {
+    border-color: var(--rl-accent);
+    box-shadow: 0 1px 4px var(--rl-shadow);
+}
+
+.rl-card.archived {
+    opacity: 0.7;
+}
+
+.rl-card-name {
+    font-weight: 600;
+    font-size: 1.1rem;
+}
+
+.rl-card-description {
+    color: var(--rl-muted);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.rl-card-meta {
+    font-size: 0.85rem;
+    color: var(--rl-muted);
+}
+
+.rl-card-words {
+    font-size: 0.9rem;
+}
+
+.rl-card-toggle {
+    position: relative;
+    z-index: 1;
+    align-self: flex-start;
+    border: none;
+    background: none;
+    color: var(--rl-accent);
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.2rem 0;
+    cursor: pointer;
+}
+
+.rl-card-types {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    font-size: 0.9rem;
+}
+
+.rl-card-types li {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.rl-type-swatch {
+    flex: none;
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 0.2rem;
+    border: 1px solid var(--rl-border);
+}
+
+.rl-muted {
+    color: var(--rl-muted);
+}
+
+/* A checkbox and its label wrap as one. */
+.rl-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    white-space: nowrap;
+}
+
+.rl-app-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    margin-top: 2rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--rl-border);
+    font-size: 0.85rem;
+}
+
+.rl-info-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.rl-info-row > .rl-label, .rl-info-row > label {
+    white-space: nowrap;
+}
+
+.rl-path {
+    font-family: ui-monospace, Consolas, monospace;
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+
+/* ---- Universe shell ---- */
+
+.rl-topbar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: var(--rl-topbar-height);
+    padding: 0 0.75rem;
+    border-bottom: 1px solid var(--rl-border);
+    background: var(--rl-bar);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+}
+
+.rl-universe-menu, .rl-menu, .rl-bottom-more {
+    position: relative;
+}
+
+.rl-universe-name {
+    border: none;
+    background: none;
+    font: inherit;
+    font-weight: 600;
+    font-size: 1.05rem;
+    cursor: pointer;
+    padding: 0.3rem 0.5rem;
+    white-space: nowrap;
+    max-width: 40vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rl-view-tabs {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    margin-left: 0.5rem;
+}
+
+.rl-view-tab {
+    padding: 0.45rem 0.8rem;
+    border-radius: 0.3rem 0.3rem 0 0;
+    color: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+    border-bottom: 3px solid transparent;
+}
+
+.rl-view-tab.active {
+    border-bottom-color: var(--rl-accent);
+    font-weight: 600;
+}
+
+.rl-popup {
+    position: absolute;
+    z-index: 50;
+    background: var(--rl-surface);
+    border: 1px solid var(--rl-border);
+    border-radius: 0.4rem;
+    box-shadow: 0 4px 14px var(--rl-shadow);
+    padding: 0.4rem;
+}
+
+.rl-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+}
+
+.rl-menu-items {
+    display: flex;
+    flex-direction: column;
+    min-width: 12rem;
+    top: 100%;
+    left: 0;
+}
+
+.rl-menu .rl-menu-items {
+    left: auto;
+    right: 0;
+}
+
+.rl-menu-item, .rl-menu-items .rz-button.rl-menu-item {
+    display: block;
+    text-align: left;
+    justify-content: flex-start;
+    border: none;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-decoration: none;
+    padding: 0.45rem 0.6rem;
+    cursor: pointer;
+    border-radius: 0.25rem;
+}
+
+.rl-menu-item:hover {
+    background: var(--rl-hover);
+}
+
+.rl-bottom-tabs {
+    display: none;
+}
+
+.rl-view {
+    height: calc(100vh - var(--rl-topbar-height));
+    display: flex;
+    position: relative;
+}
+
+.rl-splitter {
+    width: 100%;
+    height: 100%;
+}
+
+.rl-list-pane, .rl-side-pane {
+    height: 100%;
+    overflow: auto;
+    box-sizing: border-box;
+}
+
+.rl-list-pane {
+    padding: 0.5rem;
+    flex: 1 1 auto;
+}
+
+.rl-create {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0.75rem 0;
+}
+
+/* ---- Sub-tabs and the reference filter (TabbedLists, F-20, F-23) ---- */
+
+.rl-subtabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--rl-border);
+    margin-bottom: 0.5rem;
+    min-height: 2.5rem;
+}
+
+/* The sub-tabs scroll sideways when they don't fit; the filter stays visible at the end of the row. */
+.rl-subtab-list {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.rl-subtabs.small {
+    min-height: 0;
+}
+
+.rl-subtab {
+    border: none;
+    background: none;
+    font: inherit;
+    padding: 0.45rem 0.75rem;
+    cursor: pointer;
+    white-space: nowrap;
+    border-bottom: 3px solid transparent;
+}
+
+.rl-subtab.active {
+    border-bottom-color: var(--rl-accent);
+    font-weight: 600;
+}
+
+.rl-filter {
+    margin-left: auto;
+    flex: none;
+    padding: 0.15rem;
+    border-radius: 0.35rem;
+}
+
+.rl-filter.active {
+    background: goldenrod; /* F-23.2 */
+}
+
+/* ---- Rows: tree and grid (F-10.2, F-21.1, F-71) ---- */
+
+.rl-tag {
+    flex: none;
+    vertical-align: middle;
+    filter: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.6)); /* so a white tag shows on a white row */
+}
+
+.rl-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.15rem 0.3rem;
+    border-radius: 0.25rem;
+    min-height: 1.6rem;
+    width: 100%;
+}
+
+.rl-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rl-row .rl-name {
+    white-space: nowrap;
+    flex: 0 1 auto;
+}
+
+.rl-description {
+    color: var(--rl-muted);
+    font-style: italic;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rl-row .rl-description {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* The tree shows the app's selection (which follows the URL), not Radzen's own. */
+.rl-tree .rz-treenode-content-selected, .rl-tree .rz-treenode-content.rz-state-focused {
+    background: none;
+    box-shadow: none;
+}
+
+.rl-tree .rz-treenode-content {
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.rl-row.selected {
+    outline: 2px solid var(--rl-accent);
+    outline-offset: -2px;
+}
+
+.rl-row.selected:not([style*="background"]) {
+    background: var(--rl-selected);
+}
+
+.rl-handle {
+    cursor: grab;
+    color: var(--rl-handle);
+    display: inline-flex;
+    touch-action: none;
+}
+
+.rl-write {
+    margin-left: auto;
+    border: none;
+    background: none;
+    cursor: pointer;
+    padding: 0 0.3rem;
+}
+
+.dragging, .dragging * {
+    cursor: grabbing !important;
+    user-select: none;
+}
+
+.is-dragged {
+    opacity: 0.45;
+}
+
+/* Drop zones (F-13.3): top 30% before, bottom 30% after, the middle into. Green when allowed, red when not. */
+.rl-zone {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 30%;
+    z-index: 2;
+}
+
+.rl-zone.before {
+    top: 0;
+}
+
+.rl-zone.after {
+    bottom: 0;
+}
+
+.rl-zone.drop-valid.before {
+    box-shadow: inset 0 3px 0 var(--rl-valid);
+}
+
+.rl-zone.drop-valid.after {
+    box-shadow: inset 0 -3px 0 var(--rl-valid);
+}
+
+.rl-zone.drop-invalid, .rl-row-zone.drop-invalid {
+    background: rgba(198, 40, 40, 0.25);
+}
+
+.rl-row.drop-valid {
+    outline: 2px solid var(--rl-valid);
+}
+
+.rl-row.drop-invalid {
+    background: rgba(198, 40, 40, 0.25) !important;
+}
+
+.rl-grid {
+    display: flex;
+    flex-direction: column;
+}
+
+.rl-grid-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.5rem 2.5rem minmax(8rem, 1fr) 2fr;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0.4rem;
+    border-bottom: 1px solid var(--rl-line);
+    cursor: pointer;
+}
+
+.rl-grid.with-type .rl-grid-row {
+    grid-template-columns: 1.5rem 2.5rem 8rem minmax(8rem, 1fr) 2fr;
+}
+
+.rl-grid-head {
+    font-weight: 600;
+    cursor: default;
+    color: var(--rl-muted);
+    font-size: 0.85rem;
+}
+
+.rl-grid-row.selected {
+    outline: 2px solid var(--rl-accent);
+    outline-offset: -2px;
+}
+
+.rl-row-zone {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 50%;
+    z-index: 2;
+}
+
+.rl-row-zone.before {
+    top: 0;
+}
+
+.rl-row-zone.after {
+    bottom: 0;
+}
+
+.rl-row-zone.drop-valid.before {
+    box-shadow: inset 0 3px 0 var(--rl-valid);
+}
+
+.rl-row-zone.drop-valid.after {
+    box-shadow: inset 0 -3px 0 var(--rl-valid);
+}
+
+/* ---- Side panel ---- */
+
+.rl-side {
+    padding: 0 0.75rem 1.5rem;
+}
+
+.rl-side-empty {
+    padding-top: 1rem;
+}
+
+.rl-side-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 -0.75rem 0.5rem;
+    padding: 0.5rem 0.75rem;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--rl-header);
+}
+
+.rl-side-title {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.rl-side-type {
+    font-size: 0.75rem;
+    opacity: 0.8;
+}
+
+.rl-side-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rl-breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    font-size: 0.85rem;
+    color: var(--rl-muted);
+    margin-bottom: 0.5rem;
+}
+
+.rl-crumb {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--rl-accent);
+    cursor: pointer;
+    font: inherit;
+}
+
+.rl-write-button {
+    margin: 0.25rem 0 0.75rem;
+}
+
+.rl-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.rl-editor-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rl-editor-name {
+    flex: 1 1 auto;
+}
+
+.rl-editor-description {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.rl-tag-picker {
+    position: relative;
+}
+
+.rl-tag-button {
+    border: 1px solid var(--rl-border);
+    border-radius: 0.3rem;
+    background: var(--rl-surface);
+    padding: 0.3rem;
+    cursor: pointer;
+    display: inline-flex;
+}
+
+.rl-tag-popup {
+    top: 110%;
+    left: 0;
+    width: 17rem;
+}
+
+.rl-tag-section {
+    margin-bottom: 0.4rem;
+}
+
+.rl-label {
+    font-size: 0.8rem;
+    color: var(--rl-muted);
+}
+
+.rl-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem;
+}
+
+.rl-swatch {
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 1px solid var(--rl-border);
+    border-radius: 0.2rem;
+    background: #fff; /* tag colors are shown on white in every theme */
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.rl-swatch.selected {
+    outline: 2px solid var(--rl-accent);
+    outline-offset: 1px;
+}
+
+.rl-documents h3, .rl-link-section h3 {
+    font-size: 0.95rem;
+    margin: 0.75rem 0 0.3rem;
+}
+
+.rl-document-row, .rl-link-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.15rem 0;
+}
+
+.rl-document-row .rl-name, .rl-link-row .rl-name {
+    flex: 1 1 auto;
+}
+
+/* Documents read as a list of files: a document icon, and the name opens it. */
+.rl-document-row {
+    padding: 0.2rem 0.3rem;
+    border-radius: 0.25rem;
+}
+
+.rl-document-row:hover {
+    background: var(--rl-hover);
+}
+
+.rl-document-icon {
+    color: var(--rl-muted);
+    font-size: 1.15rem;
+}
+
+.rl-document-open {
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.rl-document-open:hover {
+    text-decoration: underline;
+}
+
+.rl-section-toggle {
+    border: none;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    padding: 0;
+}
+
+.rl-link-lists {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+}
+
+.rl-link-lists h4 {
+    margin: 0.3rem 0;
+    font-size: 0.85rem;
+    color: var(--rl-muted);
+}
+
+/* Move buttons (F-13) are for touch: a coarse pointer has no drag-drop. Desktop drags instead. */
+.rl-move-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0.5rem 0;
+}
+
+.rl-move-into {
+    display: flex;
+    gap: 0.35rem;
+}
+
+@media (pointer: fine) {
+    .rl-touch-only {
+        display: none;
+    }
+}
+
+@media (pointer: coarse) {
+    .rl-row .rl-handle {
+        display: none;
+    }
+
+    /* In the grid the handle keeps its column, so the cells stay in theirs. */
+    .rl-grid .rl-handle {
+        visibility: hidden;
+    }
+}
+
+/* ---- Settings (Q-14) ---- */
+
+.rl-palette {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    gap: 0.5rem;
+}
+
+.rl-palette-slot {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.rl-palette-number {
+    width: 1rem;
+    color: var(--rl-muted);
+}
+
+.rl-palette-slot input[type=color] {
+    width: 2.5rem;
+    height: 2rem;
+    border: 1px solid var(--rl-border);
+    padding: 0;
+    background: none;
+}
+
+/* ---- Medium (600-1023px): the side panel is a drawer over the list ---- */
+
+.rl-drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.25);
+    z-index: 25;
+}
+
+.rl-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(32rem, 85%);
+    background: var(--rl-bg);
+    overflow: auto;
+    z-index: 30;
+    box-shadow: -4px 0 14px var(--rl-shadow);
+}
+
+/* ---- Narrow (< 600px): one pane at a time, view tabs at the bottom ---- */
+
+@media (max-width: 599.98px) {
+    .rl-view-tabs {
+        display: none;
+    }
+
+    .rl-universe-name {
+        max-width: 70vw;
+    }
+
+    .rl-view {
+        height: calc(100vh - var(--rl-topbar-height) - var(--rl-bottom-height));
+    }
+
+    .layout-narrow .rl-drawer {
+        width: 100%;
+        box-shadow: none;
+    }
+
+    .layout-narrow .rl-drawer-backdrop {
+        display: none;
+    }
+
+    .rl-bottom-tabs {
+        display: flex;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: var(--rl-bottom-height);
+        border-top: 1px solid var(--rl-border);
+        background: var(--rl-bar);
+        z-index: 35;
+    }
+
+    .rl-bottom-tab {
+        flex: 1 1 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.1rem;
+        font-size: 0.7rem;
+        color: inherit;
+        text-decoration: none;
+        border: none;
+        background: none;
+        min-width: 0;
+    }
+
+    .rl-bottom-tab span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 100%;
+    }
+
+    .rl-bottom-tab.active {
+        color: var(--rl-accent);
+        font-weight: 600;
+    }
+
+    .rl-bottom-more {
+        flex: 1 1 0;
+        display: flex;
+    }
+
+    .rl-more-items {
+        bottom: 100%;
+        top: auto;
+        right: 0;
+        left: auto;
+    }
+
+    .rl-col-description {
+        display: none;
+    }
+
+    .rl-grid-row, .rl-grid.with-type .rl-grid-row {
+        grid-template-columns: 1.5rem 2rem 1fr;
+    }
+
+    .rl-grid.with-type .rl-grid-row {
+        grid-template-columns: 1.5rem 2rem 6rem 1fr;
+    }
+
+    .rl-form {
+        grid-template-columns: 1fr;
+    }
+
+    .rl-link-lists {
+        grid-template-columns: 1fr;
+    }
+}

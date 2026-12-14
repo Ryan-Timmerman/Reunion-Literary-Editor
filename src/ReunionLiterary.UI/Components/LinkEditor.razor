@@ -1,0 +1,122 @@
+@* Links between nodes through one reference type (F-24): from a person, the books it appears in; from a
+   book, the people (and other types) it features, one tab per type (F-24.2). "Added" and "Not added"
+   lists; + adds a link, a two-click ⌦ removes it (F-24.1). *@
+@inject ReferenceService References
+@inject UiWrites Writes
+
+<div class="rl-links">
+    @if (Kind.OtherTypes.Count > 1)
+    {
+        <div class="rl-subtabs small">
+            @foreach (var type in Kind.OtherTypes)
+            {
+                <button type="button" class="rl-subtab @(type.Id == _typeId ? "active" : "")" @onclick="() => _typeId = type.Id">@type.PluralName</button>
+            }
+        </div>
+    }
+    @if (_links is null)
+    {
+        <p class="rl-hint">Loading…</p>
+    }
+    else
+    {
+        var others = Model.NodesOfTypes([_typeId]);
+        var linked = _links.ToDictionary(l => Other(l), l => l);
+        <div class="rl-link-lists">
+            <div>
+                <h4>Added</h4>
+                @foreach (var other in others.Where(o => linked.ContainsKey(o.NodeId)))
+                {
+                    <div class="rl-link-row">
+                        <TagIcon Tag="other.Tag" Model="Model" />
+                        <span class="rl-name">@other.Name</span>
+                        @if (!ReadOnly)
+                        {
+                            <ConfirmButton Text="⌦" ConfirmText="Remove?" Size="ButtonSize.ExtraSmall" Title="Remove the link"
+                                           OnConfirm="() => RemoveAsync(linked[other.NodeId])" />
+                        }
+                    </div>
+                }
+                @if (!others.Any(o => linked.ContainsKey(o.NodeId)))
+                {
+                    <p class="rl-hint">None.</p>
+                }
+            </div>
+            @if (!ReadOnly)
+            {
+                <div>
+                    <h4>Not added</h4>
+                    @foreach (var other in others.Where(o => !linked.ContainsKey(o.NodeId)))
+                    {
+                        <div class="rl-link-row">
+                            <TagIcon Tag="other.Tag" Model="Model" />
+                            <span class="rl-name">@other.Name</span>
+                            <RadzenButton Text="+" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" title="Add the link" Click="() => AddAsync(other)" />
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+    @if (_error is not null)
+    {
+        <p class="rl-error">@_error</p>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<ReferenceSnapshot>? _links;
+    private Guid _typeId;
+    private string? _error;
+    private Guid _loadedFor;
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    [Parameter, EditorRequired] public NodeSnapshot Node { get; set; } = default!;
+
+    [Parameter, EditorRequired] public LinkKind Kind { get; set; } = default!;
+
+    [Parameter] public bool ReadOnly { get; set; }
+
+    /// <summary>Raised after a link changed, so the view can refresh its filter (F-23).</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_typeId == Guid.Empty || Kind.OtherTypes.All(t => t.Id != _typeId))
+        {
+            _typeId = Kind.OtherTypes[0].Id;
+        }
+
+        if (_loadedFor != Node.NodeId)
+        {
+            _loadedFor = Node.NodeId;
+            await LoadAsync();
+        }
+    }
+
+    private Guid Other(ReferenceSnapshot link) => Kind.IsForward ? link.TargetNodeId : link.SourceNodeId;
+
+    private async Task LoadAsync()
+    {
+        var all = Kind.IsForward ? await References.GetOutgoingAsync(Node.NodeId) : await References.GetIncomingAsync(Node.NodeId);
+        _links = [.. all.Where(r => r.ReferenceTypeId == Kind.ReferenceType.Id && r.ValidTo is null)
+            .GroupBy(Other).Select(g => g.First())];
+    }
+
+    private async Task AddAsync(NodeSnapshot other)
+    {
+        await RunAsync(() => Kind.IsForward
+            ? References.AddAsync(Node.NodeId, other.NodeId, Kind.ReferenceType.Id)
+            : References.AddAsync(other.NodeId, Node.NodeId, Kind.ReferenceType.Id));
+    }
+
+    private Task RemoveAsync(ReferenceSnapshot link) => RunAsync(() => References.RemoveAsync(link.Id));
+
+    private async Task RunAsync(Func<Task> write)
+    {
+        _error = await Writes.RunAsync(write);
+        await LoadAsync();
+        await OnChanged.InvokeAsync();
+    }
+}
