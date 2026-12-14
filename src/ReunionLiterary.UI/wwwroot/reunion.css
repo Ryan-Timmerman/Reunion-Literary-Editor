@@ -659,6 +659,32 @@ html, body {
     padding-bottom: 0;
 }
 
+/* Radzen's tree is an inline-block and its label shrinks to its text, so the row's "100%" has nothing definite to
+   measure and engines disagree (WebView2 draws the rows at the left, WebKitGTK does not). Make the tree a left-aligned
+   block and let the label take the width that is left, so the rows measure the same everywhere. */
+.rl-tree .rz-tree {
+    display: block;
+    width: 100%;
+    text-align: left;
+}
+
+.rl-tree .rz-treenode-content .rz-treenode-label {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The expander keeps its width. A flex item shrinks with the overflow, in proportion to its size, so in a narrow
+   window the expander of a row with a long name or description shrank more than the others and the rows' handles,
+   tags and names no longer lined up. Only the label (whose description is cut with "…") gives way. */
+.rl-tree .rz-tree-toggler {
+    flex: none;
+}
+
+/* A row takes the focus only to scroll into view; it has its own selection outline. */
+.rl-row:focus {
+    outline: none;
+}
+
 .rl-row.selected {
     outline: 2px solid var(--rl-accent);
     outline-offset: -2px;
@@ -1159,5 +1185,619 @@ html, body {
 
     .rl-link-lists {
         grid-template-columns: 1fr;
+    }
+}
+
+/* ---- Documents (Phase 5): the editor page, references, history, dialogs ---- */
+
+/* Links that open a document look like the buttons they replace on the desktop apps. */
+a.rl-name, a.rl-write, a.rl-write-link, a.rl-write-button, a.rl-button-link {
+    color: inherit;
+    text-decoration: none;
+}
+
+.rl-write-link, .rl-button-link, a.rl-write-button, button.rl-write-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--rl-border);
+    border-radius: 0.3rem;
+    background: var(--rl-surface);
+    color: var(--rl-text);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+a.rl-write-button, button.rl-write-button {
+    padding: 0.4rem 0.9rem;
+    font-size: 0.95rem;
+}
+
+.rl-write-link:hover, .rl-button-link:hover, a.rl-write-button:hover, button.rl-write-button:hover {
+    background: var(--rl-hover);
+}
+
+.rl-document-row .rl-write-link {
+    margin-left: 0.25rem;
+}
+
+.rl-rename {
+    border: none;
+    background: none;
+    padding: 0 0.2rem;
+    cursor: pointer;
+    color: var(--rl-muted);
+    opacity: 0;
+}
+
+.rl-document-row:hover .rl-rename, .rl-rename:focus-visible {
+    opacity: 1;
+}
+
+@media (pointer: coarse) {
+    .rl-rename {
+        opacity: 1;
+    }
+}
+
+.rl-document-rename {
+    flex: 1 1 auto;
+    min-width: 6rem;
+    font: inherit;
+    padding: 0.1rem 0.3rem;
+    background: var(--rl-surface);
+    color: var(--rl-text);
+    border: 1px solid var(--rl-accent);
+    border-radius: 0.25rem;
+}
+
+.rl-topbar-tools {
+    display: flex;
+    margin-left: auto;
+}
+
+/* Dialogs */
+.rl-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    z-index: 200;
+}
+
+.rl-modal {
+    position: fixed;
+    top: 10vh;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(36rem, 94vw);
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--rl-surface);
+    color: var(--rl-text);
+    border: 1px solid var(--rl-border);
+    border-radius: 0.5rem;
+    box-shadow: 0 8px 28px var(--rl-shadow);
+    z-index: 201;
+    outline: none;
+}
+
+.rl-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--rl-border);
+}
+
+.rl-modal-header h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rl-modal-body {
+    padding: 0.75rem;
+    overflow: auto;
+}
+
+.rl-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-top: 1px solid var(--rl-border);
+}
+
+/* Type-ahead picker (F-104) */
+.rl-picker {
+    position: relative;
+}
+
+.rl-picker-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.45rem 0.6rem;
+    font: inherit;
+    background: var(--rl-surface);
+    color: var(--rl-text);
+    border: 1px solid var(--rl-border);
+    border-radius: 0.3rem;
+}
+
+.rl-picker-list {
+    list-style: none;
+    margin: 0.25rem 0 0;
+    padding: 0;
+    border: 1px solid var(--rl-border);
+    border-radius: 0.3rem;
+    background: var(--rl-surface);
+    max-height: 40vh;
+    overflow: auto;
+}
+
+.rl-picker-list li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.6rem;
+    cursor: pointer;
+}
+
+.rl-picker-list li.active {
+    background: var(--rl-selected);
+}
+
+.rl-picker-color {
+    width: 0.7rem;
+    height: 0.7rem;
+    border-radius: 50%;
+    flex: none;
+}
+
+.rl-picker-none {
+    color: var(--rl-danger);
+    margin: 0.25rem 0;
+}
+
+.rl-quick-picked {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.rl-quick-preview {
+    min-height: 2rem;
+    border: 1px solid var(--rl-border);
+    border-radius: 0.3rem;
+}
+
+.rl-select {
+    padding: 0.4rem;
+    font: inherit;
+    background: var(--rl-surface);
+    color: var(--rl-text);
+    border: 1px solid var(--rl-border);
+    border-radius: 0.3rem;
+}
+
+/* The document page */
+.rl-doc {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    box-sizing: border-box;
+    padding: 0.75rem 1rem 1rem;
+}
+
+.rl-doc-top {
+    margin-bottom: 0.5rem;
+}
+
+.rl-doc-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rl-doc-title {
+    flex: 1 1 14rem;
+    min-width: 0;
+    font: inherit;
+    font-size: 1.35rem;
+    font-weight: 600;
+    padding: 0.2rem 0.4rem;
+    color: var(--rl-text);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 0.3rem;
+}
+
+.rl-doc-title:hover, .rl-doc-title:focus {
+    border-color: var(--rl-border);
+    background: var(--rl-surface);
+    outline: none;
+}
+
+.rl-crumb-type {
+    color: var(--rl-muted);
+}
+
+.rl-doc-error {
+    margin: 0.25rem 0;
+}
+
+.rl-doc-body {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    gap: 1rem;
+    min-height: 0;
+}
+
+.rl-doc-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.rl-hidden {
+    display: none;
+}
+
+/* The page-width column the text sits in (F-41). */
+.rl-doc-page {
+    width: 100%;
+    max-width: 52rem;
+    margin: 0 auto;
+    box-sizing: border-box;
+}
+
+.rl-html-editor {
+    width: 100%;
+}
+
+.rl-doc-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    align-items: center;
+    max-width: 52rem;
+    width: 100%;
+    margin: 0.5rem auto 0;
+    box-sizing: border-box;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--rl-border);
+    border-radius: 0.3rem;
+    background: var(--rl-bar);
+    font-size: 0.85rem;
+    color: var(--rl-muted);
+}
+
+.rl-doc-status strong {
+    color: var(--rl-text);
+}
+
+.rl-delta {
+    color: var(--rl-muted);
+}
+
+.rl-doc-saved {
+    margin-left: auto;
+}
+
+.rl-doc-refs {
+    flex: 0 0 22rem;
+    max-width: 30%;
+    min-width: 16rem;
+    overflow: auto;
+    border-left: 1px solid var(--rl-border);
+    padding: 0 0.5rem 0 0.75rem;
+}
+
+.rl-doc-refs.rl-drawer {
+    padding: 0.75rem;
+    max-width: none;
+    flex: none;
+}
+
+.layout-narrow .rl-doc-refs {
+    flex: 1 1 auto;
+    max-width: none;
+    border-left: none;
+    padding: 0;
+}
+
+.rl-refs-collapse {
+    float: right;
+}
+
+.rl-doc-refs-strip {
+    flex: 0 0 2.2rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    border-left: 1px solid var(--rl-border);
+    color: var(--rl-muted);
+}
+
+.rl-doc-tabs {
+    /* .rl-subtab-list grows in a row; the page is a column, where that basis would be a height. */
+    flex: none;
+    margin-bottom: 0.5rem;
+    border-bottom: 1px solid var(--rl-border);
+}
+
+.rl-draft-offer, .rl-conflict {
+    max-width: 52rem;
+    margin: 0.5rem auto 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--rl-border);
+    border-left: 4px solid var(--rl-accent);
+    border-radius: 0.3rem;
+    background: var(--rl-warning-bg);
+}
+
+.rl-draft-offer h2, .rl-conflict h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1.05rem;
+}
+
+.rl-conflict-columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin: 0.5rem 0 0.75rem;
+}
+
+.layout-narrow .rl-conflict-columns, .layout-medium .rl-conflict-columns {
+    grid-template-columns: 1fr;
+}
+
+.rl-conflict-columns h3 {
+    margin: 0 0 0.25rem;
+    font-size: 0.95rem;
+}
+
+.rl-conflict-text {
+    max-height: 18rem;
+    overflow: auto;
+    padding: 0.5rem;
+    background: var(--rl-surface);
+    border: 1px solid var(--rl-border);
+    border-radius: 0.3rem;
+}
+
+.rl-diff {
+    white-space: pre-wrap;
+    line-height: 1.6;
+}
+
+ins {
+    background: color-mix(in srgb, var(--rl-valid) 25%, transparent);
+    text-decoration: none;
+}
+
+del {
+    background: color-mix(in srgb, var(--rl-danger) 22%, transparent);
+}
+
+.rl-rendered {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+/* References and backlinks (F-50-F-52) */
+.rl-refs h3 {
+    font-size: 0.95rem;
+    margin: 0.75rem 0 0.4rem;
+}
+
+.rl-ref-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.rl-ref-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.2rem 0;
+}
+
+.rl-ref-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.rl-ref-badge {
+    flex: none;
+    padding: 0 0.45rem;
+    border-radius: 0.6rem;
+    font-size: 0.72rem;
+    color: #1b1b1b;
+}
+
+/* A reference to a document is drawn darker than one to an object (F-50.1). */
+.rl-ref-badge.document {
+    filter: brightness(0.78) saturate(1.2);
+}
+
+.rl-ref-add {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+
+.rl-ref-pending {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.rl-ref-pending span {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rl-suggest-list {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+}
+
+.rl-suggest-list li {
+    padding: 0.2rem 0;
+}
+
+/* History (F-47) */
+.rl-history {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    padding: 0.75rem 1rem 1rem;
+}
+
+.rl-history-body {
+    display: grid;
+    /* The list takes the width its table needs (up to half), so the table never runs under the detail. */
+    grid-template-columns: fit-content(50%) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+}
+
+.rl-history-body > :first-child {
+    min-width: 0;
+    overflow-x: auto;
+}
+
+.layout-narrow .rl-history-body, .layout-medium .rl-history-body {
+    grid-template-columns: 1fr;
+}
+
+.rl-history-list {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.rl-history-list th {
+    text-align: left;
+    padding: 0.3rem 0.5rem;
+    border-bottom: 2px solid var(--rl-border);
+}
+
+.rl-history-list td {
+    padding: 0.3rem 0.5rem;
+    border-bottom: 1px solid var(--rl-line);
+    vertical-align: middle;
+}
+
+.rl-history-list tbody tr {
+    cursor: pointer;
+}
+
+.rl-history-list tbody tr:hover {
+    background: var(--rl-hover);
+}
+
+.rl-history-list tbody tr.selected {
+    background: var(--rl-selected);
+}
+
+.rl-history-list tr.has-label .rl-version {
+    background: var(--rl-warning-bg);
+    font-weight: 600;
+}
+
+.rl-link-button {
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    color: var(--rl-accent);
+    cursor: pointer;
+}
+
+.rl-changes-bar {
+    display: flex;
+    width: 6rem;
+    height: 0.6rem;
+    border-radius: 0.3rem;
+    overflow: hidden;
+    background: var(--rl-subtle);
+}
+
+.rl-changes-bar .unchanged {
+    background: var(--rl-border);
+}
+
+.rl-changes-bar .added {
+    background: var(--rl-valid);
+}
+
+.rl-changes-bar .removed {
+    background: var(--rl-danger);
+}
+
+.rl-history-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.rl-version-input {
+    flex: 1 1 14rem;
+    padding: 0.3rem 0.5rem;
+    font: inherit;
+    background: var(--rl-surface);
+    color: var(--rl-text);
+    border: 1px solid var(--rl-border);
+    border-radius: 0.3rem;
+}
+
+.rl-history-detail .rl-doc-page {
+    margin: 0.5rem 0 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--rl-border);
+    border-radius: 0.3rem;
+    background: var(--rl-surface);
+    max-height: 70vh;
+    overflow: auto;
+}
+
+@media (max-width: 599.98px) {
+    .rl-doc, .rl-history {
+        padding-bottom: calc(var(--rl-bottom-height) + 0.5rem);
+    }
+
+    .rl-doc-saved {
+        margin-left: 0;
     }
 }

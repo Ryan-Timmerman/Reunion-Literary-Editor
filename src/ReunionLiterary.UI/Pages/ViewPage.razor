@@ -86,7 +86,24 @@ else
 
     private static string Percent(double value) => $"{value.ToString("0.#", CultureInfo.InvariantCulture)}%";
 
-    protected override void OnInitialized() => Session.LayoutChanged += OnLayoutChanged;
+    protected override void OnInitialized()
+    {
+        Session.LayoutChanged += OnLayoutChanged;
+        Session.UniverseChanged += OnUniverseChanged;
+    }
+
+    // Quick add created something (F-25.3): the lists reload.
+    private void OnUniverseChanged(Guid universeId)
+    {
+        if (universeId == UniverseId)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await ReloadAsync();
+                StateHasChanged();
+            });
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -98,6 +115,7 @@ else
                 _model = await Loader.LoadAsync(UniverseId);
                 _loadedUniverse = UniverseId;
                 _loadedView = null;
+                Session.CurrentUniverse = UniverseId;
                 await Writes.TrySetPreferenceAsync(PreferenceKeys.LastUniverseId, UniverseId.ToString("D"));
             }
         }
@@ -164,7 +182,7 @@ else
         {
             case ViewKind.Tree:
                 <NodeTree Model="model" View="view" Selected="_selected" Expanded="Session.Expanded(UniverseId, view.Key)" Drag="_drag"
-                          OnSelect="SelectAsync" OnMove="MoveAsync" OnWrite="WriteAsync" />
+                          OnSelect="SelectAsync" OnMove="MoveAsync" />
                 @CreateButtons(model.TopLevelChoices(view))
                 break;
 
@@ -250,7 +268,7 @@ else
         {
             <SidePanel Model="_model!" Node="node" Editor="_editor" IsTree="IsTree" Layout="Session.Layout" IsVisible="VisibleInList"
                        OnApply="ApplyAsync" OnClose="@(Session.Layout == LayoutMode.Wide ? default : EventCallback.Factory.Create(this, CloseDetailAsync))"
-                       OnSelect="SelectAsync" OnDelete="DeleteAsync" OnWrite="WriteAsync" OnMove="MoveAsync" OnCreate="CreateAsync" OnLinksChanged="ReloadAsync" />
+                       OnSelect="SelectAsync" OnDelete="DeleteAsync" OnRename="RenameDocumentAsync" OnMove="MoveAsync" OnCreate="CreateAsync" OnLinksChanged="ReloadAsync" />
         }
         else
         {
@@ -600,14 +618,18 @@ else
         }
     }
 
-    private Task WriteAsync(NodeSnapshot document)
+    /// <summary>Renames a planning document from the documents panel (F-40.2); its description and tag stay as they are.</summary>
+    private async Task RenameDocumentAsync((NodeSnapshot Document, string Name) rename)
     {
-        // The document editor (F-41) is Phase 5; IDocumentOpener will open it here.
-        Notifications.Notify(NotificationSeverity.Info, "Not available yet", $"Writing “{document.Name}” comes with the document editor, in the next version.", TimeSpan.FromSeconds(6));
-        return Task.CompletedTask;
+        var current = _model!.Node(rename.Document.NodeId) ?? rename.Document;
+        await RunAsync(() => Nodes.EditAsync(current.RevisionId, new NodeEdit(rename.Name, current.Description, current.Tag)));
     }
 
     private void OnLayoutChanged() => _ = InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Session.LayoutChanged -= OnLayoutChanged;
+    public void Dispose()
+    {
+        Session.LayoutChanged -= OnLayoutChanged;
+        Session.UniverseChanged -= OnUniverseChanged;
+    }
 }

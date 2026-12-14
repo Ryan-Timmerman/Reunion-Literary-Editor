@@ -1,0 +1,45 @@
+@* The conflict screen (W-04.5): a save was refused because someone saved a newer version. It names who, shows their
+   version next to what the user changed (the history diff, F-47), and offers: keep editing and merge by hand, save
+   over theirs, or take theirs. Nothing is lost: the user's text was put in their draft before this showed. *@
+<section class="rl-conflict" role="alert">
+    <h2>@Who saved a newer version @When</h2>
+    <p>
+        Your changes weren't saved, so nothing of theirs was overwritten. Your text is kept as your draft.
+        Copy what you want from their version into yours, then save, or choose one of the options below.
+    </p>
+    <div class="rl-conflict-columns">
+        <div>
+            <h3>Their version</h3>
+            <div class="rl-conflict-text rl-rendered">@((MarkupString)Theirs.ContentHtml)</div>
+        </div>
+        <div>
+            <h3>What you changed <span class="rl-hint">(<ins>added</ins> to or <del>removed</del> from theirs)</span></h3>
+            <div class="rl-conflict-text rl-diff">@((MarkupString)Changes.Html)</div>
+        </div>
+    </div>
+    <div class="rl-actions">
+        <RadzenButton Text="Keep editing" Icon="edit" ButtonStyle="ButtonStyle.Primary" Click="OnKeepEditing" />
+        <ConfirmButton Text="Save mine over theirs" ConfirmText="Click again: theirs stays in History" Icon="save"
+                       Style="ButtonStyle.Warning" OnConfirm="OnSaveOver" />
+        <ConfirmButton Text="Take theirs" ConfirmText="Click again to drop my changes" Icon="undo"
+                       Style="ButtonStyle.Light" OnConfirm="OnTakeTheirs" />
+    </div>
+</section>
+
+@code {
+    /// <summary>The newer version. Its HTML was cleaned when it was saved (F-41.3), so it is shown as markup.</summary>
+    [Parameter, EditorRequired] public DocumentSnapshot Theirs { get; set; } = default!;
+
+    [Parameter, EditorRequired] public string Who { get; set; } = "Someone";
+
+    [Parameter, EditorRequired] public string When { get; set; } = "";
+
+    /// <summary>Their text to the user's text, as marked-up (encoded) words.</summary>
+    [Parameter, EditorRequired] public RevisionDiff Changes { get; set; } = default!;
+
+    [Parameter] public EventCallback OnKeepEditing { get; set; }
+
+    [Parameter] public EventCallback OnSaveOver { get; set; }
+
+    [Parameter] public EventCallback OnTakeTheirs { get; set; }
+}

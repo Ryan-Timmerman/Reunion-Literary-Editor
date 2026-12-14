@@ -1,0 +1,45 @@
+@* One row of the tree. When it becomes the selected row (from a click, a breadcrumb, a link or Back) it scrolls itself into
+   view: focusing an element does that in the browser, so it needs no script of ours. Rendering again never moves the
+   list, only a row that wasn't selected before does. *@
+<div class="rl-row @Class" style="@Style" tabindex="-1" @ref="_row"
+     @onpointerover="OnOver" @onpointerover:stopPropagation
+     @onpointerup="OnUp" @onpointerup:stopPropagation>
+    @ChildContent
+</div>
+
+@code {
+    private ElementReference _row;
+    private bool _wasSelected;
+
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public string? Style { get; set; }
+
+    /// <summary>Whether this is the selected node; a change to true scrolls the row into view.</summary>
+    [Parameter] public bool Selected { get; set; }
+
+    [Parameter] public EventCallback OnOver { get; set; }
+
+    [Parameter] public EventCallback OnUp { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var becameSelected = Selected && !_wasSelected;
+        _wasSelected = Selected;
+        if (!becameSelected)
+        {
+            return;
+        }
+
+        try
+        {
+            await _row.FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+        {
+            // Scrolling is a convenience; the selection is already shown.
+        }
+    }
+}

@@ -40,6 +40,8 @@ else
 
 // Until accounts arrive (Phase 6): one development user, who administers the server.
 var devUser = new FixedCurrentUser(settings.DevUserId, isServerAdmin: true);
+// Documents open in a new browser tab (F-42).
+builder.Services.AddScoped<IDocumentOpener, NewTabDocumentOpener>();
 builder.Services.AddReunionUi(_ => devUser);
 builder.Services.AddSingleton(new ImportOptions
 {

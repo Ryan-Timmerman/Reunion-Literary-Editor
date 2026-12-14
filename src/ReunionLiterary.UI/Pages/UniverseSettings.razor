@@ -6,6 +6,7 @@
 @inject NotificationService Notifications
 @inject UiWrites Writes
 @inject NavigationManager Navigation
+@inject SessionState Session
 
 @* Universe settings (Q-14): name and description (a universe rename, Manager), the tag palette (F-72),
    IsProtected (F-05.4: stored now; protected universes open read-only in test builds from Phase 6), and
@@ -102,6 +103,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        Session.CurrentUniverse = UniverseId;
         try
         {
             await LoadAsync();

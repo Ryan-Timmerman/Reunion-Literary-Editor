@@ -49,6 +49,27 @@ public sealed class SessionState
     /// <summary>Raised when <see cref="Theme"/> changes, so the layout can switch stylesheets.</summary>
     public event Action? ThemeChanged;
 
+    /// <summary>
+    /// The universe the page in front belongs to (set by the universe's pages), so Quick open and Quick add (F-48, F-25)
+    /// know where to look. Null on the dashboard.
+    /// </summary>
+    public Guid? CurrentUniverse { get; set; }
+
+    /// <summary>Raised to open Quick open (F-48): by its top-bar button or its shortcut.</summary>
+    public event Action? QuickOpenRequested;
+
+    /// <summary>Raised to open Quick add concept (F-25).</summary>
+    public event Action? QuickAddRequested;
+
+    /// <summary>Raised after something outside a page's own writes changed a universe (Quick add), so open lists reload (F-25.3).</summary>
+    public event Action<Guid>? UniverseChanged;
+
+    public void RequestQuickOpen() => QuickOpenRequested?.Invoke();
+
+    public void RequestQuickAdd() => QuickAddRequested?.Invoke();
+
+    public void NotifyUniverseChanged(Guid universeId) => UniverseChanged?.Invoke(universeId);
+
     /// <summary>The tree nodes expanded in a view. A node with no entry yet is expanded down to <see cref="DefaultExpandDepth"/>.</summary>
     public HashSet<Guid> Expanded(Guid universeId, string viewKey)
     {

@@ -26,6 +26,12 @@
             <a class="rl-view-tab @(view.Key == ActiveViewKey ? "active" : "")" href="@Href(view)">@view.Name</a>
         }
     </nav>
+    <div class="rl-topbar-tools">
+        <RadzenButton Icon="search" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                      title="Quick open a document (Ctrl+K)" Click="Session.RequestQuickOpen" />
+        <RadzenButton Icon="add_circle_outline" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                      title="Quick add a concept (Ctrl+Shift+K)" Click="Session.RequestQuickAdd" />
+    </div>
 </header>
 
 <nav class="rl-bottom-tabs" aria-label="Views">
@@ -55,6 +61,8 @@
 </nav>
 
 @code {
+    [Inject] private SessionState Session { get; set; } = default!;
+
     private const int MaxBottomTabs = 5;
     private bool _open;
     private bool _more;

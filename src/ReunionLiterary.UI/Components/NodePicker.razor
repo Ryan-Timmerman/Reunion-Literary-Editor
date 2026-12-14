@@ -1,0 +1,119 @@
+@* A type-ahead over nodes (F-104, F-48, F-51): a box with a list of matches by display name ("Series Stormlight - Outline"),
+   "Showing first N of M matches", and a red "No results found". Up, Down and Enter choose without the mouse. The
+   page decides what a choice does (OnPick). The matching is UniverseModel.Search, so it's plain C#. *@
+<div class="rl-picker">
+    <input class="rl-picker-input" type="search" placeholder="@Placeholder" aria-label="@Placeholder" autocomplete="off"
+           value="@_text" @oninput="OnInput" @onkeydown="OnKeyAsync" @ref="_input" />
+    @if (_text.Length > 0 || ShowWhenEmpty)
+    {
+        <ul class="rl-picker-list" role="listbox">
+            @for (var i = 0; i < _matches.Count; i++)
+            {
+                var index = i;
+                var node = _matches[i];
+                <li role="option" aria-selected="@(index == _active)" class="@(index == _active ? "active" : "")"
+                    @onclick="() => PickAsync(node)" @onmouseover="() => _active = index">
+                    @if (Model.TypeOf(node).ColorHex is { Length: > 0 } color)
+                    {
+                        <span class="rl-picker-color" style="background:@CssColors.ToCss(color)"></span>
+                    }
+                    @Model.DisplayName(node)
+                </li>
+            }
+        </ul>
+        @if (_total == 0)
+        {
+            <p class="rl-picker-none">No results found</p>
+        }
+        else if (_total > _matches.Count)
+        {
+            <p class="rl-hint">Showing first @_matches.Count of @_total matches</p>
+        }
+    }
+</div>
+
+@code {
+    private string _text = "";
+    private IReadOnlyList<NodeSnapshot> _matches = [];
+    private int _total;
+    private int _active;
+    private ElementReference _input;
+    private IEnumerable<NodeSnapshot>? _loadedAmong;
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    /// <summary>The nodes that can be chosen.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<NodeSnapshot> Among { get; set; } = [];
+
+    [Parameter] public int Max { get; set; } = 10;
+
+    [Parameter] public string Placeholder { get; set; } = "Type to search…";
+
+    /// <summary>List the first matches before anything is typed.</summary>
+    [Parameter] public bool ShowWhenEmpty { get; set; }
+
+    /// <summary>Focus the box when it first shows.</summary>
+    [Parameter] public bool AutoFocus { get; set; }
+
+    [Parameter] public EventCallback<NodeSnapshot> OnPick { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        // The choices may change under the box (a reference was added): refresh what it lists.
+        if (!ReferenceEquals(_loadedAmong, Among))
+        {
+            _loadedAmong = Among;
+            Refresh();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && AutoFocus)
+        {
+            try
+            {
+                await _input.FocusAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+            {
+                // Focus is a convenience.
+            }
+        }
+    }
+
+    private void OnInput(ChangeEventArgs e)
+    {
+        _text = e.Value?.ToString() ?? "";
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        (_matches, _total) = Model.Search(_text, Among, Max);
+        _active = 0;
+    }
+
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowDown" when _matches.Count > 0:
+                _active = (_active + 1) % _matches.Count;
+                break;
+            case "ArrowUp" when _matches.Count > 0:
+                _active = (_active - 1 + _matches.Count) % _matches.Count;
+                break;
+            case "Enter" when _active < _matches.Count:
+                await PickAsync(_matches[_active]);
+                break;
+        }
+    }
+
+    private async Task PickAsync(NodeSnapshot node)
+    {
+        await OnPick.InvokeAsync(node);
+        _text = "";
+        Refresh();
+    }
+}

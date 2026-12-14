@@ -1,0 +1,20 @@
+@* The "Changes" bar of a revision (F-47.3): how much of it is unchanged, added and removed compared with the revision
+   before. Drawn with plain CSS widths, no chart. *@
+@{
+    var (unchanged, added, removed) = Change.Shares;
+}
+<div class="rl-changes-bar" title="@Description" role="img" aria-label="@Description">
+    <span class="unchanged" style="width:@Percent(unchanged)"></span>
+    <span class="added" style="width:@Percent(added)"></span>
+    <span class="removed" style="width:@Percent(removed)"></span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RevisionDiff Change { get; set; } = default!;
+
+    private string Description => Change.IsEmpty
+        ? "No words changed"
+        : $"{Formats.Count(Change.Added, "word", "words")} added, {Formats.Count(Change.Removed, "word", "words")} removed, {Formats.Count(Change.Unchanged, "word", "words")} unchanged";
+
+    private static string Percent(double share) => (share * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
+}

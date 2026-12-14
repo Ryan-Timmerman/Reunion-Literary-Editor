@@ -111,6 +111,9 @@ public sealed record DocumentSnapshot(
     DateTime? ValidTo,
     Guid EditedBy);
 
+/// <summary>One saved revision of a document without its content: what the history list shows (F-47.1), cheap to load for every revision.</summary>
+public sealed record DocumentRevisionInfo(Guid NodeId, Guid RevisionId, int WordCount, DateTime ValidFrom, DateTime? ValidTo, Guid EditedBy);
+
 /// <summary>A user's draft of a document (F-44).</summary>
 public sealed record AutoSaveSnapshot(Guid NodeId, Guid BaseDocumentRevisionId, string ContentHtml, int WordCount, DateTime SavedAt);
 

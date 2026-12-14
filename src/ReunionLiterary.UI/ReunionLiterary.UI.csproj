@@ -8,7 +8,9 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
+    <PackageReference Include="DiffPlex" />
     <PackageReference Include="Radzen.Blazor" />
+    <PackageReference Include="Toolbelt.Blazor.HotKeys2" />
   </ItemGroup>
 
   <ItemGroup>

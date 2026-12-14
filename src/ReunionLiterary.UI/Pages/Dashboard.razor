@@ -144,6 +144,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Session.CurrentUniverse = null; // no universe in front: Quick open and Quick add do nothing here
         Jobs.Changed += OnJobsChanged;
         await LoadAsync();
         _continue = await ContinueAsync();

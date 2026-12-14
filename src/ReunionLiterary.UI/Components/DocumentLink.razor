@@ -1,0 +1,26 @@
+@* Opens a document through the host's IDocumentOpener (F-42): on the web an ordinary link that opens a new tab
+   (nothing blocks it as a pop-up, and middle-click works); elsewhere a button that opens it in a window or in place. *@
+@inject IDocumentOpener Opener
+
+@if (Opener.OpensInNewTab)
+{
+    <a class="@Class" href="@Url" target="_blank" rel="noopener" title="@Title" @onclick:stopPropagation>@ChildContent</a>
+}
+else
+{
+    <button type="button" class="@Class" title="@Title" @onclick="() => Opener.OpenAsync(Url)" @onclick:stopPropagation>@ChildContent</button>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid UniverseId { get; set; }
+
+    [Parameter, EditorRequired] public Guid DocumentNodeId { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public string? Title { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Url => DocumentUrls.Document(UniverseId, DocumentNodeId);
+}

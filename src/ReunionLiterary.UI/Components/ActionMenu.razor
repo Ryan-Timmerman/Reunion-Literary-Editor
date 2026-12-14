@@ -28,4 +28,11 @@
             _open = false;
         }
     }
+
+    /// <summary>Closes the menu now, even with <see cref="StayOpen"/>: for an item that opens something else.</summary>
+    public void CloseNow()
+    {
+        _open = false;
+        StateHasChanged();
+    }
 }

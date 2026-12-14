@@ -1,0 +1,285 @@
+@inject ReferenceService References
+@inject UiWrites Writes
+
+@* A document's references (F-50-F-53): what it references, with a type badge (darker when the target is a document), a
+   type-ahead to add one (F-51), "Auto" to suggest some from its text (F-53), and what references it (F-52).
+   The structure decides what a document may reference (a reference type with a rule to any type, A.9). *@
+<div class="rl-refs">
+    <section>
+        <h3>What this document references</h3>
+        @if (_type is null)
+        {
+            <p class="rl-hint">This universe's structure doesn't let documents reference other items.</p>
+        }
+        else
+        {
+            @if (_outgoing.Count == 0)
+            {
+                <p class="rl-hint">None yet.</p>
+            }
+
+            <ul class="rl-ref-list">
+                @foreach (var reference in _outgoing)
+                {
+                    @if (Model.Node(reference.TargetNodeId) is { } target)
+                    {
+                        var isDocument = Model.IsDocument(target);
+                        <li class="rl-ref-row" @key="reference.Id">
+                            <span class="rl-ref-badge @(isDocument ? "document" : "")" style="background:@CssColors.ToCss(Model.TypeOf(target).ColorHex)" title="@(isDocument ? "A document" : "An item")">
+                                @Model.TypeOf(target).Name
+                            </span>
+                            @if (!TagIcon.IsBlank(target.Tag))
+                            {
+                                <TagIcon Tag="target.Tag" Model="Model" />
+                            }
+                            @if (isDocument)
+                            {
+                                <DocumentLink UniverseId="Model.Universe.Id" DocumentNodeId="target.NodeId" Class="rl-name rl-ref-name">@Model.DisplayName(target)</DocumentLink>
+                            }
+                            else
+                            {
+                                <a class="rl-name rl-ref-name" href="@ListUrl(target)">@target.Name</a>
+                            }
+
+                            <ConfirmButton Text="✕" ConfirmText="Remove?" Size="ButtonSize.ExtraSmall" Title="@($"Remove the reference to {target.Name}")"
+                                           OnConfirm="() => RemoveAsync(reference)" />
+                        </li>
+                    }
+                }
+            </ul>
+
+            <div class="rl-ref-add">
+                <NodePicker Model="Model" Among="Targets" Max="25" Placeholder="Add a reference…" OnPick="n => _pending = n" />
+                @if (_pending is not null)
+                {
+                    <div class="rl-ref-pending">
+                        <span>@Model.DisplayName(_pending)</span>
+                        <RadzenButton Text="Add" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click="AddPendingAsync" />
+                        <RadzenButton Icon="close" Variant="Variant.Text" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" title="Cancel" Click="() => _pending = null" />
+                    </div>
+                }
+
+                <RadzenButton Text="Auto" Icon="auto_fix_high" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                              title="Suggest references from this document's text" Click="OpenSuggestions" />
+            </div>
+            @if (_problem is not null)
+            {
+                <p class="rl-error">@_problem</p>
+            }
+        }
+    </section>
+
+    <section>
+        <h3>What references this document</h3>
+        @if (_backlinks.Count == 0)
+        {
+            <p class="rl-hint">Nothing yet.</p>
+        }
+
+        <ul class="rl-ref-list">
+            @foreach (var source in _backlinks)
+            {
+                <li class="rl-ref-row" @key="source.NodeId">
+                    <span class="rl-ref-badge @(Model.IsDocument(source) ? "document" : "")" style="background:@CssColors.ToCss(Model.TypeOf(source).ColorHex)">@Model.TypeOf(source).Name</span>
+                    @if (Model.IsDocument(source))
+                    {
+                        <DocumentLink UniverseId="Model.Universe.Id" DocumentNodeId="source.NodeId" Class="rl-name rl-ref-name">@Model.DisplayName(source)</DocumentLink>
+                    }
+                    else
+                    {
+                        <a class="rl-name rl-ref-name" href="@ListUrl(source)">@source.Name</a>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+</div>
+
+@if (_suggestions is not null)
+{
+    <Modal Title="Suggested references" Class="rl-suggest" OnClose="CloseSuggestions">
+        <ChildContent>
+            @if (_suggestions.Groups.Count == 0)
+            {
+                <p class="rl-hint">Nothing in the text matches a name in this universe.</p>
+            }
+            else
+            {
+                <div class="rl-subtab-list" role="tablist">
+                    @foreach (var group in _suggestions.Groups)
+                    {
+                        <button type="button" role="tab" class="rl-subtab @(group.Name == _suggestions.OpenGroup ? "active" : "")"
+                                @onclick="() => _suggestions.OpenGroup = group.Name">@group.Name (@group.Items.Count)</button>
+                    }
+                </div>
+                @foreach (var group in _suggestions.Groups.Where(g => g.Name == _suggestions.OpenGroup))
+                {
+                    <ul class="rl-suggest-list">
+                        @foreach (var item in group.Items)
+                        {
+                            <li>
+                                <label>
+                                    <input type="checkbox" checked="@_suggestions.Checked.Contains(item.NodeId)" @onchange="e => _suggestions.Toggle(item.NodeId, (bool)e.Value!)" />
+                                    @item.Label
+                                    @if (!item.IsFullMatch)
+                                    {
+                                        <span class="rl-hint"> (@item.MatchedWords of @item.NameWords words)</span>
+                                    }
+                                </label>
+                            </li>
+                        }
+                    </ul>
+                }
+            }
+        </ChildContent>
+        <Footer>
+            <RadzenButton Text="@($"Add {_suggestions.Checked.Count}")" Icon="add" ButtonStyle="ButtonStyle.Primary" Disabled="_suggestions.Checked.Count == 0" Click="AddSuggestedAsync" />
+            <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="CloseSuggestions" />
+        </Footer>
+    </Modal>
+}
+
+@code {
+    private ReferenceTypeInfo? _type;
+    private IReadOnlyList<ReferenceSnapshot> _outgoing = [];
+    private IReadOnlyList<NodeSnapshot> _backlinks = [];
+    private IReadOnlyList<NodeSnapshot> _targets = [];
+    private NodeSnapshot? _pending;
+    private string? _problem;
+    private SuggestionState? _suggestions;
+    private Guid _loadedDocument;
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    [Parameter, EditorRequired] public NodeSnapshot Document { get; set; } = default!;
+
+    /// <summary>The document's text as it is being edited (not as last saved), for Auto.</summary>
+    [Parameter, EditorRequired] public Func<string> PlainText { get; set; } = default!;
+
+    private IReadOnlyList<NodeSnapshot> Targets => _targets;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedDocument == Document.NodeId)
+        {
+            return;
+        }
+
+        _loadedDocument = Document.NodeId;
+        _type = Model.DocumentReferenceType(Document);
+        _pending = null;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _outgoing = [.. (await References.GetOutgoingAsync(Document.NodeId)).Where(r => r.ReferenceTypeId == _type?.Id)];
+        _backlinks = [.. (await References.GetIncomingAsync(Document.NodeId)).Select(r => Model.Node(r.SourceNodeId)).OfType<NodeSnapshot>().DistinctBy(n => n.NodeId)];
+
+        // Already-added targets can't be added again (F-51.2).
+        var referenced = _outgoing.Select(r => r.TargetNodeId).ToHashSet();
+        _targets = [.. Model.ReferenceTargets(Document).Where(n => !referenced.Contains(n.NodeId))];
+    }
+
+    private string ListUrl(NodeSnapshot node)
+    {
+        var view = Model.ViewOf(node);
+        return view is null
+            ? $"universe/{Model.Universe.Id:D}"
+            : DocumentUrls.Node(Model.Universe.Id, view.Key, node.NodeId, view.Kind == ViewKind.TabbedLists ? Model.TypeOf(node).Key : null);
+    }
+
+    private async Task AddPendingAsync()
+    {
+        if (_pending is null || _type is null)
+        {
+            return;
+        }
+
+        var target = _pending;
+        _problem = await Writes.RunAsync(() => References.AddAsync(Document.NodeId, target.NodeId, _type.Id));
+        _pending = null;
+        await ReloadAsync();
+    }
+
+    private async Task RemoveAsync(ReferenceSnapshot reference)
+    {
+        _problem = await Writes.RunAsync(() => References.RemoveAsync(reference.Id));
+        await ReloadAsync();
+    }
+
+    // ---- Auto (F-53) ----
+
+    private void OpenSuggestions()
+    {
+        // A document called by its type's generic name ("Story Text", "New Document") would match almost any text.
+        var candidates = Targets.Where(n => !Model.IsDocument(n) || (n.Name != Model.TypeOf(n).Name && n.Name != Model.TypeOf(n).DefaultNewName)).ToList();
+        var suggestions = ReferenceSuggester.Suggest(PlainText(), candidates.Select(n => new SuggestionCandidate(n.NodeId, n.Name)));
+        var byNode = candidates.ToDictionary(n => n.NodeId);
+
+        var items = suggestions.Select(s => (Node: byNode[s.NodeId], Suggestion: s)).ToList();
+        var groups = items
+            .GroupBy(i => Model.IsDocument(i.Node) ? "Documents" : Model.TypeOf(i.Node).PluralName)
+            .Select(g => new SuggestionGroup(
+                g.Key,
+                [.. g.Select(i => new SuggestionItem(i.Node.NodeId, Model.IsDocument(i.Node) ? Model.DisplayName(i.Node) : i.Node.Name, i.Suggestion.MatchedWords, i.Suggestion.NameWords, i.Suggestion.IsFullMatch))],
+                Model.IsDocument(g.First().Node) ? int.MaxValue : Model.TypeOf(g.First().Node).SortOrder))
+            .OrderBy(g => g.Order).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        _suggestions = new SuggestionState(groups);
+    }
+
+    private void CloseSuggestions() => _suggestions = null;
+
+    private async Task AddSuggestedAsync()
+    {
+        if (_suggestions is null || _type is null)
+        {
+            return;
+        }
+
+        var added = 0;
+        var skipped = 0;
+        foreach (var targetId in _suggestions.Checked)
+        {
+            var problem = await Writes.RunAsync(() => References.AddAsync(Document.NodeId, targetId, _type.Id));
+            if (problem is null)
+            {
+                added++;
+            }
+            else
+            {
+                skipped++;
+            }
+        }
+
+        _problem = skipped == 0 ? null : $"{skipped} of the {added + skipped} references couldn't be added.";
+        _suggestions = null;
+        await ReloadAsync();
+    }
+
+    private sealed record SuggestionItem(Guid NodeId, string Label, int MatchedWords, int NameWords, bool IsFullMatch);
+
+    private sealed record SuggestionGroup(string Name, IReadOnlyList<SuggestionItem> Items, int Order);
+
+    private sealed class SuggestionState(IReadOnlyList<SuggestionGroup> groups)
+    {
+        public IReadOnlyList<SuggestionGroup> Groups { get; } = groups;
+
+        public string? OpenGroup { get; set; } = groups.FirstOrDefault()?.Name;
+
+        public HashSet<Guid> Checked { get; } = [];
+
+        public void Toggle(Guid nodeId, bool isChecked)
+        {
+            if (isChecked)
+            {
+                Checked.Add(nodeId);
+            }
+            else
+            {
+                Checked.Remove(nodeId);
+            }
+        }
+    }
+}

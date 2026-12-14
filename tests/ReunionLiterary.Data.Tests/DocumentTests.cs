@@ -146,6 +146,48 @@ public abstract class DocumentTests(IDatabaseProvider provider) : DataTestBase(p
         Assert.Null(await H.Documents.GetAsync(node, DataHarness.Start.UtcDateTime.AddDays(-1)));
     }
 
+    [Fact]
+    public async Task The_revision_list_has_no_content_and_a_revision_is_read_on_its_own_F47_1()
+    {
+        var (node, empty) = await CreateDocumentAsync();
+        H.Tick();
+        var first = await H.Documents.SaveAsync(empty.RevisionId, "<p>one two</p>");
+        H.Tick();
+        var second = await H.Documents.SaveAsync(first.RevisionId, "<p>one two three</p>");
+
+        var revisions = await H.Documents.GetRevisionsAsync(node);
+
+        Assert.Equal([empty.RevisionId, first.RevisionId, second.RevisionId], revisions.Select(r => r.RevisionId));
+        Assert.Equal([0, 2, 3], revisions.Select(r => r.WordCount));
+        Assert.Equal(first.ValidFrom, revisions[0].ValidTo);
+        Assert.Null(revisions[2].ValidTo);
+        Assert.Equal(H.UserId, revisions[2].EditedBy);
+
+        var old = await H.Documents.GetRevisionAsync(first.RevisionId);
+        Assert.Equal("<p>one two</p>", old.ContentHtml);
+        Assert.Equal("one two", old.PlainText);
+        Assert.NotNull(old.ValidTo);
+    }
+
+    [Fact]
+    public async Task Reading_a_revision_that_doesnt_exist_is_not_found()
+    {
+        await CreateDocumentAsync();
+
+        await AssertFailsAsync(DataErrorCode.NotFound, () => H.Documents.GetRevisionAsync(Guid.CreateVersion7()));
+    }
+
+    [Fact]
+    public async Task A_document_longer_than_the_limit_is_refused_by_saves_and_drafts()
+    {
+        var (node, empty) = await CreateDocumentAsync();
+        var tooLong = "<p>" + new string('a', DocumentMetrics.MaxHtmlLength) + "</p>";
+
+        await AssertFailsAsync(DataErrorCode.Invalid, () => H.Documents.SaveAsync(empty.RevisionId, tooLong));
+        await AssertFailsAsync(DataErrorCode.Invalid, () => H.Documents.AutoSaveAsync(empty.RevisionId, tooLong));
+        Assert.Equal(empty.RevisionId, (await H.Documents.GetAsync(node))!.RevisionId);
+    }
+
     private async Task<(Guid Node, DocumentSnapshot Empty)> CreateDocumentAsync()
     {
         var u = await H.CreateClassicAsync();

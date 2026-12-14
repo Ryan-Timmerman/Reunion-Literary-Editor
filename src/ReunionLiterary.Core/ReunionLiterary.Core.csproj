@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Structures\Templates\*.json" LogicalName="ReunionLiterary.Core.Templates.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Text\CommonWords.txt" LogicalName="ReunionLiterary.Core.Text.CommonWords.txt" />
   </ItemGroup>
 
   <ItemGroup>

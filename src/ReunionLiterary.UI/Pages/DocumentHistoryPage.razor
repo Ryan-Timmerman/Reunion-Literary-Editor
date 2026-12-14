@@ -1,0 +1,297 @@
+@page "/universe/{UniverseId:guid}/document/{NodeId:guid}/history"
+@using System.Globalization
+@using ReunionLiterary.Core.Access
+@implements IDisposable
+@inject UniverseLoader Loader
+@inject DocumentService Documents
+@inject SettingsService Settings
+@inject UserService Users
+@inject UiWrites Writes
+@inject SessionState Session
+@inject NavigationManager Navigation
+@inject NotificationService Notifications
+
+@* A document's version history (F-47): every saved revision with its date, words and pages, who saved it, an editable
+   version label, and a "Changes" bar against the revision before it. The selected revision shows its Contents (read-only)
+   or the Change from Previous. A page of its own (F-103), with the revision in the URL. *@
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else if (_model is null || _node is null)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <PageTitle>History of @_node.Name · @_model.Universe.Name</PageTitle>
+    <div class="rl-history layout-@Session.Layout.ToString().ToLowerInvariant()">
+        <header class="rl-doc-top">
+            <nav class="rl-breadcrumb" aria-label="Where it is">
+                <a class="rl-crumb" href="@DocumentUrls.Document(UniverseId, NodeId)">← Back to the document</a>
+                <span aria-hidden="true">›</span>
+                <span>History of <strong>@_node.Name</strong></span>
+            </nav>
+        </header>
+
+        @if (_notice is not null)
+        {
+            <p class="rl-error" role="alert">@_notice</p>
+        }
+
+        <div class="rl-history-body">
+            <table class="rl-history-list">
+                <thead>
+                    <tr><th>Saved</th><th>Words</th><th>Pages</th><th>By</th><th>Version</th><th>Changes</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var revision in _revisions.AsEnumerable().Reverse())
+                    {
+                        var label = _labels.GetValueOrDefault(revision.RevisionId);
+                        <tr class="@(revision.RevisionId == _selected?.RevisionId ? "selected" : "") @(label is not null ? "has-label" : "")"
+                            @key="revision.RevisionId" @onclick="() => SelectAsync(revision.RevisionId)">
+                            <td>
+                                <button type="button" class="rl-link-button" @onclick="() => SelectAsync(revision.RevisionId)" @onclick:stopPropagation>@Formats.LocalDateTime(revision.ValidFrom)</button>
+                                @if (revision.ValidTo is null)
+                                {
+                                    <span class="rl-badge">Current</span>
+                                }
+                            </td>
+                            <td>@DocumentMetrics.FormatWords(revision.WordCount)</td>
+                            <td>@DocumentMetrics.FormatPages(DocumentMetrics.Pages(revision.WordCount, _wordsPerPage))</td>
+                            <td>@(_names.GetValueOrDefault(revision.EditedBy) ?? "Someone")</td>
+                            <td class="rl-version">@label</td>
+                            <td>
+                                @if (_changes.TryGetValue(revision.RevisionId, out var change))
+                                {
+                                    <ChangesBar Change="change" />
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            @if (_selected is not null)
+            {
+                <section class="rl-history-detail">
+                    <div class="rl-history-label">
+                        <label class="rl-label" for="version-label">Version label</label>
+                        <input id="version-label" class="rl-version-input" value="@_labelText" maxlength="200" placeholder="e.g. Draft 2, Sent to editor"
+                               @oninput="e => _labelText = e.Value?.ToString() ?? string.Empty" @onblur="SaveLabelAsync" @onkeydown="OnLabelKey" />
+                    </div>
+                    <div class="rl-subtab-list" role="tablist">
+                        <button type="button" role="tab" class="rl-subtab @(_tab == "contents" ? "active" : "")" @onclick='() => _tab = "contents"'>Contents</button>
+                        <button type="button" role="tab" class="rl-subtab @(_tab == "changes" ? "active" : "")" @onclick='() => _tab = "changes"'>Change from Previous</button>
+                    </div>
+                    @if (_tab == "contents")
+                    {
+                        @* The stored HTML went through the cleaner when it was saved or imported (F-41.3), so it is shown as markup. *@
+                        <div class="rl-doc-page rl-rendered" aria-label="Contents of the selected version">@((MarkupString)_selected.ContentHtml)</div>
+                    }
+                    else if (_diff is not null)
+                    {
+                        <p class="rl-hint">
+                            <ins>@Formats.Count(_diff.Added, "word", "words") added</ins> ·
+                            <del>@Formats.Count(_diff.Removed, "word", "words") removed</del> ·
+                            @Formats.Count(_diff.Unchanged, "word", "words") unchanged
+                            @(_previous is null ? "(the first version: everything is new)" : "")
+                        </p>
+                        <div class="rl-doc-page rl-diff" aria-label="Change from the previous version">@((MarkupString)_diff.Html)</div>
+                    }
+                </section>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>How many of the newest revisions get their "Changes" bar worked out in the background; older ones get it when selected (F-47: diffs are lazy).</summary>
+    private const int BackgroundBars = 30;
+
+    private CancellationTokenSource? _cts;
+    private UniverseModel? _model;
+    private NodeSnapshot? _node;
+    private string? _problem;
+    private string? _notice;
+    private IReadOnlyList<DocumentRevisionInfo> _revisions = [];
+    private IReadOnlyDictionary<Guid, string> _labels = new Dictionary<Guid, string>();
+    private IReadOnlyDictionary<Guid, string> _names = new Dictionary<Guid, string>();
+    private readonly Dictionary<Guid, RevisionDiff> _changes = [];
+    private int _wordsPerPage = DocumentMetrics.DefaultWordsPerPage;
+    private DocumentSnapshot? _selected;
+    private DocumentSnapshot? _previous;
+    private RevisionDiff? _diff;
+    private string _labelText = "";
+    private string _tab = "contents";
+    private Guid _loadedNode;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    [Parameter] public Guid NodeId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "revision")] public Guid? Revision { get; set; }
+
+    protected override void OnInitialized() => Session.LayoutChanged += OnLayoutChanged;
+
+    private void OnLayoutChanged() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedNode != NodeId || _model is null)
+        {
+            _loadedNode = NodeId;
+            await LoadAsync();
+        }
+
+        if (_node is not null && Revision is { } wanted && wanted != _selected?.RevisionId && _revisions.Any(r => r.RevisionId == wanted))
+        {
+            await ShowAsync(wanted);
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _problem = null;
+        try
+        {
+            _model = await Loader.LoadAsync(UniverseId);
+            Session.CurrentUniverse = UniverseId;
+            _node = _model.Node(NodeId);
+            if (_node is null || !_model.IsDocument(_node))
+            {
+                _problem = "This document doesn't exist, or it was deleted.";
+                _node = null;
+                return;
+            }
+
+            var settings = await Settings.GetSettingsAsync(UniverseId);
+            _wordsPerPage = settings.TryGetValue(UniverseSettingKeys.WordsPerPage, out var text) && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var perPage) && perPage > 0
+                ? perPage
+                : DocumentMetrics.DefaultWordsPerPage;
+            await ReloadListAsync();
+
+            // The newest revision unless the URL names one.
+            var first = (Revision is { } wanted && _revisions.Any(r => r.RevisionId == wanted) ? wanted : _revisions.LastOrDefault()?.RevisionId);
+            if (first is { } id)
+            {
+                await ShowAsync(id);
+            }
+
+            _cts?.Cancel();
+            _cts = new CancellationTokenSource();
+            _ = ComputeBarsAsync(_cts.Token);
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            _problem = "This document doesn't exist, or it was deleted.";
+            _node = null;
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            _problem = "You don't have access to this document.";
+            _node = null;
+        }
+    }
+
+    private async Task ReloadListAsync()
+    {
+        _revisions = await Documents.GetRevisionsAsync(NodeId);
+        _labels = (await Documents.GetLabelsAsync(NodeId)).ToDictionary(l => l.DocumentRevisionId, l => l.Text);
+        _names = await Users.GetDisplayNamesAsync(_revisions.Select(r => r.EditedBy));
+    }
+
+    /// <summary>Selects a revision: its text and its change from the one before (F-47.4).</summary>
+    private async Task SelectAsync(Guid revisionId)
+    {
+        await ShowAsync(revisionId);
+        Navigation.NavigateTo(DocumentUrls.History(UniverseId, NodeId, revisionId), replace: true);
+    }
+
+    private async Task ShowAsync(Guid revisionId)
+    {
+        var index = _revisions.ToList().FindIndex(r => r.RevisionId == revisionId);
+        if (index < 0)
+        {
+            return;
+        }
+
+        _selected = await Documents.GetRevisionAsync(revisionId);
+        _previous = index > 0 ? await Documents.GetRevisionAsync(_revisions[index - 1].RevisionId) : null;
+        _diff = RevisionDiff.Between(_previous?.PlainText, _selected.PlainText);
+        _changes[revisionId] = _diff;
+        _labelText = _labels.GetValueOrDefault(revisionId) ?? "";
+        _notice = null;
+    }
+
+    /// <summary>The newest revisions' "Changes" bars, one at a time in the background, so the list shows at once.</summary>
+    private async Task ComputeBarsAsync(CancellationToken ct)
+    {
+        var revisions = _revisions;
+        string? previousText = null;
+        var start = Math.Max(0, revisions.Count - BackgroundBars - 1);
+        try
+        {
+            for (var i = start; i < revisions.Count && !ct.IsCancellationRequested; i++)
+            {
+                var snapshot = await Documents.GetRevisionAsync(revisions[i].RevisionId, ct);
+                if (i > start && !_changes.ContainsKey(revisions[i].RevisionId))
+                {
+                    var diff = RevisionDiff.Between(previousText, snapshot.PlainText);
+                    await InvokeAsync(() =>
+                    {
+                        _changes[revisions[i].RevisionId] = diff;
+                        StateHasChanged();
+                    });
+                }
+
+                previousText = snapshot.PlainText;
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or DataException)
+        {
+            // The page closed, or the document went away: the bars are a convenience.
+        }
+    }
+
+    // ---- Version labels (F-47.2) ----
+
+    private async Task OnLabelKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SaveLabelAsync();
+        }
+    }
+
+    private async Task SaveLabelAsync()
+    {
+        if (_selected is null)
+        {
+            return;
+        }
+
+        var text = _labelText.Trim();
+        var current = _labels.GetValueOrDefault(_selected.RevisionId) ?? "";
+        if (text == current)
+        {
+            return;
+        }
+
+        var revisionId = _selected.RevisionId;
+        _notice = await Writes.RunAsync(() => text.Length == 0 ? Documents.RemoveLabelAsync(revisionId) : Documents.LabelAsync(revisionId, text));
+        _labels = (await Documents.GetLabelsAsync(NodeId)).ToDictionary(l => l.DocumentRevisionId, l => l.Text);
+        _labelText = _labels.GetValueOrDefault(revisionId) ?? "";
+    }
+
+    public void Dispose()
+    {
+        Session.LayoutChanged -= OnLayoutChanged;
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

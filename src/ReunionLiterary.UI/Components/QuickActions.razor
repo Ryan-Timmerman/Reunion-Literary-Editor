@@ -1,0 +1,237 @@
+@implements IAsyncDisposable
+@using Toolbelt.Blazor.HotKeys2
+@inject SessionState Session
+@inject UniverseLoader Loader
+@inject NodeService Nodes
+@inject UiWrites Writes
+@inject IDocumentOpener Opener
+@inject NotificationService Notifications
+@inject HotKeys HotKeys
+
+@* The two pop-ups that work from any page of a universe: Quick open (F-48), a type-ahead over every document's display
+   name, and Quick add (F-25), a small form that creates a concept without leaving what you're writing. Both are opened
+   by their top-bar buttons or their shortcuts. F1 and F2 are the browser's (F-102), so they're Ctrl+K and Ctrl+Shift+K. *@
+@if (_open == Kind.QuickOpen && _model is not null)
+{
+    <Modal Title="Quick open" Class="rl-quick" OnClose="Close" FocusDialog="false">
+        <ChildContent>
+            <NodePicker Model="_model" Among="_documents" Max="10" ShowWhenEmpty="true" AutoFocus="true"
+                        Placeholder="Open a document by owner or name…" OnPick="PickDocument" />
+            @if (_picked is not null)
+            {
+                <div class="rl-quick-picked">
+                    <span>@_model.DisplayName(_picked)</span>
+                    <DocumentLink UniverseId="_model.Universe.Id" DocumentNodeId="_picked.NodeId" Class="rl-button-link">Open document</DocumentLink>
+                </div>
+            }
+        </ChildContent>
+    </Modal>
+}
+else if (_open == Kind.QuickAdd && _model is not null)
+{
+    <Modal Title="Quick add" Class="rl-quick" OnClose="Close">
+        <ChildContent>
+            @if (_types.Count == 0)
+            {
+                <p class="rl-hint">This universe's structure has no concept types to add here.</p>
+            }
+            else
+            {
+                <div class="rl-form">
+                    <label class="rl-label" for="qa-type">Type</label>
+                    <select id="qa-type" class="rl-select" @bind="_typeId">
+                        @foreach (var type in _types)
+                        {
+                            <option value="@type.Id">@type.Name</option>
+                        }
+                    </select>
+                    <label class="rl-label" for="qa-name">Name</label>
+                    <div class="rl-editor-row">
+                        <TagPicker Value="_tag" ValueChanged="tag => _tag = tag" Model="_model" />
+                        <input id="qa-name" class="rl-editor-name" @bind="_name" @bind:event="oninput" maxlength="500" placeholder="Name"
+                               @onkeydown="OnNameKeyAsync" @ref="_nameBox" />
+                    </div>
+                    <label class="rl-label" for="qa-description">Description</label>
+                    <textarea id="qa-description" class="rl-editor-description" rows="3" @bind="_description" @bind:event="oninput"></textarea>
+                    <span class="rl-label">Preview</span>
+                    <div class="rl-row rl-quick-preview" style="@(_model.TintCss(_tag) is { } tint ? $"background:{tint}" : "")">
+                        <TagIcon Tag="_tag" Model="_model" />
+                        <span class="rl-name">@(string.IsNullOrWhiteSpace(_name) ? "Name" : _name.Trim())</span>
+                        @if (!string.IsNullOrWhiteSpace(_description))
+                        {
+                            <span class="rl-description"> - @_description.Trim()</span>
+                        }
+                    </div>
+                    @if (_problem is not null)
+                    {
+                        <p class="rl-error" role="alert">@_problem</p>
+                    }
+                </div>
+            }
+        </ChildContent>
+        <Footer>
+            <RadzenButton Text="Add" Icon="add" ButtonStyle="ButtonStyle.Primary" Disabled="_types.Count == 0 || string.IsNullOrWhiteSpace(_name)" Click="AddAsync" />
+            <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="Close" />
+        </Footer>
+    </Modal>
+}
+
+@code {
+    private enum Kind { None, QuickOpen, QuickAdd }
+
+    private Kind _open;
+    private HotKeysContext? _hotKeys;
+    private UniverseModel? _model;
+    private IReadOnlyList<NodeSnapshot> _documents = [];
+    private NodeSnapshot? _picked;
+
+    private IReadOnlyList<NodeTypeInfo> _types = [];
+    private Guid _typeId;
+    private string _name = "";
+    private string _description = "";
+    private Tag _tag = Tag.Default;
+    private string? _problem;
+    private ElementReference _nameBox;
+
+    protected override void OnInitialized()
+    {
+        Session.QuickOpenRequested += OnQuickOpen;
+        Session.QuickAddRequested += OnQuickAdd;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            _hotKeys = HotKeys.CreateContext()
+                .Add(ModCode.Ctrl, Code.K, () => InvokeAsync(() => Session.RequestQuickOpen()), new HotKeyOptions { Exclude = Exclude.None, Description = "Quick open a document" })
+                .Add(ModCode.Ctrl | ModCode.Shift, Code.K, () => InvokeAsync(() => Session.RequestQuickAdd()), new HotKeyOptions { Exclude = Exclude.None, Description = "Quick add a concept" });
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+        {
+            // Shortcuts are a convenience; the top-bar buttons still work.
+        }
+    }
+
+    private void OnQuickOpen() => _ = InvokeAsync(() => ShowAsync(Kind.QuickOpen));
+
+    private void OnQuickAdd() => _ = InvokeAsync(() => ShowAsync(Kind.QuickAdd));
+
+    private async Task ShowAsync(Kind kind)
+    {
+        if (Session.CurrentUniverse is not { } universeId)
+        {
+            return; // no universe in front (the dashboard)
+        }
+
+        try
+        {
+            _model = await Loader.LoadAsync(universeId);
+        }
+        catch (Exception ex) when (UiWrites.MessageFor(ex) is not null)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Not done", UiWrites.MessageFor(ex)!, TimeSpan.FromSeconds(6));
+            return;
+        }
+
+        _picked = null;
+        _problem = null;
+        _name = "";
+        _description = "";
+        _tag = Tag.Default;
+        _documents = _model.Documents();
+        _types = _model.QuickAddTypes();
+        _typeId = _types.FirstOrDefault()?.Id ?? Guid.Empty;
+        _open = kind;
+        StateHasChanged();
+    }
+
+    private void Close() => _open = Kind.None;
+
+    // ---- Quick open (F-48) ----
+
+    private async Task PickDocument(NodeSnapshot document)
+    {
+        _picked = document;
+
+        // Where a document opens in this window or its own (a desktop window, Android), picking opens it. On the web
+        // it opens in a new tab through a link, which a click on the page makes, so the link is shown to click.
+        if (!Opener.OpensInNewTab)
+        {
+            _open = Kind.None;
+            await Opener.OpenAsync(DocumentUrls.Document(document.UniverseId, document.NodeId));
+        }
+    }
+
+    // ---- Quick add (F-25) ----
+
+    private async Task OnNameKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_name))
+        {
+            await AddAsync();
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        var name = _name.Trim();
+        if (_model is null || name.Length == 0 || _typeId == Guid.Empty)
+        {
+            return;
+        }
+
+        // F-25.3: a name already used by this type is refused, ignoring case. (The service doesn't enforce it: a
+        // document-free list may hold equal names, and only this dialog promises otherwise.)
+        if (_model.HasTopLevelName(_typeId, name))
+        {
+            _problem = $"There is already a {_model.Type(_typeId).Name.ToLower(CultureInfo.CurrentCulture)} called “{name}”.";
+            return;
+        }
+
+        var model = _model;
+        var typeId = _typeId;
+        var description = _description.Trim();
+        var tag = _tag;
+        var problem = await Writes.RunAsync(async () =>
+        {
+            var created = await Nodes.CreateAsync(model.Root.NodeId, typeId, name);
+            if (description.Length > 0 || tag != Tag.Default)
+            {
+                await Nodes.EditAsync(created.RevisionId, new NodeEdit(name, description, tag));
+            }
+        });
+
+        if (problem is not null)
+        {
+            _problem = problem;
+            return;
+        }
+
+        _open = Kind.None;
+        Notifications.Notify(NotificationSeverity.Success, "Added", $"{model.Type(typeId).Name} “{name}” was added.", TimeSpan.FromSeconds(4));
+        Session.NotifyUniverseChanged(model.Universe.Id); // F-25.3: every open list reloads
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Session.QuickOpenRequested -= OnQuickOpen;
+        Session.QuickAddRequested -= OnQuickAdd;
+        if (_hotKeys is not null)
+        {
+            try
+            {
+                await _hotKeys.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+            {
+                // The page is going away; there's nothing left to unregister.
+            }
+        }
+    }
+}

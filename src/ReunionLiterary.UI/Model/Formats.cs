@@ -31,4 +31,11 @@ public static class Formats
             _ => utc.ToString("d MMM yyyy", CultureInfo.CurrentCulture),
         };
     }
+
+    /// <summary>A UTC time as the user's clock reads it ("14:02"), for "Draft saved 14:02" (F-44, F-45).</summary>
+    public static string LocalTime(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
+
+    /// <summary>A UTC date and time as the user's clock reads it ("14 Dec 2026 14:02"), for the history list (F-47.1).</summary>
+    public static string LocalDateTime(DateTime utc) =>
+        DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime().ToString("d MMM yyyy HH:mm", CultureInfo.CurrentCulture);
 }

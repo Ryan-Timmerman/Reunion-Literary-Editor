@@ -1,0 +1,48 @@
+@* A small dialog over the page (the in-page dialogs of F-103: pickers, quick add, auto-suggest). Plain C#, no
+   dialog service: the page shows it with an @if and closes it from OnClose (✕, a click outside, or Esc). *@
+<div class="rl-modal-backdrop" @onclick="OnClose"></div>
+<div class="rl-modal @Class" role="dialog" aria-modal="true" aria-label="@Title" tabindex="-1" @onkeydown="OnKey" @ref="_dialog">
+    <header class="rl-modal-header">
+        <h2>@Title</h2>
+        <RadzenButton Icon="close" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" title="Close" Click="OnClose" />
+    </header>
+    <div class="rl-modal-body">@ChildContent</div>
+    @if (Footer is not null)
+    {
+        <footer class="rl-modal-footer">@Footer</footer>
+    }
+</div>
+
+@code {
+    private ElementReference _dialog;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter] public RenderFragment? Footer { get; set; }
+
+    /// <summary>Whether to take the keyboard focus when it opens (off when the content focuses its own box).</summary>
+    [Parameter] public bool FocusDialog { get; set; } = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && FocusDialog)
+        {
+            try
+            {
+                await _dialog.FocusAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+            {
+                // Focus is a convenience; a dialog without it still works.
+            }
+        }
+    }
+
+    private Task OnKey(KeyboardEventArgs e) => e.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+}

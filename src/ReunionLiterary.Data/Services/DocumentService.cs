@@ -19,7 +19,32 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
         return revision is null ? null : ToSnapshot(revision);
     }
 
-    /// <summary>Every saved revision of the node's document, oldest first (F-47).</summary>
+    /// <summary>One revision of a document with its content (F-47.4): any revision, current or not.</summary>
+    public async Task<DocumentSnapshot> GetRevisionAsync(Guid revisionId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var revision = await db.DocumentRevisions.AsNoTracking().SingleOrDefaultAsync(r => r.Id == revisionId, ct).ConfigureAwait(false)
+            ?? throw NotFound("document revision", revisionId);
+        await EnsureAsync(revision.UniverseId, UniverseRole.Viewer, ct).ConfigureAwait(false);
+        return ToSnapshot(revision);
+    }
+
+    /// <summary>
+    /// Every saved revision of the node's document, oldest first, without content (F-47.1): the history list's rows.
+    /// Content is read one revision at a time (<see cref="GetRevisionAsync"/>), so a long history stays cheap.
+    /// </summary>
+    public async Task<IReadOnlyList<DocumentRevisionInfo>> GetRevisionsAsync(Guid nodeId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var node = await FindNodeAsync(db, nodeId, ct).ConfigureAwait(false);
+        await EnsureAsync(node.UniverseId, UniverseRole.Viewer, ct).ConfigureAwait(false);
+        var revisions = await db.DocumentRevisions.AsNoTracking().Where(r => r.NodeId == nodeId)
+            .Select(r => new DocumentRevisionInfo(r.NodeId, r.Id, r.WordCount, r.ValidFrom, r.ValidTo, r.EditedBy))
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. revisions.OrderBy(r => r.ValidFrom)];
+    }
+
+    /// <summary>Every saved revision of the node's document with its content, oldest first (F-47).</summary>
     public async Task<IReadOnlyList<DocumentSnapshot>> GetHistoryAsync(Guid nodeId, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
@@ -38,6 +63,7 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
     public async Task<DocumentSnapshot> SaveAsync(Guid expectedRevisionId, string html, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(html);
+        EnsureNotTooLong(html);
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         var current = await db.DocumentRevisions.AsNoTracking().SingleOrDefaultAsync(r => r.Id == expectedRevisionId, ct).ConfigureAwait(false)
             ?? throw NotFound("document revision", expectedRevisionId);
@@ -87,6 +113,7 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
     public async Task<bool> AutoSaveAsync(Guid baseRevisionId, string html, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(html);
+        EnsureNotTooLong(html);
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         var baseRevision = await db.DocumentRevisions.AsNoTracking().SingleOrDefaultAsync(r => r.Id == baseRevisionId, ct).ConfigureAwait(false)
             ?? throw NotFound("document revision", baseRevisionId);
@@ -203,6 +230,17 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
             where r.NodeId == nodeId
             select t).ToListAsync(ct).ConfigureAwait(false);
         return [.. labels.OrderBy(t => t.ValidFrom).Select(ToLabel)];
+    }
+
+    // The editor sends the whole document on every change, and a SignalR message has a limit (Phase 0); imports
+    // don't come through here, so an imported document longer than this can be read but not saved again.
+    private static void EnsureNotTooLong(string html)
+    {
+        if (html.Length > DocumentMetrics.MaxHtmlLength)
+        {
+            throw new DataException(DataErrorCode.Invalid,
+                $"This document is too long to save ({DocumentMetrics.MaxHtmlLength:N0} characters of formatted text at most). Split it into two documents.");
+        }
     }
 
     private VersionLabel ToLabel(DocumentVersionTag t) =>

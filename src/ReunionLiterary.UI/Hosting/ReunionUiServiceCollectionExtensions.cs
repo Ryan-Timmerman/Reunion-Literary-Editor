@@ -11,6 +11,7 @@ using ReunionLiterary.Data.Sqlite;
 using ReunionLiterary.Html;
 using ReunionLiterary.Importer;
 using ReunionLiterary.UI.Services;
+using Toolbelt.Blazor.Extensions.DependencyInjection;
 
 namespace ReunionLiterary.UI.Hosting;
 
@@ -28,12 +29,15 @@ public static class ReunionUiServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(hostUser);
         services.AddRadzenComponents();
+        services.AddHotKeys2();
+        services.TryAddSingleton(new EditorTimings());
         services.TryAddSingleton<IHtmlCleaner, DocumentHtmlCleaner>();
         services.AddReunionImporter();
 
         // Inside a background job's scope the job's user, elsewhere the host's (A.11: jobs run as their requester).
         services.TryAddScoped<JobUser>();
         services.TryAddScoped<ICurrentUser>(sp => sp.GetRequiredService<JobUser>().User ?? hostUser(sp));
+        services.TryAddScoped<IDocumentOpener, InPlaceDocumentOpener>(); // a host that opens documents differently registers its own first
 
         services.TryAddSingleton<AppStartup>();
         services.TryAddSingleton<ImportJobs>();

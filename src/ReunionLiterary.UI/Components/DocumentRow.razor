@@ -1,0 +1,75 @@
+@* One planning document in a node's documents panel (F-40.2): its name opens it, ✏ Write opens it, a pencil renames
+   it in place (saved when the box loses focus or on Enter, Esc cancels), and ⌦ deletes it with the usual two clicks. *@
+<div class="rl-document-row">
+    <RadzenIcon Icon="description" class="rl-document-icon" />
+    @if (!TagIcon.IsBlank(Document.Tag))
+    {
+        <TagIcon Tag="Document.Tag" Model="Model" />
+    }
+    @if (_renaming)
+    {
+        <input class="rl-document-rename" @bind="_name" @bind:event="oninput" maxlength="500" aria-label="Document name"
+               @onblur="CommitAsync" @onkeydown="OnKeyAsync" @ref="_input" />
+    }
+    else
+    {
+        <DocumentLink UniverseId="Model.Universe.Id" DocumentNodeId="Document.NodeId" Class="rl-name rl-document-open" Title="@($"Open {Document.Name}")">@Document.Name</DocumentLink>
+        <button type="button" class="rl-rename" title="Rename" aria-label="@($"Rename {Document.Name}")" @onclick="StartRename"><RadzenIcon Icon="edit" /></button>
+        <DocumentLink UniverseId="Model.Universe.Id" DocumentNodeId="Document.NodeId" Class="rl-write-link" Title="@($"Write {Document.Name}")">✏ Write</DocumentLink>
+        <ConfirmButton Text="⌦" ConfirmText="Delete?" Size="ButtonSize.ExtraSmall" Title="@($"Delete {Document.Name}")"
+                       OnConfirm="() => OnDelete.InvokeAsync(Document)" />
+    }
+</div>
+
+@code {
+    private bool _renaming;
+    private bool _cancelled;
+    private string _name = "";
+    private ElementReference _input;
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    [Parameter, EditorRequired] public NodeSnapshot Document { get; set; } = default!;
+
+    /// <summary>The document with its new name; raised only when the name changed and isn't blank.</summary>
+    [Parameter] public EventCallback<(NodeSnapshot Document, string Name)> OnRename { get; set; }
+
+    [Parameter] public EventCallback<NodeSnapshot> OnDelete { get; set; }
+
+    private async Task StartRename()
+    {
+        _name = Document.Name;
+        _cancelled = false;
+        _renaming = true;
+        await Task.Yield();
+        await _input.FocusAsync();
+    }
+
+    private async Task OnKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await CommitAsync();
+        }
+        else if (e.Key == "Escape")
+        {
+            _cancelled = true;
+            _renaming = false;
+        }
+    }
+
+    private async Task CommitAsync()
+    {
+        if (!_renaming)
+        {
+            return;
+        }
+
+        _renaming = false;
+        var name = _name.Trim();
+        if (!_cancelled && name.Length > 0 && name != Document.Name)
+        {
+            await OnRename.InvokeAsync((Document, name));
+        }
+    }
+}

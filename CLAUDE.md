@@ -35,8 +35,11 @@ Windows, Android and Linux.
 - Themes: colors in `reunion.css` come from per-theme variables (`--rl-*`), never fixed values; `MainLayout` draws the
   stylesheets (hosts' pages don't link them).
 - No JavaScript files: layout is CSS media queries (`RadzenMediaQuery` tells C# which layout shows); drag-drop is
-  pointer events in C#; the only interop is `history.back`.
-- `ReunionLiterary.Html` holds `DocumentHtmlCleaner`, the one HTML pipeline (F-41.3): every host registers it as
+  pointer events in C#; the only interop of ours is `history.back`. Keyboard shortcuts come from the
+  `Toolbelt.Blazor.HotKeys2` NuGet package (its own script; always wrapped so a missing script only loses shortcuts).
+- Documents: every "open this document" control is a `DocumentLink`, which asks `IDocumentOpener` (web: a real
+  `<a target="_blank">`, never `window.open`; local hosts: in place). Document pages save explicitly through
+  `DocumentService` (optimistic check), keep a draft meanwhile, and are capped at `DocumentMetrics.MaxHtmlLength`.- `ReunionLiterary.Html` holds `DocumentHtmlCleaner`, the one HTML pipeline (F-41.3): every host registers it as
   `IHtmlCleaner`. `ReunionLiterary.Cli` is the `reunion` tool (`reunion import <file>`, Appendix B).
 - SQLite comes from `SQLite3MC.PCLRaw.bundle` (with `Microsoft.EntityFrameworkCore.Sqlite.Core`) everywhere; don't
   add `Microsoft.EntityFrameworkCore.Sqlite` or another SQLitePCLRaw bundle, they conflict in one process.

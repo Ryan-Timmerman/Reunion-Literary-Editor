@@ -1,0 +1,752 @@
+@page "/universe/{UniverseId:guid}/document/{NodeId:guid}"
+@using System.Globalization
+@using ReunionLiterary.Core.Access
+@using Toolbelt.Blazor.HotKeys2
+@implements IAsyncDisposable
+@inject UniverseLoader Loader
+@inject DocumentService Documents
+@inject NodeService Nodes
+@inject SettingsService Settings
+@inject UserService Users
+@inject UiWrites Writes
+@inject SessionState Session
+@inject NavigationManager Navigation
+@inject NotificationService Notifications
+@inject IHtmlCleaner Cleaner
+@inject TimeProvider Clock
+@inject EditorTimings Timings
+@inject HotKeys HotKeys
+
+@* A document at its own URL (F-42): the title and where it belongs, Save and History, the editor (F-41), the status
+   bar (F-45), and the references panel (F-50-F-54). The text is saved explicitly, as a new revision, checked against
+   the revision the user started from (W-04.1); meanwhile it goes to the user's draft (F-44) so closing never loses it. *@
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else if (_model is null || _node is null)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <PageTitle>@_node.Name · @_model.Universe.Name</PageTitle>
+    <NavigationLock ConfirmExternalNavigation="UnsentChanges" OnBeforeInternalNavigation="BeforeNavigateAsync" />
+
+    <div class="rl-doc layout-@Session.Layout.ToString().ToLowerInvariant()">
+        <header class="rl-doc-top">
+            <nav class="rl-breadcrumb" aria-label="Where it is">
+                <a class="rl-crumb" href="" title="All universes">⌂</a>
+                <span aria-hidden="true">›</span>
+                @foreach (var crumb in _model.Breadcrumb(_node))
+                {
+                    @if (crumb.View is { } view)
+                    {
+                        <a class="rl-crumb" href="@DocumentUrls.Node(UniverseId, view.Key, crumb.Node.NodeId, view.Kind == ViewKind.TabbedLists ? _model.TypeOf(crumb.Node).Key : null)">
+                            <span class="rl-crumb-type">@crumb.TypeName</span> @crumb.Node.Name
+                        </a>
+                    }
+                    else
+                    {
+                        <span class="rl-crumb"><span class="rl-crumb-type">@crumb.TypeName</span> @crumb.Node.Name</span>
+                    }
+
+                    <span aria-hidden="true">›</span>
+                }
+                <span>@_node.Name</span>
+            </nav>
+            <div class="rl-doc-title-row">
+                <input class="rl-doc-title" value="@_title" @oninput="e => _title = e.Value?.ToString() ?? string.Empty"
+                       @onblur="RenameAsync" @onkeydown="OnTitleKey" maxlength="500" aria-label="Document name" />
+                <RadzenButton Text="Save" Icon="save" Click="SaveAsync" Disabled="!CanSave"
+                              ButtonStyle="@(IsDirty ? ButtonStyle.Warning : ButtonStyle.Light)" title="Save (Ctrl+S)" />
+                <a class="rl-button-link" href="@DocumentUrls.History(UniverseId, NodeId)">History</a>
+                <RadzenButton Icon="search" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" title="Quick open (Ctrl+K)" Click="Session.RequestQuickOpen" />
+                <RadzenButton Icon="add_circle_outline" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" title="Quick add (Ctrl+Shift+K)" Click="Session.RequestQuickAdd" />
+                @if (Session.Layout != LayoutMode.Wide || !_panelOpen)
+                {
+                    <RadzenButton Icon="link" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" title="References and backlinks"
+                                  Click="ToggleReferences" />
+                }
+            </div>
+            @if (_titleProblem is not null)
+            {
+                <p class="rl-error">@_titleProblem</p>
+            }
+        </header>
+
+        @if (_problemText is not null)
+        {
+            <p class="rl-error rl-doc-error" role="alert">@_problemText</p>
+        }
+
+        @if (_offer is not null)
+        {
+            <section class="rl-draft-offer" role="alert">
+                <h2>You have an unsaved draft of this document</h2>
+                <p>
+                    Saved at @Formats.LocalTime(_offer.Draft.SavedAt) (@Formats.Words(_offer.Draft.WordCount)).
+                    @if (_offer.NewerSave is not null)
+                    {
+                        <strong>@_offer.NewerSave</strong>
+                    }
+                </p>
+                <div class="rl-actions">
+                    <RadzenButton Text="Load the draft" Icon="restore" ButtonStyle="ButtonStyle.Primary" Click="LoadDraftAsync" />
+                    <ConfirmButton Text="Use the saved version" ConfirmText="Click again: the draft is thrown away" Icon="delete"
+                                   Style="ButtonStyle.Light" OnConfirm="UseSavedAsync" />
+                </div>
+            </section>
+        }
+        else
+        {
+            @if (Session.Layout == LayoutMode.Narrow)
+            {
+                <div class="rl-subtab-list rl-doc-tabs" role="tablist">
+                    <button type="button" role="tab" class="rl-subtab @(_tab == "text" ? "active" : "")" @onclick='() => _tab = "text"'>Text</button>
+                    <button type="button" role="tab" class="rl-subtab @(_tab == "refs" ? "active" : "")" @onclick='() => _tab = "refs"'>References</button>
+                </div>
+            }
+
+            <div class="rl-doc-body">
+                <div class="rl-doc-main @(Session.Layout == LayoutMode.Narrow && _tab != "text" ? "rl-hidden" : "")">
+                    @if (_conflict is not null)
+                    {
+                        <DocumentConflict Theirs="_conflict.Theirs" Who="@_conflict.Who" When="@_conflict.When" Changes="_conflict.Changes"
+                                          OnKeepEditing="() => _conflict = null" OnSaveOver="SaveOverAsync" OnTakeTheirs="TakeTheirsAsync" />
+                    }
+
+                    <div class="rl-doc-page">
+                        <RadzenHtmlEditor @key="_editorKey" Value="@_html" ValueChanged="OnEditorChanged" Input="OnEditorChanged" Paste="OnPaste"
+                                          class="rl-html-editor" Style="min-height: 60vh">
+                            <RadzenHtmlEditorUndo />
+                            <RadzenHtmlEditorRedo />
+                            <RadzenHtmlEditorSeparator />
+                            <RadzenHtmlEditorFormatBlock />
+                            <RadzenHtmlEditorSeparator />
+                            <RadzenHtmlEditorBold />
+                            <RadzenHtmlEditorItalic />
+                            <RadzenHtmlEditorUnderline />
+                            <RadzenHtmlEditorStrikeThrough />
+                            <RadzenHtmlEditorSubscript />
+                            <RadzenHtmlEditorSuperscript />
+                            <RadzenHtmlEditorSeparator />
+                            <RadzenHtmlEditorAlignLeft />
+                            <RadzenHtmlEditorAlignCenter />
+                            <RadzenHtmlEditorAlignRight />
+                            <RadzenHtmlEditorJustify />
+                            <RadzenHtmlEditorSeparator />
+                            <RadzenHtmlEditorUnorderedList />
+                            <RadzenHtmlEditorOrderedList />
+                            <RadzenHtmlEditorIndent />
+                            <RadzenHtmlEditorOutdent />
+                            <RadzenHtmlEditorSeparator />
+                            <RadzenHtmlEditorLink />
+                            <RadzenHtmlEditorUnlink />
+                            <RadzenHtmlEditorSeparator />
+                            <RadzenHtmlEditorRemoveFormat />
+                        </RadzenHtmlEditor>
+                    </div>
+
+                    <footer class="rl-doc-status" aria-live="off">
+                        <span title="Words (change since you opened it)">
+                            <strong>@DocumentMetrics.FormatWords(_words)</strong> words <span class="rl-delta">(@DocumentMetrics.FormatDelta(_words - _startWords))</span>
+                        </span>
+                        <span title="Pages at @_wordsPerPage words each">
+                            <strong>@DocumentMetrics.FormatPages(Pages)</strong> pages <span class="rl-delta">(@DocumentMetrics.FormatPagesDelta(Pages - DocumentMetrics.Pages(_startWords, _wordsPerPage)))</span>
+                        </span>
+                        <span title="Reading time at @_wordsPerMinute words a minute">Read time <strong>@DocumentMetrics.ReadTime(_words, _wordsPerMinute)</strong></span>
+                        <span class="rl-doc-saved">@SaveStatus</span>
+                    </footer>
+                </div>
+
+                @if (ShowReferences)
+                {
+                    @if (Session.Layout == LayoutMode.Medium)
+                    {
+                        <div class="rl-drawer-backdrop" @onclick="ToggleReferences"></div>
+                    }
+
+                    <aside class="rl-doc-refs @(Session.Layout == LayoutMode.Medium ? "rl-drawer" : "")" aria-label="References">
+                        @if (Session.Layout == LayoutMode.Wide)
+                        {
+                            <RadzenButton Icon="chevron_right" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                          title="Hide the references panel" Click="ToggleReferences" class="rl-refs-collapse" />
+                        }
+
+                        <ReferencesPanel Model="_model" Document="_node" PlainText="CurrentPlainText" />
+                    </aside>
+                }
+                else if (Session.Layout == LayoutMode.Wide)
+                {
+                    <div class="rl-doc-refs-strip">
+                        <RadzenButton Icon="chevron_left" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                                      title="Show references and backlinks" Click="ToggleReferences" />
+                        <RadzenIcon Icon="link" />
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private CancellationTokenSource? _cts;
+    private HotKeysContext? _hotKeys;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    private UniverseModel? _model;
+    private NodeSnapshot? _node;
+    private string? _problem;
+    private string? _problemText;
+    private string? _titleProblem;
+    private string _title = "";
+    private Guid _loadedNode;
+
+    // The text: what the editor holds, what it was last saved as, and the saved revision it started from (W-04.1).
+    private string _html = "";
+    private string _baselineHtml = "";
+    private Guid _baseRevisionId;
+    private Guid _editorKey = Guid.NewGuid();
+
+    // The draft (F-44): what is stored, and when the user last changed the text.
+    private string? _draftHtml;
+    private DateTime? _draftSavedAt;
+    private DateTime? _savedAt;
+    private DateTime _lastChange;
+    private DateTime _lastDraftWrite;
+    private string? _draftProblem;
+
+    // Counts (F-45).
+    private int _words;
+    private int _startWords;
+    private bool _wordsStale;
+    private int _wordsPerPage = DocumentMetrics.DefaultWordsPerPage;
+    private int _wordsPerMinute = DocumentMetrics.DefaultWordsPerMinute;
+
+    private DraftOffer? _offer;
+    private ConflictState? _conflict;
+    private bool _panelOpen = true;
+    private string _tab = "text";
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    [Parameter] public Guid NodeId { get; set; }
+
+    private bool IsDirty => !DocumentMetrics.SameContent(_html, _baselineHtml);
+
+    private bool CanSave => _offer is null && IsDirty && !Writes.Paused;
+
+    /// <summary>Changes the draft doesn't hold yet: the browser's own leave warning is for these only (F-43 rework).</summary>
+    private bool UnsentChanges => _offer is null && IsDirty && !DocumentMetrics.SameContent(_html, _draftHtml ?? _baselineHtml);
+
+    private double Pages => DocumentMetrics.Pages(_words, _wordsPerPage);
+
+    private bool ShowReferences => Session.Layout switch
+    {
+        LayoutMode.Wide => _panelOpen,
+        LayoutMode.Medium => _drawerOpen,
+        _ => _tab == "refs",
+    };
+
+    private bool _drawerOpen;
+
+    private string CurrentPlainText() => HtmlText.ToPlainText(_html);
+
+    private string SaveStatus
+    {
+        get
+        {
+            if (_draftProblem is not null)
+            {
+                return $"Draft not saved: {_draftProblem}";
+            }
+
+            if (IsDirty)
+            {
+                return _draftSavedAt is { } draft && DocumentMetrics.SameContent(_html, _draftHtml)
+                    ? $"Draft saved {Formats.LocalTime(draft)}"
+                    : "Unsaved changes";
+            }
+
+            return _savedAt is { } saved ? $"Saved {Formats.LocalTime(saved)}" : "Saved";
+        }
+    }
+
+    protected override void OnInitialized() => Session.LayoutChanged += OnLayoutChanged;
+
+    private void OnLayoutChanged() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedNode == NodeId && _model is not null)
+        {
+            return;
+        }
+
+        _loadedNode = NodeId;
+        await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _cts = new CancellationTokenSource();
+        _ = TickLoopAsync(_cts.Token);
+        try
+        {
+            // Ctrl+S saves even while the editor has the focus (the browser would offer to save the page).
+            _hotKeys = HotKeys.CreateContext()
+                .Add(ModCode.Ctrl, Code.S, () => InvokeAsync(SaveAsync), new HotKeyOptions { Exclude = Exclude.None, Description = "Save the document" });
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+        {
+            // Shortcuts are a convenience; the Save button still works.
+        }
+    }
+
+    // ---- Loading ----
+
+    private async Task LoadAsync()
+    {
+        _problem = null;
+        _problemText = null;
+        _conflict = null;
+        _offer = null;
+        _draftProblem = null;
+        try
+        {
+            _model = await Loader.LoadAsync(UniverseId);
+            Session.CurrentUniverse = UniverseId;
+            await Writes.TrySetPreferenceAsync(PreferenceKeys.LastUniverseId, UniverseId.ToString("D"));
+
+            _node = _model.Node(NodeId);
+            if (_node is null || !_model.IsDocument(_node))
+            {
+                _problem = _node is null ? "This document doesn't exist, or it was deleted." : "This isn't a document.";
+                _node = null;
+                return;
+            }
+
+            var settings = await Settings.GetSettingsAsync(UniverseId);
+            _wordsPerPage = IntSetting(settings, UniverseSettingKeys.WordsPerPage, DocumentMetrics.DefaultWordsPerPage);
+            _wordsPerMinute = IntSetting(settings, UniverseSettingKeys.WordsPerMinute, DocumentMetrics.DefaultWordsPerMinute);
+
+            var current = await Documents.GetAsync(NodeId);
+            if (current is null)
+            {
+                _problem = "This document has no text yet.";
+                _node = null;
+                return;
+            }
+
+            _title = _node.Name;
+            _baseRevisionId = current.RevisionId;
+            _baselineHtml = current.ContentHtml;
+            _html = current.ContentHtml;
+            _startWords = current.WordCount;
+            _words = current.WordCount;
+            _wordsStale = false;
+            _savedAt = null;
+            _draftHtml = null;
+            _draftSavedAt = null;
+            _editorKey = Guid.NewGuid();
+            await OfferDraftAsync(current);
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            _problem = "This document doesn't exist, or it was deleted.";
+            _node = null;
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            _problem = "You don't have access to this document.";
+            _node = null;
+        }
+    }
+
+    private static int IntSetting(IReadOnlyDictionary<string, string> settings, string key, int fallback) =>
+        settings.TryGetValue(key, out var text) && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0 ? value : fallback;
+
+    /// <summary>F-44.2: a draft that differs from the saved text is offered; one that doesn't is dropped quietly.</summary>
+    private async Task OfferDraftAsync(DocumentSnapshot current)
+    {
+        var draft = await Documents.GetAutoSaveAsync(NodeId);
+        if (draft is null)
+        {
+            return;
+        }
+
+        if (DocumentMetrics.SameContent(draft.ContentHtml, current.ContentHtml))
+        {
+            await Writes.RunAsync(() => Documents.DiscardAutoSaveAsync(NodeId));
+            return;
+        }
+
+        string? newer = null;
+        if (draft.BaseDocumentRevisionId != current.RevisionId)
+        {
+            var names = await Users.GetDisplayNamesAsync([current.EditedBy]);
+            newer = $"{names.GetValueOrDefault(current.EditedBy) ?? "Someone"} saved a newer version {Formats.Ago(current.ValidFrom, Clock.GetUtcNow().UtcDateTime)}, after you started this draft. Loading the draft keeps your text; saving it will show you both versions.";
+        }
+
+        _offer = new DraftOffer(draft, newer);
+    }
+
+    private async Task LoadDraftAsync()
+    {
+        var offer = _offer!;
+        _offer = null;
+
+        // The text started from the draft's base revision, so saving checks against that one (W-04.1): a newer
+        // save by someone else is caught as a conflict instead of being silently overwritten.
+        _baseRevisionId = offer.Draft.BaseDocumentRevisionId;
+        try
+        {
+            _baselineHtml = (await Documents.GetRevisionAsync(_baseRevisionId)).ContentHtml;
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            // Keep the current text as the comparison.
+        }
+
+        _html = offer.Draft.ContentHtml;
+        _draftHtml = offer.Draft.ContentHtml;
+        _draftSavedAt = offer.Draft.SavedAt;
+        _words = WordCounter.CountHtml(_html);
+        _editorKey = Guid.NewGuid();
+    }
+
+    private async Task UseSavedAsync()
+    {
+        _offer = null;
+        await Writes.RunAsync(() => Documents.DiscardAutoSaveAsync(NodeId));
+    }
+
+    // ---- Editing ----
+
+    private void OnEditorChanged(string html)
+    {
+        if (html == _html)
+        {
+            return;
+        }
+
+        _html = html;
+        _lastChange = Clock.GetUtcNow().UtcDateTime;
+        _wordsStale = true;
+    }
+
+    /// <summary>Pasted text is cleaned with the same pipeline as a save (F-41.3), so Word's markup never gets into the editor.</summary>
+    private void OnPaste(HtmlEditorPasteEventArgs args) => args.Html = Cleaner.Clean(args.Html ?? "");
+
+    // ---- The background work: the status bar's counts and the draft (F-44, F-45.1) ----
+
+    private async Task TickLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(Timings.Tick);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                await InvokeAsync(TickAsync);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task TickAsync()
+    {
+        if (_model is null || _node is null || _offer is not null)
+        {
+            return;
+        }
+
+        var changed = false;
+        if (_wordsStale)
+        {
+            _wordsStale = false;
+            var words = WordCounter.CountHtml(_html);
+            changed = words != _words;
+            _words = words;
+        }
+
+        var now = Clock.GetUtcNow().UtcDateTime;
+        if (IsDirty && !DocumentMetrics.SameContent(_html, _draftHtml ?? _baselineHtml)
+            && (now - _lastChange >= Timings.DraftDelay || now - _lastDraftWrite >= Timings.DraftMaxWait))
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                await WriteDraftAsync();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+
+            changed = true;
+        }
+        else if (!IsDirty && _draftHtml is not null && !Writes.Paused)
+        {
+            // Back to the saved text: the draft has nothing to keep.
+            await Writes.RunAsync(() => Documents.DiscardAutoSaveAsync(NodeId));
+            _draftHtml = null;
+            _draftSavedAt = null;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Writes the current text to the user's draft. Callers hold the gate.</summary>
+    private async Task WriteDraftAsync()
+    {
+        var html = _html;
+        var baseId = _baseRevisionId;
+        var problem = await Writes.RunAsync(() => Documents.AutoSaveAsync(baseId, html));
+        _draftProblem = problem;
+        if (problem is null)
+        {
+            _draftHtml = html;
+            _draftSavedAt = Clock.GetUtcNow().UtcDateTime;
+            _lastDraftWrite = _draftSavedAt.Value;
+        }
+    }
+
+    // ---- Saving (F-43, W-04) ----
+
+    private async Task SaveAsync()
+    {
+        if (_offer is not null || !IsDirty)
+        {
+            return;
+        }
+
+        await _gate.WaitAsync();
+        try
+        {
+            await SaveCoreAsync();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task SaveCoreAsync()
+    {
+        if (Writes.Paused)
+        {
+            _problemText = UiWrites.PausedMessage;
+            return;
+        }
+
+        var html = _html;
+        try
+        {
+            var saved = await Documents.SaveAsync(_baseRevisionId, html);
+
+            // What the editor holds is the new comparison, whatever the cleaner made of it (F-43.3): what's typed
+            // from here on is what's unsaved.
+            _baseRevisionId = saved.RevisionId;
+            _baselineHtml = html;
+            _savedAt = Clock.GetUtcNow().UtcDateTime;
+            _draftHtml = null;
+            _draftSavedAt = null;
+            _draftProblem = null;
+            _problemText = null;
+            _conflict = null;
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.Conflict)
+        {
+            await ShowConflictAsync(html);
+        }
+        catch (Exception ex) when (UiWrites.MessageFor(ex) is { } message)
+        {
+            _problemText = message;
+        }
+    }
+
+    /// <summary>W-04.5: keep the user's text in their draft, then show who saved and the two versions side by side.</summary>
+    private async Task ShowConflictAsync(string mine)
+    {
+        await WriteDraftAsync();
+        var theirs = await Documents.GetAsync(NodeId);
+        if (theirs is null)
+        {
+            _problemText = "This document can't be saved: it was deleted.";
+            return;
+        }
+
+        var names = await Users.GetDisplayNamesAsync([theirs.EditedBy]);
+        _conflict = new ConflictState(
+            theirs,
+            names.GetValueOrDefault(theirs.EditedBy) ?? "Someone",
+            Formats.Ago(theirs.ValidFrom, Clock.GetUtcNow().UtcDateTime),
+            RevisionDiff.Between(theirs.PlainText, HtmlText.ToPlainText(mine)));
+    }
+
+    private async Task SaveOverAsync()
+    {
+        if (_conflict is null)
+        {
+            return;
+        }
+
+        // Knowingly replace theirs: their revision is the one this save follows, and it stays in History.
+        _baseRevisionId = _conflict.Theirs.RevisionId;
+        _conflict = null;
+        await SaveAsync();
+    }
+
+    private async Task TakeTheirsAsync()
+    {
+        if (_conflict is null)
+        {
+            return;
+        }
+
+        var theirs = _conflict.Theirs;
+        _conflict = null;
+        await _gate.WaitAsync();
+        try
+        {
+            await Writes.RunAsync(() => Documents.DiscardAutoSaveAsync(NodeId));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        _baseRevisionId = theirs.RevisionId;
+        _baselineHtml = theirs.ContentHtml;
+        _html = theirs.ContentHtml;
+        _draftHtml = null;
+        _draftSavedAt = null;
+        _words = theirs.WordCount;
+        _editorKey = Guid.NewGuid();
+    }
+
+    // ---- Leaving ----
+
+    /// <summary>Before leaving for another page, the text goes to the draft, so nothing is lost (F-43 rework); if it can't, the user stays.</summary>
+    private async Task BeforeNavigateAsync(LocationChangingContext context)
+    {
+        if (_offer is not null || !IsDirty || DocumentMetrics.SameContent(_html, _draftHtml ?? _baselineHtml))
+        {
+            return;
+        }
+
+        await _gate.WaitAsync();
+        try
+        {
+            await WriteDraftAsync();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        if (_draftProblem is not null)
+        {
+            _problemText = $"Your changes couldn't be kept as a draft: {_draftProblem} Save the document, or copy the text, before leaving.";
+            context.PreventNavigation();
+        }
+    }
+
+    // ---- The title (F-40.2) ----
+
+    private async Task OnTitleKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await RenameAsync();
+        }
+    }
+
+    private async Task RenameAsync()
+    {
+        var name = _title.Trim();
+        _titleProblem = null;
+        if (_node is null || name.Length == 0)
+        {
+            _title = _node?.Name ?? "";
+            return;
+        }
+
+        if (name == _node.Name)
+        {
+            return;
+        }
+
+        var problem = await Writes.RunAsync(() => Nodes.EditAsync(_node.RevisionId, new NodeEdit(name, _node.Description, _node.Tag)));
+        if (problem is not null)
+        {
+            _titleProblem = problem;
+            _title = _node.Name;
+            return;
+        }
+
+        _model = await Loader.LoadAsync(UniverseId);
+        _node = _model.Node(NodeId) ?? _node;
+        _title = _node.Name;
+    }
+
+    // ---- The references panel ----
+
+    private void ToggleReferences()
+    {
+        switch (Session.Layout)
+        {
+            case LayoutMode.Wide:
+                _panelOpen = !_panelOpen;
+                break;
+            case LayoutMode.Medium:
+                _drawerOpen = !_drawerOpen;
+                break;
+            default:
+                _tab = _tab == "refs" ? "text" : "refs";
+                break;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Session.LayoutChanged -= OnLayoutChanged;
+        if (_cts is not null)
+        {
+            await _cts.CancelAsync();
+            _cts.Dispose();
+        }
+
+        if (_hotKeys is not null)
+        {
+            try
+            {
+                await _hotKeys.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+            {
+                // The page is going away; there's nothing left to unregister.
+            }
+        }
+    }
+
+    private sealed record DraftOffer(AutoSaveSnapshot Draft, string? NewerSave);
+
+    private sealed record ConflictState(DocumentSnapshot Theirs, string Who, string When, RevisionDiff Changes);
+}

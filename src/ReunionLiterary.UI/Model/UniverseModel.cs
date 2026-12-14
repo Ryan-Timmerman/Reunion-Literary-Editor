@@ -377,6 +377,98 @@ public sealed class UniverseModel
         }
     }
 
+    // ---- Documents, quick open and cross-references (F-40, F-48, F-50, F-51) ----
+
+    /// <summary>Whether <paramref name="node"/> has a document (its type says so, A.2 <c>HasDocument</c>).</summary>
+    public bool IsDocument(NodeSnapshot node) => TypeOf(node).HasDocument;
+
+    /// <summary>
+    /// How a node is named in pickers and Quick Open (F-48.2): a document as "&lt;owner type&gt; &lt;owner name&gt; - &lt;document name&gt;"
+    /// ("Series Stormlight - Outline"), anything else as "&lt;type&gt; &lt;name&gt;" ("Person Ada").
+    /// </summary>
+    public string DisplayName(NodeSnapshot node)
+    {
+        if (IsDocument(node) && node.ParentNodeId is { } parentId && Node(parentId) is { } owner)
+        {
+            return $"{TypeOf(owner).Name} {owner.Name} - {node.Name}";
+        }
+
+        return $"{TypeOf(node).Name} {node.Name}";
+    }
+
+    /// <summary>Every live document in the universe, in tree order: what Quick Open searches (F-48.1).</summary>
+    public IReadOnlyList<NodeSnapshot> Documents() => [.. TreeOrder().Where(IsDocument)];
+
+    /// <summary>
+    /// The nodes whose display name (<see cref="DisplayName"/>) contains every word of <paramref name="text"/>, ignoring
+    /// case: names that start with the text first, then the rest in tree order. <paramref name="max"/> of them are
+    /// returned with the total, for "Showing first 10 of 42 matches" (F-104.1). With no text, the first ones.
+    /// </summary>
+    public (IReadOnlyList<NodeSnapshot> Matches, int Total) Search(string? text, IEnumerable<NodeSnapshot> among, int max)
+    {
+        ArgumentNullException.ThrowIfNull(among);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(max);
+        var words = (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var found = new List<(NodeSnapshot Node, bool StartsWith)>();
+        foreach (var node in among)
+        {
+            var name = DisplayName(node);
+            if (words.All(w => name.Contains(w, StringComparison.CurrentCultureIgnoreCase)))
+            {
+                found.Add((node, words.Length > 0 && name.StartsWith(words[0], StringComparison.CurrentCultureIgnoreCase)));
+            }
+        }
+
+        // OrderBy is stable, so each group stays in the order the nodes came in.
+        var ordered = found.OrderByDescending(f => f.StartsWith).Select(f => f.Node).ToList();
+        return ([.. ordered.Take(max)], ordered.Count);
+    }
+
+    /// <summary>
+    /// The reference type a document's cross-references use (F-50): the one with a rule from the document's type (or any
+    /// type) to any type, such as TRWEdit3 Classic's <c>crossReference</c>. Null if the structure has none, so the document
+    /// can't reference anything.
+    /// </summary>
+    public ReferenceTypeInfo? DocumentReferenceType(NodeSnapshot document)
+    {
+        foreach (var type in Structure.ReferenceTypes.Where(t => !t.IsArchived))
+        {
+            if (Structure.ReferenceRules.Any(r => r.ReferenceTypeId == type.Id && r.TargetNodeTypeId is null
+                && (r.SourceNodeTypeId is null || r.SourceNodeTypeId == document.NodeTypeId)))
+            {
+                return type;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The nodes <paramref name="document"/> may reference (F-50.3, F-51.1): every live node but the universe's root and the document itself.</summary>
+    public IReadOnlyList<NodeSnapshot> ReferenceTargets(NodeSnapshot document) =>
+        [.. TreeOrder().Where(n => n.NodeId != Root.NodeId && n.NodeId != document.NodeId)];
+
+    /// <summary>
+    /// The types Quick add offers (F-25.2): the top-level types of the structure's tabbed-list views (TRWEdit3 Classic's
+    /// People, Places, Items, Events, Factions and Concepts), in view and type order, that the root still has room for.
+    /// </summary>
+    public IReadOnlyList<NodeTypeInfo> QuickAddTypes() =>
+        [.. Views.Where(v => v.Kind == ViewKind.TabbedLists)
+            .SelectMany(v => TopLevelChoices(v).Where(c => HasRoomFor(Root, c.Type.Id)).Select(c => c.Type))];
+
+    /// <summary>
+    /// Whether a live node of <paramref name="nodeTypeId"/> directly under the root already has this name, ignoring
+    /// case: Quick add refuses a duplicate within a type (F-25.3).
+    /// </summary>
+    public bool HasTopLevelName(Guid nodeTypeId, string name) =>
+        Children(Root.NodeId).Any(n => n.NodeTypeId == nodeTypeId && string.Equals(n.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The page's breadcrumb for a document (UI layout decisions, "Document page"): its ancestors from the top level
+    /// down, each with the view and node that open it in the list (null for a node no list shows).
+    /// </summary>
+    public IReadOnlyList<Crumb> Breadcrumb(NodeSnapshot document) =>
+        [.. Ancestors(document).Select(a => new Crumb(a, TypeOf(a).Name, ViewOf(a)))];
+
     // ---- Colors (A.7, F-70, F-71) ----
 
     /// <summary>A palette slot's color as CSS; black if the slot is missing.</summary>
@@ -392,6 +484,9 @@ public sealed record ChildChoice(ChildRuleInfo Rule, NodeTypeInfo Type)
     /// <summary>The button's text: the rule's label ("Create Series below"), else "+ Series".</summary>
     public string Label => string.IsNullOrWhiteSpace(Rule.CreateLabel) ? $"+ {Type.Name}" : Rule.CreateLabel!;
 }
+
+/// <summary>One step of a document's breadcrumb: the node, its type's name, and the view that lists it.</summary>
+public sealed record Crumb(NodeSnapshot Node, string TypeName, ViewInfo? View);
 
 /// <summary>A move the user asked for: the node, its new parent and its place there.</summary>
 public sealed record NodeMove(NodeSnapshot Node, Guid NewParentId, NodePosition Position);
