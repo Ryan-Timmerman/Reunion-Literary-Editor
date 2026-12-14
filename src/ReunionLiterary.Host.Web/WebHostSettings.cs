@@ -24,8 +24,31 @@ public sealed class WebHostSettings
 
     public string DevUserName { get; set; } = "Developer";
 
+    /// <summary>
+    /// Believe the <c>X-Forwarded-For</c> / <c>X-Forwarded-Proto</c> headers of a reverse proxy in front of the server (a
+    /// homelab's Caddy, nginx or Traefik), so sign-in cookies and links know the page was reached over HTTPS. Turn on only
+    /// when every request really comes through such a proxy, because any client could otherwise claim to be anyone.
+    /// </summary>
+    public bool TrustForwardedHeaders { get; set; }
+
+    /// <summary>
+    /// Where the keys that sign the sign-in cookies are kept, so a restart doesn't sign everyone out. Back this folder up with the
+    /// database; anyone who can read it can forge a sign-in. Empty means a <c>keys</c> folder next to the development database.
+    /// </summary>
+    public string? DataProtectionKeysPath { get; set; }
+
+    /// <summary>A label shown on every page so a test server is obvious at a glance (F-05.6); empty for none.</summary>
+    public string? InstanceLabel { get; set; }
+
+    /// <summary>The label's color, as a CSS color such as <c>#c62828</c>.</summary>
+    public string? InstanceColor { get; set; }
+
     /// <summary>The largest <c>.trw3</c> file the import accepts (W-07.8).</summary>
     public long MaxImportBytes { get; set; } = 512L * 1024 * 1024;
+
+    /// <summary>The folder for the cookie-signing keys when none is configured.</summary>
+    public static string DefaultKeysPath() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReunionLiterary", "keys");
 
     /// <summary>The development SQLite file, in the user's local application data.</summary>
     public static string DefaultSqlitePath() =>
@@ -36,8 +59,12 @@ public sealed class WebHostSettings
 internal static partial class HostLog
 {
     [LoggerMessage(Level = LogLevel.Critical,
-        Message = "This server has no sign-in yet (Phase 6), so it only listens on this computer. Stopping: it was asked to listen on {Addresses}.")]
+        Message = "The development database (SQLite) has no sign-in, so it only listens on this computer. Stopping: it was asked to listen on {Addresses}. Use PostgreSQL for a server.")]
     public static partial void NotLoopback(ILogger logger, string addresses);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "FIRST-RUN SETUP: this server has no accounts yet. Open /setup and enter the setup token {Token} to make the first administrator. The token is shown only in this log and stops working once an administrator exists or the server restarts.")]
+    public static partial void SetupToken(ILogger logger, string token);
 }
 
 /// <summary>Whether a server address reaches only this computer.</summary>

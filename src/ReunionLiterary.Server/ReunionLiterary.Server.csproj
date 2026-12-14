@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The server's accounts (Phase 6): ASP.NET Core Identity on PostgreSQL, the first-run setup token, invites and password
+       resets, and the signed-in user for the data services. The web host wires it in; the local apps never reference it. -->
+  <PropertyGroup>
+    <RootNamespace>ReunionLiterary.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.Data.Postgres\ReunionLiterary.Data.Postgres.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ReunionLiterary.Server.Tests" />
+  </ItemGroup>
+</Project>

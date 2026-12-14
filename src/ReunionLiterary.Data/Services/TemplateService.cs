@@ -15,7 +15,8 @@ public sealed class TemplateService(DataServiceDependencies deps) : DataServiceB
     /// <returns>How many rows were inserted or updated.</returns>
     public async Task<int> RefreshBuiltInsAsync(CancellationToken ct = default)
     {
-        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        // Startup refresh: no one is signed in, and the templates belong to the server (A.11).
+        await using var db = await OpenSystemAsync(ct).ConfigureAwait(false);
         var ids = BuiltInTemplates.All.Select(t => t.Id).ToList();
         var stored = await db.UniverseTemplates.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct).ConfigureAwait(false);
         var now = UtcTime.Now(Deps.Clock);

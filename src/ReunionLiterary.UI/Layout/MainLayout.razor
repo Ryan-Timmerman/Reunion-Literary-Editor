@@ -3,6 +3,11 @@
 @inject AppStartup Startup
 @inject SessionState Session
 @inject UiWrites Writes
+@inject InstanceInfo Instance
+@inject AccessEvents AccessEvents
+@inject ReunionLiterary.Core.Access.ICurrentUser CurrentUser
+@inject NavigationManager Navigation
+@inject NotificationService Notifications
 
 @* The theme's stylesheets: Radzen's light or dark Material theme, then the app's own styles (which come last so
    they win). Both Radzen sheets stay on the page and the unused one is disabled, so switching doesn't reload. *@
@@ -10,6 +15,10 @@
 <link rel="stylesheet" href="_content/Radzen.Blazor/css/material-dark-base.css" disabled="@(!AppThemes.IsDark(Session.Theme))" />
 <link rel="stylesheet" href="_content/ReunionLiterary.UI/reunion.css" />
 <div class="rl-app @AppThemes.CssClass(Session.Theme)">
+@if (InstanceBanner is { } banner)
+{
+    <div class="rl-instance-banner" style="@banner.Style">@banner.Text</div>
+}
 
 @* The three layouts (W-12) are chosen by CSS media queries; RadzenMediaQuery also tells C# which one is
    showing, so navigation can match it (the drawer and the detail pane add a history entry). *@
@@ -56,6 +65,7 @@ else
     protected override Task OnInitializedAsync()
     {
         Session.ThemeChanged += OnThemeChanged;
+        AccessEvents.Changed += OnAccessChanged;
         return StartAsync();
     }
 
@@ -81,11 +91,83 @@ else
         Session.Layout = _narrow ? LayoutMode.Narrow : _medium ? LayoutMode.Medium : LayoutMode.Wide;
     }
 
+    // F-05.6: a label and color for a test server, and a plain notice on any build that isn't a release.
+    private sealed record Banner(string Text, string Style);
+
+    private Banner? InstanceBanner
+    {
+        get
+        {
+            var color = SafeColor(Instance.Color);
+            var style = color is null ? string.Empty : $"background:{color};color:#ffffff";
+            if (!string.IsNullOrWhiteSpace(Instance.Label))
+            {
+                return new Banner(Instance.Label.Trim(), style);
+            }
+
+            return Instance.Channel == ReunionLiterary.Core.Build.ReleaseChannel.Stable ? null : new Banner($"{Instance.Channel} build", style);
+        }
+    }
+
+    // The color is configuration, not user input, but it goes into a style attribute: only a name or #hex gets through.
+    private static string? SafeColor(string? color) =>
+        color is not null && System.Text.RegularExpressions.Regex.IsMatch(color.Trim(), "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(50))
+            ? color.Trim()
+            : null;
+
     private void Recover() => _errors?.Recover();
 
     private void OnThemeChanged() => _ = InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Session.ThemeChanged -= OnThemeChanged;
+    public void Dispose()
+    {
+        Session.ThemeChanged -= OnThemeChanged;
+        AccessEvents.Changed -= OnAccessChanged;
+    }
+
+    // W-03.8: access to the universe in front dropped. Losing it all sends the user home; a lower role makes the open
+    // pages reload, so an Editor who became a Viewer finds the editors read-only at once. The services check again anyway.
+    private void OnAccessChanged(IReadOnlyList<AccessChange> changes)
+    {
+        if (Session.CurrentUniverse is not { } universe)
+        {
+            return;
+        }
+
+        Guid me;
+        try
+        {
+            me = CurrentUser.UserId;
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        if (changes.FirstOrDefault(c => c.UniverseId == universe && c.UserId == me) is not { } change)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            if (change.NewRole == ReunionLiterary.Core.Access.UniverseRole.None)
+            {
+                Notifications.Notify(new NotificationMessage
+                {
+                    Severity = NotificationSeverity.Warning,
+                    Summary = "Access removed",
+                    Detail = "You no longer have access to that universe.",
+                    Duration = 8000,
+                });
+                Navigation.NavigateTo("");
+            }
+            else
+            {
+                Session.NotifyUniverseChanged(universe);
+            }
+        });
+    }
 
     // Data and access errors carry messages written for users, without content (A.13 rule 8).
     private static string ErrorText(Exception ex) =>

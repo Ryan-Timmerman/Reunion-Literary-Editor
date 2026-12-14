@@ -55,6 +55,18 @@ public sealed class SessionState
     /// </summary>
     public Guid? CurrentUniverse { get; set; }
 
+    private readonly HashSet<Guid> _unlocked = [];
+
+    /// <summary>Whether a protected universe was unlocked for editing in this session (F-05.5).</summary>
+    public bool IsUnlocked(Guid universeId) => _unlocked.Contains(universeId);
+
+    /// <summary>"Unlock for this session": lasts until the app window or browser circuit ends; every open page of it reloads.</summary>
+    public void Unlock(Guid universeId)
+    {
+        _unlocked.Add(universeId);
+        NotifyUniverseChanged(universeId);
+    }
+
     /// <summary>Raised to open Quick open (F-48): by its top-bar button or its shortcut.</summary>
     public event Action? QuickOpenRequested;
 

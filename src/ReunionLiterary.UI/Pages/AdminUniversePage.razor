@@ -1,0 +1,92 @@
+@page "/admin/universe/{UniverseId:guid}"
+@using ReunionLiterary.Core.Access
+@inject SharingService Sharing
+@inject GroupService Groups
+@inject AdminService Admin
+@inject UiWrites Writes
+@inject ReunionLiterary.Core.Access.ICurrentUser User
+@inject IHostAccount Account
+@inject SessionState Session
+
+@* An administrator's view of one universe (W-03.6, W-03.7): label, owner and sharing, and the access explainer. Never its
+   content: to read it an administrator gives themselves access here, which the history records. *@
+<PageTitle>Administration · universe</PageTitle>
+<div class="rl-settings">
+    <p><a class="rl-link" href="admin">← Administration</a></p>
+    <h1>Universe @(_label ?? "")</h1>
+
+    @if (!Account.HasAccounts || !User.IsServerAdmin)
+    {
+        <p class="rl-error">Only a server administrator can open this page.</p>
+    }
+    else
+    {
+        <section class="rl-panel">
+            <h2>Sharing</h2>
+            <SharingPanel UniverseId="UniverseId" OnChanged="LoadAsync" />
+        </section>
+
+        <section class="rl-panel">
+            <h2>Why can someone see this?</h2>
+            <div class="rl-form">
+                <select class="rl-select" @bind="_explainUser" aria-label="Person">
+                    <option value="">Choose a person…</option>
+                    @foreach (var person in _people)
+                    {
+                        <option value="@person.Id">@person.DisplayName</option>
+                    }
+                </select>
+                <RadzenButton Text="Explain" Icon="help_outline" Click="ExplainAsync" Disabled="string.IsNullOrEmpty(_explainUser)" ButtonStyle="ButtonStyle.Light" />
+            </div>
+            @if (_explanation is not null)
+            {
+                <p><b>@_explanation.UserName</b>: @_explanation.Role</p>
+                <ul>
+                    @foreach (var line in _explanation.Lines)
+                    {
+                        <li>@line</li>
+                    }
+                </ul>
+            }
+        </section>
+
+        @if (_problem is not null)
+        {
+            <p class="rl-error" role="alert">@_problem</p>
+        }
+    }
+</div>
+
+@code {
+    private IReadOnlyList<PersonInfo> _people = [];
+    private AccessExplanation? _explanation;
+    private string _explainUser = string.Empty;
+    private string? _label;
+    private string? _problem;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Session.CurrentUniverse = null;
+        if (Account.HasAccounts && User.IsServerAdmin)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _problem = await Writes.RunAsync(async () =>
+        {
+            _people = await Sharing.ListPeopleAsync();
+            _label = (await Sharing.GetSharingAsync(UniverseId)).AdminLabel;
+        });
+    }
+
+    private async Task ExplainAsync()
+    {
+        _explanation = null;
+        _problem = await Writes.RunAsync(async () => _explanation = await Sharing.ExplainAsync(UniverseId, Guid.Parse(_explainUser)));
+    }
+}

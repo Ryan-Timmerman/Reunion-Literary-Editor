@@ -1,0 +1,341 @@
+@page "/admin"
+@using ReunionLiterary.Core.Access
+@using ReunionLiterary.Data.Access
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
+@inject AdminService Admin
+@inject GroupService Groups
+@inject InviteService Invites
+@inject ServerSettingsService ServerSettings
+@inject UiWrites Writes
+@inject ReunionLiterary.Core.Access.ICurrentUser User
+@inject IHostAccount Account
+@inject NavigationManager Navigation
+@inject SessionState Session
+@inject TimeProvider Clock
+
+@* Server administration (W-09, W-02.5-W-02.6, W-03.7): accounts, invites and reset links, every universe's owner and sharing
+   (never its content, Q-10), a per-user report, the audit log, and the server's sharing setting. *@
+<PageTitle>Administration</PageTitle>
+<div class="rl-settings rl-admin">
+    <p><a class="rl-link" href="">← Your universes</a></p>
+    <h1>Administration</h1>
+
+    @if (!Account.HasAccounts)
+    {
+        <p>Administration is part of a server with accounts. This app has one user, who administers it.</p>
+    }
+    else if (!User.IsServerAdmin)
+    {
+        <p class="rl-error">Only a server administrator can open this page.</p>
+    }
+    else
+    {
+        <nav class="rl-subtab-list" role="tablist">
+            @foreach (var (key, text) in Tabs)
+            {
+                <button type="button" role="tab" class="rl-subtab @(_tab == key ? "active" : "")" @onclick="() => ShowAsync(key)">@text</button>
+            }
+        </nav>
+
+        @if (_problem is not null)
+        {
+            <p class="rl-error" role="alert">@_problem</p>
+        }
+
+        @if (_link is not null)
+        {
+            <section class="rl-panel rl-invite-link">
+                <p>@_linkWhat Send this link to the person. It works once and expires on @Formats.LocalTime(_linkExpires):</p>
+                <input readonly class="rl-copy" value="@_link" aria-label="Link" />
+                <RadzenButton Text="Done" Click="() => _link = null" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" />
+            </section>
+        }
+
+        @if (_tab == "accounts")
+        {
+            @if (_accounts is null) { <p>Loading…</p> }
+            else
+            {
+                <table class="rl-table">
+                    <thead><tr><th>Name</th><th>Sign-in</th><th>Groups</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var account in _accounts)
+                    {
+                        var self = account.Id == User.UserId;
+                        <tr class="@(account.IsDisabled ? "rl-disabled" : "")">
+                            <td>
+                                @account.DisplayName
+                                @if (account.IsAdmin) { <span class="rl-badge">Administrator</span> }
+                                @if (account.IsDisabled) { <span class="rl-badge">Disabled</span> }
+                                @if (self) { <span class="rl-muted">(you)</span> }
+                            </td>
+                            <td>@account.UserName</td>
+                            <td>@string.Join(", ", _userGroups.GetValueOrDefault(account.Id, []))</td>
+                            <td class="rl-row-actions">
+                                <RadzenButton Text="Reset password" Icon="key" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="() => ResetAsync(account)" />
+                                <RadzenButton Text="What can they reach?" Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="() => ReportAsync(account)" />
+                                @if (!self)
+                                {
+                                    <RadzenButton Text="@(account.IsDisabled ? "Enable" : "Disable")" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                                  Click="() => DisableAsync(account)" />
+                                    <RadzenButton Text="@(account.IsAdmin ? "Remove admin" : "Make admin")" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                                  Click="() => AdminToggleAsync(account)" />
+                                    <ConfirmButton Text="Delete" ConfirmText="Click again: the account is deleted" Icon="delete" Size="ButtonSize.Small" Style="ButtonStyle.Danger"
+                                                   OnConfirm="() => DeleteAsync(account)" />
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                <p class="rl-hint">Disabling keeps the account and its name on what it wrote. Deleting needs the account to own no universe: transfer them first, on each universe's page under Universes.</p>
+
+                @if (_report is not null)
+                {
+                    <section class="rl-panel">
+                        <h2>What @_reportName can reach</h2>
+                        @if (_report.Count == 0) { <p class="rl-muted">Nothing.</p> }
+                        else
+                        {
+                            <ul>
+                                @foreach (var entry in _report)
+                                {
+                                    <li><a class="rl-link" href="@($"admin/universe/{entry.UniverseId:D}")">@(entry.AdminLabel ?? "(no label)")</a> — @entry.Role, owned by @entry.OwnerName</li>
+                                }
+                            </ul>
+                        }
+                    </section>
+                }
+            }
+        }
+        else if (_tab == "invites")
+        {
+            <section class="rl-panel">
+                <h2>New invite</h2>
+                <p class="rl-hint">Anyone with the link can make one account, once, until it expires. Choose the groups they join.</p>
+                <div class="rl-checks">
+                    @foreach (var group in _groups)
+                    {
+                        <label class="rl-check"><input type="checkbox" checked="@_inviteGroups.Contains(group.Id)" @onchange="e => ToggleInviteGroup(group.Id, e.Value is true)" /> @group.Name</label>
+                    }
+                </div>
+                <RadzenButton Text="Make an invite link" Icon="link" Click="InviteAsync" ButtonStyle="ButtonStyle.Primary" />
+            </section>
+
+            <h2>Waiting</h2>
+            @if (_invites is null) { <p>Loading…</p> }
+            else if (!_invites.Any(i => i.UsedAt is null && i.ExpiresAt > Now)) { <p class="rl-muted">No open invites or reset links.</p> }
+            else
+            {
+                <ul>
+                    @foreach (var invite in _invites.Where(i => i.UsedAt is null && i.ExpiresAt > Now))
+                    {
+                        <li>
+                            @(invite.Kind == ReunionLiterary.Data.Entities.InviteKind.Invite ? "Invite" : "Password reset"), made @Formats.LocalTime(invite.CreatedAt),
+                            expires @Formats.LocalTime(invite.ExpiresAt)
+                            @if (invite.Groups.Count > 0)
+                            {
+                                <span>· groups: @string.Join(", ", invite.Groups.Select(g => _groups.FirstOrDefault(x => x.Id == g.GroupId)?.Name ?? "?"))</span>
+                            }
+                            <RadzenButton Icon="close" Variant="Variant.Text" Size="ButtonSize.Small" title="Cancel this link" Click="() => RevokeAsync(invite)" />
+                        </li>
+                    }
+                </ul>
+            }
+        }
+        else if (_tab == "universes")
+        {
+            @if (_universes is null) { <p>Loading…</p> }
+            else if (_universes.Count == 0) { <p class="rl-muted">No universes.</p> }
+            else
+            {
+                <p class="rl-hint">Administrators see each universe's label, owner and sharing, not its content. To read one, give yourself access on its page: that is recorded in its history.</p>
+                <table class="rl-table">
+                    <thead><tr><th>Label</th><th>Owner</th><th>Shared with</th><th>Created</th></tr></thead>
+                    <tbody>
+                    @foreach (var universe in _universes)
+                    {
+                        <tr>
+                            <td><a class="rl-link" href="@($"admin/universe/{universe.Id:D}")">@(universe.AdminLabel ?? "(no label)")</a>@(universe.ArchivedAt is null ? "" : " (archived)")</td>
+                            <td>@universe.OwnerName</td>
+                            <td>@(universe.Grants.Count == 0 ? "Private" : string.Join(", ", universe.Grants.Select(g => $"{g.AudienceName}: {g.Role}")))</td>
+                            <td>@Formats.LocalTime(universe.CreatedAt)</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            }
+        }
+        else if (_tab == "audit")
+        {
+            @if (_grantLog is null || _membershipLog is null) { <p>Loading…</p> }
+            else
+            {
+                <h2>Sharing changes</h2>
+                @if (_grantLog.Count == 0) { <p class="rl-muted">None yet.</p> }
+                <ul>
+                    @foreach (var entry in _grantLog)
+                    {
+                        <li>@Formats.LocalTime(entry.ValidFrom): <b>@entry.EditedByName</b> gave <b>@entry.AudienceName</b> @entry.Role@(entry.IsAdminSelfGrant ? " (admin self-grant)" : "")@(entry.ValidTo is { } to ? $" — until {Formats.LocalTime(to)}" : "")</li>
+                    }
+                </ul>
+                <h2>Group membership changes</h2>
+                @if (_membershipLog.Count == 0) { <p class="rl-muted">None yet.</p> }
+                <ul>
+                    @foreach (var entry in _membershipLog)
+                    {
+                        <li>@Formats.LocalTime(entry.ValidFrom): <b>@entry.EditedByName</b> put <b>@entry.UserName</b> in <b>@entry.GroupName</b> as @entry.Role@(entry.ValidTo is { } to ? $" — until {Formats.LocalTime(to)}" : "")</li>
+                    }
+                </ul>
+            }
+        }
+        else if (_tab == "settings")
+        {
+            <section class="rl-panel">
+                <h2>Sharing</h2>
+                <div class="rl-editor-row">
+                    <RadzenSwitch Value="_allowEveryone" ValueChanged="SetAllowEveryoneAsync" Name="allowEveryone" />
+                    <RadzenLabel Text="Let people share a universe with everyone on this server" Component="allowEveryone" />
+                </div>
+                <p class="rl-hint">Turning this off stops new “everyone” grants; ones that exist stay until removed.</p>
+            </section>
+        }
+    }
+</div>
+
+@code {
+    private static readonly (string Key, string Text)[] Tabs =
+        [("accounts", "Accounts"), ("invites", "Invites"), ("universes", "Universes"), ("audit", "Audit log"), ("settings", "Settings")];
+
+    private string _tab = "accounts";
+    private string? _problem;
+    private IReadOnlyList<AccountInfo>? _accounts;
+    private Dictionary<Guid, IReadOnlyList<string>> _userGroups = [];
+    private IReadOnlyList<GroupInfo> _groups = [];
+    private IReadOnlyList<InviteInfo>? _invites;
+    private IReadOnlyList<AdminUniverseInfo>? _universes;
+    private IReadOnlyList<GrantHistoryEntry>? _grantLog;
+    private IReadOnlyList<MembershipHistoryEntry>? _membershipLog;
+    private IReadOnlyList<UserAccessEntry>? _report;
+    private string _reportName = string.Empty;
+    private readonly HashSet<Guid> _inviteGroups = [];
+    private bool _allowEveryone;
+    private string? _link;
+    private string _linkWhat = string.Empty;
+    private DateTime _linkExpires;
+
+    private IAccountManager? Accounts => Services.GetService<IAccountManager>();
+
+    private DateTime Now => ReunionLiterary.Core.Time.UtcTime.Now(Clock);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.CurrentUniverse = null;
+        if (Account.HasAccounts && User.IsServerAdmin)
+        {
+            await ShowAsync("accounts");
+        }
+    }
+
+    private async Task ShowAsync(string tab)
+    {
+        _tab = tab;
+        _problem = await Writes.RunAsync(async () =>
+        {
+            switch (tab)
+            {
+                case "accounts":
+                    _accounts = await Accounts!.ListAsync();
+                    _userGroups = (await Admin.ListUsersAsync()).ToDictionary(u => u.Id, u => u.Groups);
+                    break;
+                case "invites":
+                    _groups = await Groups.ListAsync();
+                    _invites = await Invites.ListAsync();
+                    break;
+                case "universes":
+                    _groups = await Groups.ListAsync();
+                    _universes = await Admin.ListUniversesAsync();
+                    break;
+                case "audit":
+                    _grantLog = await Admin.GetGrantLogAsync();
+                    _membershipLog = await Admin.GetMembershipLogAsync();
+                    break;
+                case "settings":
+                    _allowEveryone = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowEveryoneSharing);
+                    break;
+            }
+        });
+    }
+
+    private async Task AccountResultAsync(Func<Task<AccountResult>> change)
+    {
+        AccountResult? result = null;
+        _problem = await Writes.RunAsync(async () => result = await change());
+        if (result is { Succeeded: false })
+        {
+            _problem = string.Join(" ", result.Errors);
+        }
+
+        await ShowAsync("accounts");
+    }
+
+    private Task DisableAsync(AccountInfo account) => AccountResultAsync(() => Accounts!.SetDisabledAsync(account.Id, !account.IsDisabled));
+
+    private Task AdminToggleAsync(AccountInfo account) => AccountResultAsync(() => Accounts!.SetAdminAsync(account.Id, !account.IsAdmin));
+
+    private Task DeleteAsync(AccountInfo account) => AccountResultAsync(() => Accounts!.RemoveAsync(account.Id));
+
+    private async Task ResetAsync(AccountInfo account)
+    {
+        CreatedInvite? created = null;
+        _problem = await Writes.RunAsync(async () => created = await Invites.CreatePasswordResetAsync(account.Id));
+        if (created is not null)
+        {
+            ShowLink($"reset/{created.Token}", $"Password reset for {account.DisplayName}.", created.Invite.ExpiresAt);
+        }
+    }
+
+    private async Task ReportAsync(AccountInfo account)
+    {
+        _reportName = account.DisplayName;
+        _problem = await Writes.RunAsync(async () => _report = await Admin.GetUserReportAsync(account.Id));
+    }
+
+    private void ToggleInviteGroup(Guid id, bool on)
+    {
+        if (on) { _inviteGroups.Add(id); } else { _inviteGroups.Remove(id); }
+    }
+
+    private async Task InviteAsync()
+    {
+        CreatedInvite? created = null;
+        _problem = await Writes.RunAsync(async () =>
+            created = await Invites.CreateInviteAsync([.. _inviteGroups.Select(g => new GroupAssignment(g, GroupRole.Member))]));
+        if (created is not null)
+        {
+            ShowLink($"invite/{created.Token}", "Invite.", created.Invite.ExpiresAt);
+            _inviteGroups.Clear();
+            await ShowAsync("invites");
+        }
+    }
+
+    private async Task RevokeAsync(InviteInfo invite)
+    {
+        _problem = await Writes.RunAsync(() => Invites.RevokeAsync(invite.Id));
+        await ShowAsync("invites");
+    }
+
+    private async Task SetAllowEveryoneAsync(bool value)
+    {
+        _problem = await Writes.RunAsync(() => ServerSettings.SetBoolAsync(ServerSettingKeys.AllowEveryoneSharing, value));
+        await ShowAsync("settings");
+    }
+
+    private void ShowLink(string path, string what, DateTime expires)
+    {
+        _link = Navigation.ToAbsoluteUri(path).ToString();
+        _linkWhat = what;
+        _linkExpires = expires;
+    }
+}

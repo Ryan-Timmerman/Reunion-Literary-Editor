@@ -16,7 +16,7 @@
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
         "Reunion__Database": "Postgres",
-        "ConnectionStrings__Reunion": "Host=localhost;Port=5432;Database=reunion_dev;Username=postgres;Password=postgres"
+        "ConnectionStrings__Reunion": "Host=localhost;Port=5432;Database=reunion_dev;Username=reunion_owner;Password=reunion_dev_pw"
       }
     }
   }

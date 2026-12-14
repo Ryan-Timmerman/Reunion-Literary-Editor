@@ -1,0 +1,80 @@
+@page "/setup"
+@layout AccountLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.Identity
+@using ReunionLiterary.Server.Accounts
+@inject SignInManager<ReunionIdentityUser> SignIn
+@inject UserManager<ReunionIdentityUser> Users
+@inject AccountService Accounts
+@inject NavigationManager Navigation
+
+<PageTitle>Set up this server</PageTitle>
+
+@if (!_needed)
+{
+    <p>This server is already set up. <a href="login">Sign in</a></p>
+}
+else
+{
+    <EditForm Model="Form" FormName="setup" OnValidSubmit="SetUpAsync" method="post" class="rl-account-form">
+        <DataAnnotationsValidator />
+        <h2>Set up this server</h2>
+        <p>Make the first administrator. The setup token is printed in the server's log when it starts with no accounts.</p>
+        @foreach (var error in _errors)
+        {
+            <p class="rl-account-error" role="alert">@error</p>
+        }
+        <label>Setup token
+            <InputText @bind-Value="Form.SetupToken" autocomplete="off" autofocus />
+        </label>
+        <label>Sign-in name
+            <InputText @bind-Value="Form.UserName" autocomplete="username" />
+        </label>
+        <label>Display name (shown on what you write)
+            <InputText @bind-Value="Form.DisplayName" />
+        </label>
+        <label>Password (at least 10 characters)
+            <InputText type="password" @bind-Value="Form.Password" autocomplete="new-password" />
+        </label>
+        <label>Password again
+            <InputText type="password" @bind-Value="Form.ConfirmPassword" autocomplete="new-password" />
+        </label>
+        <button type="submit" class="rl-account-button">Create the administrator</button>
+    </EditForm>
+}
+
+@code {
+    [SupplyParameterFromForm(Name = "Form")] private AccountInput? Input { get; set; }
+
+    private AccountInput Form => Input ??= new();
+
+    private bool _needed = true;
+    private List<string> _errors = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _needed = await Accounts.NeedsSetupAsync();
+    }
+
+    private async Task SetUpAsync()
+    {
+        _errors = [];
+        if (Form.Password != Form.ConfirmPassword)
+        {
+            _errors.Add("The two passwords differ.");
+            return;
+        }
+
+        var result = await Accounts.SetupAsync(Form.SetupToken, Form.UserName, Form.Password, Form.DisplayName);
+        if (!result.Succeeded)
+        {
+            _errors.AddRange(result.Errors);
+            return;
+        }
+
+        var account = await Users.FindByNameAsync(Form.UserName.Trim());
+        await SignIn.SignInAsync(account!, isPersistent: false);
+        Navigation.NavigateTo("/");
+    }
+}

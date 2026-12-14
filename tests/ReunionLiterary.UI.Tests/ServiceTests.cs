@@ -102,7 +102,7 @@ public sealed class ServiceTests
     public async Task A_background_job_runs_as_the_user_who_started_it_A11()
     {
         await using var app = await LocalApp.CreateAsync();
-        var requester = new FixedCurrentUser(Guid.CreateVersion7());
+        var requester = new FixedCurrentUser(Guid.CreateVersion7(), isServerAdmin: true);
         await app.Get<UserService>().EnsureAsync(requester.UserId, "Requester");
         var (uploaded, _) = Upload(fixture => fixture.Series(1, "Theirs", at: 0));
 
@@ -111,6 +111,26 @@ public sealed class ServiceTests
 
         var universe = await app.Get<UniverseService>().GetAsync(job.Report!.UniverseId);
         Assert.Equal(requester.UserId, universe.OwnerUserId);
+    }
+
+    [Fact]
+    public async Task Only_a_server_administrator_can_start_an_import_W07()
+    {
+        await using var app = await LocalApp.CreateAsync();
+        var member = new FixedCurrentUser(Guid.CreateVersion7(), isServerAdmin: false);
+        var (uploaded, folder) = Upload(fixture => fixture.Series(1, "Theirs", at: 0));
+        try
+        {
+            var jobs = app.Get<ImportJobs>();
+            Assert.Throws<UniverseAccessDeniedException>(() => jobs.Start(member, uploaded, "theirs.trw3", "Theirs", password: null));
+            Assert.Empty(jobs.For(member.UserId));
+            Assert.True(File.Exists(uploaded)); // refused before the job could take (and delete) the upload
+            Assert.Empty(await app.Get<UniverseService>().ListAsync());
+        }
+        finally
+        {
+            ImportJobs.DeleteFolder(folder);
+        }
     }
 
     /// <summary>A legacy file copied into an upload folder of its own, as the import panel does.</summary>

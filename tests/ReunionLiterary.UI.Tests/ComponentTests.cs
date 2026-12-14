@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using Radzen;
+using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Structures;
 using ReunionLiterary.Core.Tags;
 using ReunionLiterary.Data.Services;
@@ -29,7 +30,7 @@ public sealed class ComponentTests : BunitContext
         var root = new NodeSnapshot(rootId, universeId, rootType.Id, null, "Saga", "", Tag.Default, "a0", false, Guid.CreateVersion7(), DateTime.UtcNow, null, Guid.Empty);
         string[] colors = ["#FFFFFF", "#FF0000", "#FF9900", "#FFFF00", "#00CC00", "#0000FF", "#9900FF", "#FF00FF", "#777777", "#000000"];
         return UniverseModel.Create(
-            new UniverseSummary(universeId, rootId, "Saga", "", Guid.Empty, DateTime.UtcNow),
+            new UniverseSummary(universeId, rootId, "Saga", "", Guid.Empty, DateTime.UtcNow, Role: UniverseRole.Owner),
             new UniverseStructureRows([], [rootType], [], [], []),
             [root],
             [.. colors.Select((c, i) => new PaletteSlot(i, c, null))]);

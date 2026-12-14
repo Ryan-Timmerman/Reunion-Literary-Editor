@@ -10,6 +10,7 @@ public sealed class DatabaseInitializer(IDbContextFactory<ReunionDbContext> dbFa
     {
         await using (var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
+            db.RunAsSchemaOwner = true; // the one place that changes the schema
             await db.Database.MigrateAsync(ct).ConfigureAwait(false);
         }
 

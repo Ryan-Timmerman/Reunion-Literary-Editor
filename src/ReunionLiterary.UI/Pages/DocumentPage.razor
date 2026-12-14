@@ -16,6 +16,8 @@
 @inject TimeProvider Clock
 @inject EditorTimings Timings
 @inject HotKeys HotKeys
+@inject PresenceService Presence
+@inject ICurrentUser CurrentUser
 
 @* A document at its own URL (F-42): the title and where it belongs, Save and History, the editor (F-41), the status
    bar (F-45), and the references panel (F-50-F-54). The text is saved explicitly, as a new revision, checked against
@@ -38,6 +40,7 @@ else
     <NavigationLock ConfirmExternalNavigation="UnsentChanges" OnBeforeInternalNavigation="BeforeNavigateAsync" />
 
     <div class="rl-doc layout-@Session.Layout.ToString().ToLowerInvariant()">
+        <ReadOnlyBanner Model="_model" />
         <header class="rl-doc-top">
             <nav class="rl-breadcrumb" aria-label="Where it is">
                 <a class="rl-crumb" href="" title="All universes">⌂</a>
@@ -61,7 +64,7 @@ else
             </nav>
             <div class="rl-doc-title-row">
                 <input class="rl-doc-title" value="@_title" @oninput="e => _title = e.Value?.ToString() ?? string.Empty"
-                       @onblur="RenameAsync" @onkeydown="OnTitleKey" maxlength="500" aria-label="Document name" />
+                       @onblur="RenameAsync" @onkeydown="OnTitleKey" maxlength="500" aria-label="Document name" readonly="@(!_model.CanWrite)" />
                 <RadzenButton Text="Save" Icon="save" Click="SaveAsync" Disabled="!CanSave"
                               ButtonStyle="@(IsDirty ? ButtonStyle.Warning : ButtonStyle.Light)" title="Save (Ctrl+S)" />
                 <a class="rl-button-link" href="@DocumentUrls.History(UniverseId, NodeId)">History</a>
@@ -76,6 +79,16 @@ else
             @if (_titleProblem is not null)
             {
                 <p class="rl-error">@_titleProblem</p>
+            }
+            @if (_others.Count > 0)
+            {
+                @* W-04.3: who else has it open. Only a hint; the save check is what keeps two editors from overwriting each other. *@
+                <p class="rl-presence" role="status">
+                    @foreach (var other in _others)
+                    {
+                        <span class="rl-presence-chip @(other.IsEditing ? "editing" : "")">@(other.IsYou ? "You, in another window," : other.Name) @(other.IsEditing ? "is editing" : "is viewing")</span>
+                    }
+                </p>
             }
         </header>
 
@@ -121,7 +134,7 @@ else
                     }
 
                     <div class="rl-doc-page">
-                        <RadzenHtmlEditor @key="_editorKey" Value="@_html" ValueChanged="OnEditorChanged" Input="OnEditorChanged" Paste="OnPaste"
+                        <RadzenHtmlEditor @key="_editorKey" Disabled="@(!_model.CanWrite)" Value="@_html" ValueChanged="OnEditorChanged" Input="OnEditorChanged" Paste="OnPaste"
                                           class="rl-html-editor" Style="min-height: 60vh">
                             <RadzenHtmlEditorUndo />
                             <RadzenHtmlEditorRedo />
@@ -256,7 +269,7 @@ else
 
     private bool IsDirty => !DocumentMetrics.SameContent(_html, _baselineHtml);
 
-    private bool CanSave => _offer is null && IsDirty && !Writes.Paused;
+    private bool CanSave => _model?.CanWrite == true && _offer is null && IsDirty && !Writes.Paused;
 
     /// <summary>Changes the draft doesn't hold yet: the browser's own leave warning is for these only (F-43 rework).</summary>
     private bool UnsentChanges => _offer is null && IsDirty && !DocumentMetrics.SameContent(_html, _draftHtml ?? _baselineHtml);
@@ -294,10 +307,68 @@ else
         }
     }
 
+    private PresenceService.PresenceHandle? _presence;
+    private Guid _presenceNode;
+    private IReadOnlyList<PresenceEntry> _others = [];
+
     protected override void OnInitialized()
     {
         Session.LayoutChanged += OnLayoutChanged;
         Session.UniverseChanged += OnUniverseChanged;
+        Presence.Changed += OnPresenceChanged;
+    }
+
+    private void OnPresenceChanged(Guid nodeId)
+    {
+        if (nodeId == NodeId)
+        {
+            _ = InvokeAsync(() =>
+            {
+                if (!_disposed)
+                {
+                    _others = Presence.Others(NodeId, _presence);
+                    StateHasChanged();
+                }
+            });
+        }
+    }
+
+    // Joins the document's presence once it has loaded (and again if the page moves to another document).
+    private async Task JoinPresenceAsync()
+    {
+        // Only for a document that really loaded in this universe: a page that was refused (no access, not found) joins nothing,
+        // so a guessed node ID neither shows who is working on it nor adds the visitor to its list.
+        if (_node is null)
+        {
+            _presence?.Dispose();
+            _presence = null;
+            return;
+        }
+
+        if (_presence is not null && _presenceNode == NodeId)
+        {
+            return;
+        }
+
+        _presence?.Dispose();
+        _presence = null;
+        try
+        {
+            var name = (await Users.GetDisplayNamesAsync([CurrentUser.UserId])).GetValueOrDefault(CurrentUser.UserId) ?? "Someone";
+            if (_disposed)
+            {
+                return;
+            }
+
+            _presence = Presence.Join(NodeId, CurrentUser.UserId, name);
+            _presenceNode = NodeId;
+            _others = Presence.Others(NodeId, _presence);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex) when (ex is DataException or UniverseAccessDeniedException or InvalidOperationException)
+        {
+            // Presence is a nicety: a page that can't join it still works.
+        }
     }
 
     private void OnLayoutChanged() => _ = InvokeAsync(StateHasChanged);
@@ -339,10 +410,12 @@ else
 
         _loadedNode = NodeId;
         await LoadAsync();
+        _ = JoinPresenceAsync(); // not awaited: the page shows at once, and presence appears when it's ready
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        _presence?.SetEditing(_model?.CanWrite == true && IsDirty); // others see "is editing" while there are unsaved changes
         if (!firstRender)
         {
             return;
@@ -876,6 +949,8 @@ else
         _disposed = true;
         Session.LayoutChanged -= OnLayoutChanged;
         Session.UniverseChanged -= OnUniverseChanged;
+        Presence.Changed -= OnPresenceChanged;
+        _presence?.Dispose();
         if (_cts is not null)
         {
             await _cts.CancelAsync();

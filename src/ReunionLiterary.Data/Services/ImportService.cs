@@ -1,3 +1,4 @@
+using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Ordering;
 using ReunionLiterary.Core.Text;
 using ReunionLiterary.Core.Time;
@@ -22,10 +23,20 @@ namespace ReunionLiterary.Data.Services;
 /// </remarks>
 public sealed class ImportService(DataServiceDependencies deps, UniverseService universes) : DataServiceBase(deps)
 {
-    /// <summary>Creates the universe described by <paramref name="import"/>. Nothing is written if any check fails.</summary>
+    /// <summary>
+    /// Creates the universe described by <paramref name="import"/>. Nothing is written if any check fails.
+    /// Server administrators only (W-07): the legacy files belong to the one person who has them, so
+    /// importing is a server-level capability, not something every account gets.
+    /// </summary>
+    /// <exception cref="UniverseAccessDeniedException">The current user isn't a server administrator.</exception>
     public async Task<ImportResult> ImportAsync(HistoryImport import, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(import);
+        if (!Deps.User.IsServerAdmin)
+        {
+            throw new UniverseAccessDeniedException("Only a server administrator can import a file.");
+        }
+
         UniverseService.EnsureValid(import.Structure);
         CheckTimes(import);
 
@@ -41,7 +52,9 @@ public sealed class ImportService(DataServiceDependencies deps, UniverseService 
         writer.AddReferences();
 
         await SaveAsync(db, ct).ConfigureAwait(false);
+        var changes = await Deps.AccessIndex.RecomputeUniversesAsync(db, [universeId], ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
+        Deps.AccessEvents.Raise(changes);
         return new ImportResult(created.Summary, writer.NodeIds);
     }
 

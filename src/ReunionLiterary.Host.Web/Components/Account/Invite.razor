@@ -1,0 +1,80 @@
+@page "/invite/{Token}"
+@layout AccountLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.Identity
+@using ReunionLiterary.Server.Accounts
+@inject SignInManager<ReunionIdentityUser> SignIn
+@inject UserManager<ReunionIdentityUser> Users
+@inject AccountService Accounts
+@inject NavigationManager Navigation
+
+<PageTitle>Join</PageTitle>
+
+@if (!_valid)
+{
+    <p class="rl-account-error">This invite link doesn't work any more. It may have been used or have expired. Ask for a new one.</p>
+    <p><a href="login">Sign in</a></p>
+}
+else
+{
+    <EditForm Model="Form" FormName="invite" OnValidSubmit="JoinAsync" method="post" class="rl-account-form">
+        <DataAnnotationsValidator />
+        <h2>Make your account</h2>
+        @foreach (var error in _errors)
+        {
+            <p class="rl-account-error" role="alert">@error</p>
+        }
+        <label>Sign-in name
+            <InputText @bind-Value="Form.UserName" autocomplete="username" autofocus />
+        </label>
+        <label>Display name (shown on what you write)
+            <InputText @bind-Value="Form.DisplayName" />
+        </label>
+        <label>Password (at least 10 characters)
+            <InputText type="password" @bind-Value="Form.Password" autocomplete="new-password" />
+        </label>
+        <label>Password again
+            <InputText type="password" @bind-Value="Form.ConfirmPassword" autocomplete="new-password" />
+        </label>
+        <button type="submit" class="rl-account-button">Join</button>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public string Token { get; set; } = string.Empty;
+
+    [SupplyParameterFromForm(Name = "Form")] private AccountInput? Input { get; set; }
+
+    private AccountInput Form => Input ??= new();
+
+    private bool _valid;
+    private List<string> _errors = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _valid = await Accounts.PeekAsync(Token) is { Kind: ReunionLiterary.Data.Entities.InviteKind.Invite };
+    }
+
+    private async Task JoinAsync()
+    {
+        _errors = [];
+        if (Form.Password != Form.ConfirmPassword)
+        {
+            _errors.Add("The two passwords differ.");
+            return;
+        }
+
+        var result = await Accounts.RedeemInviteAsync(Token, Form.UserName, Form.Password, Form.DisplayName);
+        if (!result.Succeeded)
+        {
+            _errors.AddRange(result.Errors);
+            _valid = await Accounts.PeekAsync(Token) is not null;
+            return;
+        }
+
+        var account = await Users.FindByNameAsync(Form.UserName.Trim());
+        await SignIn.SignInAsync(account!, isPersistent: false);
+        Navigation.NavigateTo("/");
+    }
+}

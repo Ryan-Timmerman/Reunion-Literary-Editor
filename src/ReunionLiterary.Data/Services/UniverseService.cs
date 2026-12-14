@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ReunionLiterary.Data.Access;
 using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Ordering;
 using ReunionLiterary.Core.Structures;
@@ -32,7 +33,11 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         var created = AddUniverse(db, name, structure, description, templateId, fromUniverseId, WriteTime());
         await SaveAsync(db, ct).ConfigureAwait(false);
+
+        // The owner's row in UniverseAccess goes in with the universe (A.2: recomputed in the same transaction).
+        var changes = await Deps.AccessIndex.RecomputeUniversesAsync(db, [created.Summary.Id], ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
+        Deps.AccessEvents.Raise(changes);
         return created.Summary;
     }
 
@@ -69,6 +74,7 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
             CreatedFromUniverseId = fromUniverseId,
             CreatedAt = now,
             CreatedBy = UserId,
+            AdminLabel = name, // what server admins see (Q-12); the owner can change or clear it in the settings
         });
         db.ReferenceTypes.AddRange(rows.ReferenceTypes);
         db.UniverseViews.AddRange(rows.Views);
@@ -94,7 +100,7 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
             EditedBy = UserId,
         }));
 
-        return new CreatedUniverse(new UniverseSummary(universeId, root.NodeId, name, description, UserId, now), rows, rules);
+        return new CreatedUniverse(new UniverseSummary(universeId, root.NodeId, name, description, UserId, now, Role: UniverseRole.Owner), rows, rules);
     }
 
     /// <summary>Creates a universe from a stored template (F-110).</summary>
@@ -121,30 +127,50 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
     /// The universes the current user can see, sorted by name (in C#, A.13 rule 3). Archived universes
     /// are left out unless <paramref name="includeArchived"/> is set.
     /// </summary>
-    /// <remarks>Checks access one universe at a time; Phase 6 replaces this with the access service's query form (W-03.10).</remarks>
+    /// <remarks>
+    /// Asks the access service for the universes the user can read in one read (W-03.10), and falls back to checking one
+    /// at a time for an access service that can't list them.
+    /// </remarks>
     public async Task<IReadOnlyList<UniverseSummary>> ListAsync(bool includeArchived = false, CancellationToken ct = default)
     {
+        var scope = await Deps.Access.GetScopeAsync(ct).ConfigureAwait(false);
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
-        var rows = await (
+        var query =
             from u in db.Universes.AsNoTracking()
             where includeArchived || u.ArchivedAt == null
             join r in db.NodeRevisions.Current() on u.RootNodeId equals r.NodeId
-            select new { Universe = u, r.Name, r.Description }).ToListAsync(ct).ConfigureAwait(false);
+            select new { Universe = u, r.Name, r.Description };
+        if (scope is { IsEverything: false })
+        {
+            var readable = scope.ReadableIds();
+            query = query.Where(row => readable.Contains(row.Universe.Id));
+        }
 
+        var rows = await query.ToListAsync(ct).ConfigureAwait(false);
+        var ownerIds = rows.Select(r => r.Universe.OwnerUserId).Distinct().ToList();
+        var ownerNames = await db.Users.AsNoTracking().Where(o => ownerIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.DisplayName, ct).ConfigureAwait(false);
         var visible = new List<UniverseSummary>();
         foreach (var row in rows)
         {
-            try
+            var role = UniverseRole.Owner;
+            if (scope is null)
             {
-                await EnsureAsync(row.Universe.Id, UniverseRole.Viewer, ct).ConfigureAwait(false);
+                try
+                {
+                    await EnsureAsync(row.Universe.Id, UniverseRole.Viewer, ct).ConfigureAwait(false);
+                }
+                catch (UniverseAccessDeniedException)
+                {
+                    continue;
+                }
             }
-            catch (UniverseAccessDeniedException)
+            else
             {
-                continue;
+                role = scope.RoleIn(row.Universe.Id);
             }
 
             var u = row.Universe;
-            visible.Add(new UniverseSummary(u.Id, u.RootNodeId, Unprotect(u.Id, row.Name), Unprotect(u.Id, row.Description), u.OwnerUserId, u.CreatedAt, u.ArchivedAt));
+            visible.Add(new UniverseSummary(u.Id, u.RootNodeId, Unprotect(u.Id, row.Name), Unprotect(u.Id, row.Description), u.OwnerUserId, u.CreatedAt, u.ArchivedAt, role, ownerNames.GetValueOrDefault(u.OwnerUserId, string.Empty)));
         }
 
         return [.. visible.OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(u => u.Id)];
@@ -158,7 +184,8 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
         var u = await db.Universes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == universeId, ct).ConfigureAwait(false)
             ?? throw NotFound("universe", universeId);
         var root = await CurrentRevisionAsync(db, u.RootNodeId, ct).ConfigureAwait(false);
-        return new UniverseSummary(u.Id, u.RootNodeId, Unprotect(u.Id, root.Name), Unprotect(u.Id, root.Description), u.OwnerUserId, u.CreatedAt, u.ArchivedAt);
+        var role = await Deps.Access.GetRoleAsync(universeId, ct).ConfigureAwait(false);
+        return new UniverseSummary(u.Id, u.RootNodeId, Unprotect(u.Id, root.Name), Unprotect(u.Id, root.Description), u.OwnerUserId, u.CreatedAt, u.ArchivedAt, role);
     }
 
     /// <summary>
@@ -360,6 +387,29 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
             throw NotFound("universe", universeId);
         }
 
+        var idText = universeId.ToString("D");
+        var filterKey = PreferenceKeys.BookFilter(universeId);
+        var viewKey = PreferenceKeys.LastView(universeId);
+        var selectionPrefix = PreferenceKeys.LastSelectionPrefix(universeId);
+
+        // The server deletes inside the database, past the policies that hide the rows from an administrator (A.11).
+        if (db.Model.FindEntityType(typeof(UniverseAccessRow)) is not null)
+        {
+            // Everyone who had access is told once the rows are gone (W-03.8), so their open pages don't keep a deleted universe.
+            var holders = await db.Set<UniverseAccessRow>().AsNoTracking().Where(r => r.UniverseId == universeId).ToListAsync(ct).ConfigureAwait(false);
+            if (await db.TryDeleteUniverseRowsAsync(universeId, filterKey, viewKey, selectionPrefix, PreferenceKeys.LastUniverseId, ct).ConfigureAwait(false))
+            {
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                Deps.AccessEvents.Raise([.. holders.Select(r => new AccessChange(universeId, r.UserId, r.Role, UniverseRole.None))]);
+                return;
+            }
+        }
+        else if (await db.TryDeleteUniverseRowsAsync(universeId, filterKey, viewKey, selectionPrefix, PreferenceKeys.LastUniverseId, ct).ConfigureAwait(false))
+        {
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
         // Rows that point at others go first: every foreign key is Restrict (A.1).
         await db.DocumentAutoSaves.Where(x => x.UniverseId == universeId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.DocumentVersionTags.Where(x => x.UniverseId == universeId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
@@ -376,10 +426,6 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
         await db.TagPalette.Where(x => x.UniverseId == universeId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         // Preferences that name the universe (A.2 UserPreferences: universe IDs in the Guid "D" format).
-        var idText = universeId.ToString("D");
-        var filterKey = PreferenceKeys.BookFilter(universeId);
-        var viewKey = PreferenceKeys.LastView(universeId);
-        var selectionPrefix = PreferenceKeys.LastSelectionPrefix(universeId);
         await db.UserPreferences.Where(p =>
                 p.Key == filterKey || p.Key == viewKey || p.Key.StartsWith(selectionPrefix)
                 || (p.Key == PreferenceKeys.LastUniverseId && p.Value == idText))

@@ -73,7 +73,7 @@ internal static class ImportCommand
         var userId = await LocalUserIdAsync(connectionString, ct).ConfigureAwait(false);
 
         var services = new ServiceCollection();
-        services.AddSingleton<ICurrentUser>(new FixedCurrentUser(userId));
+        services.AddSingleton<ICurrentUser>(new FixedCurrentUser(userId, isServerAdmin: true)); // the tool runs on the person's own database file, as the local apps do
         services.AddSingleton<IHtmlCleaner, DocumentHtmlCleaner>();
         services.AddReunionSqlite(connectionString);
         services.AddReunionImporter();

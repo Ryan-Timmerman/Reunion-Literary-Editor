@@ -34,4 +34,12 @@ public class Universe
 
     /// <summary>Who archived it; null if it isn't archived.</summary>
     public Guid? ArchivedBy { get; set; }
+
+    /// <summary>
+    /// What a server administrator sees instead of the universe's name (Q-12). The name is on the root node's revisions,
+    /// a content table that RLS hides from admins and that encryption (F-112) would protect, so admins get this separate
+    /// label, which the owner chooses (blank by default for encrypted universes). Null means "show only the ID".
+    /// It is not content: it is stored as written and never encrypted.
+    /// </summary>
+    public string? AdminLabel { get; set; }
 }

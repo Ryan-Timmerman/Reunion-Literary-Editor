@@ -1,5 +1,10 @@
-@* New universe (F-01, F-110): a name, and a template or another universe's structure to start from.
-   Advanced settings come in Phase 8; sharing in Phase 6. *@
+@* New universe (F-01, F-110): a name, and a template or another universe's structure to start from, and on a server
+   who can see it (W-03.5): private unless you choose otherwise. Advanced settings come in Phase 8. *@
+@using ReunionLiterary.Core.Access
+@inject SharingService Sharing
+@inject GroupService Groups
+@inject ServerSettingsService ServerSettings
+@inject IHostAccount Account
 @inject TemplateService Templates
 @inject UniverseService UniverseService
 @inject NavigationManager Navigation
@@ -19,6 +24,32 @@
         @if (_sources.FirstOrDefault(s => s.Key == _source) is { Description.Length: > 0 } chosen)
         {
             <p class="rl-hint">@chosen.Description</p>
+        }
+
+        @if (Account.HasAccounts)
+        {
+            <RadzenLabel Text="Who can see it" Component="visibility" />
+            <div class="rl-visibility">
+                <select id="visibility" class="rl-select" @bind="_visibility" aria-label="Who can see it">
+                    <option value="@Visibility.Private">Only me (private)</option>
+                    @foreach (var group in _groups)
+                    {
+                        <option value="@($"g:{group.Id:D}")">The group “@group.Name”</option>
+                    }
+                    @if (_allowEveryone)
+                    {
+                        <option value="@Visibility.Everyone">Everyone on this server</option>
+                    }
+                </select>
+                @if (_visibility != Visibility.Private)
+                {
+                    <select class="rl-select" @bind="_visibilityRole" aria-label="What they can do">
+                        <option value="@UniverseRole.Viewer">can view</option>
+                        <option value="@UniverseRole.Editor">can edit</option>
+                    </select>
+                }
+            </div>
+            <p class="rl-hint">You can change this later on the universe's settings page.</p>
         }
     </div>
     @if (_error is not null)
@@ -40,6 +71,16 @@
     private string _description = "";
     private string? _error;
     private bool _busy;
+    private static class Visibility
+    {
+        public const string Private = "private";
+        public const string Everyone = "everyone";
+    }
+
+    private string _visibility = Visibility.Private;
+    private UniverseRole _visibilityRole = UniverseRole.Viewer;
+    private IReadOnlyList<GroupInfo> _groups = [];
+    private bool _allowEveryone;
 
     /// <summary>The universes whose structure can be copied (F-110.4).</summary>
     [Parameter] public IReadOnlyList<UniverseSummary>? Universes { get; set; }
@@ -52,6 +93,12 @@
         _sources = [.. templates.Select(t => new Source($"t:{t.Id:D}", $"Template: {t.Name}", t.Description))];
         _sources.AddRange((Universes ?? []).Select(u => new Source($"u:{u.Id:D}", $"Structure of: {u.Name}", "Copies its views, types and colors, but none of its content.")));
         _source = _sources.FirstOrDefault(s => s.Key == $"t:{ReunionLiterary.Core.Structures.BuiltInTemplates.TrwEdit3ClassicId:D}")?.Key ?? _sources.FirstOrDefault()?.Key;
+        if (Account.HasAccounts)
+        {
+            // Only the groups you belong to can be chosen here, and "everyone" only if the server allows it.
+            _groups = [.. (await Groups.ListAsync()).Where(g => g.MyRole is not null)];
+            _allowEveryone = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowEveryoneSharing);
+        }
     }
 
     private async Task CreateAsync()
@@ -62,6 +109,20 @@
         _error = await Writes.RunAsync(async () => created = _source.StartsWith("t:", StringComparison.Ordinal)
             ? await UniverseService.CreateFromTemplateAsync(id, _name.Trim(), _description)
             : await UniverseService.CreateFromUniverseAsync(id, _name.Trim(), _description));
+        if (created is not null && _visibility != Visibility.Private)
+        {
+            // The universe exists and is private; if sharing fails the creator is told and can share from the settings page.
+            var shared = await Writes.RunAsync(() => _visibility == Visibility.Everyone
+                ? Sharing.SetGrantAsync(created.Id, GrantAudienceType.Everyone, null, _visibilityRole)
+                : Sharing.SetGrantAsync(created.Id, GrantAudienceType.Group, Guid.Parse(_visibility[2..]), _visibilityRole));
+            if (shared is not null)
+            {
+                _error = $"The universe was created, but it couldn't be shared: {shared}";
+                _busy = false;
+                await Task.Delay(1500);
+            }
+        }
+
         _busy = false;
         if (created is not null)
         {

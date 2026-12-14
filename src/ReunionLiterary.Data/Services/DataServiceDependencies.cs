@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Protection;
 using ReunionLiterary.Core.Text;
+using ReunionLiterary.Data.Access;
 
 namespace ReunionLiterary.Data.Services;
 
@@ -12,7 +13,9 @@ public sealed class DataServiceDependencies(
     ICurrentUser user,
     IUniverseAccess access,
     IContentProtector protector,
-    IHtmlCleaner htmlCleaner)
+    IHtmlCleaner htmlCleaner,
+    IAccessIndex accessIndex,
+    AccessEvents accessEvents)
 {
     public IDbContextFactory<ReunionDbContext> DbFactory { get; } = dbFactory;
     public TimeProvider Clock { get; } = clock;
@@ -20,4 +23,6 @@ public sealed class DataServiceDependencies(
     public IUniverseAccess Access { get; } = access;
     public IContentProtector Protector { get; } = protector;
     public IHtmlCleaner HtmlCleaner { get; } = htmlCleaner;
+    public IAccessIndex AccessIndex { get; } = accessIndex;
+    public AccessEvents AccessEvents { get; } = accessEvents;
 }

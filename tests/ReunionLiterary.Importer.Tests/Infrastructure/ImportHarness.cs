@@ -40,7 +40,7 @@ public sealed class ImportHarness : IAsyncDisposable
         Directory.CreateDirectory(folder);
         var userId = Guid.CreateVersion7();
         var services = new ServiceCollection();
-        services.AddSingleton<ICurrentUser>(new FixedCurrentUser(userId));
+        services.AddSingleton<ICurrentUser>(new FixedCurrentUser(userId, isServerAdmin: true)); // importing is for administrators (W-07)
         services.AddSingleton<IHtmlCleaner, DocumentHtmlCleaner>();
         services.AddReunionSqlite(new SqliteConnectionStringBuilder { DataSource = Path.Combine(folder, "test.db"), Pooling = false }.ToString());
         services.AddReunionImporter();

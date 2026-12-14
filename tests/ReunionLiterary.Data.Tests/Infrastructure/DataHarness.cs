@@ -57,7 +57,8 @@ public sealed class DataHarness : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton(user);
-        services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<TestUser>());
+        services.AddScoped<ScopedUser>();
+        services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<ScopedUser>().User ?? sp.GetRequiredService<TestUser>());
         services.AddSingleton<IHtmlCleaner, PassThroughHtmlCleaner>();
         configure?.Invoke(services);
         database.AddTo(services);
@@ -71,6 +72,22 @@ public sealed class DataHarness : IAsyncDisposable
     public T Get<T>()
         where T : notnull => _scope.ServiceProvider.GetRequiredService<T>();
 
+    /// <summary>A second signed-in user, with their own services, on the same database (sharing tests).</summary>
+    public UserScope As(Guid userId, bool isServerAdmin = false)
+    {
+        var scope = _provider.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ScopedUser>().User = new TestUser(userId) { IsServerAdmin = isServerAdmin };
+        return new UserScope(scope);
+    }
+
+    /// <summary>Adds a user row (with a display name) and returns its ID.</summary>
+    public async Task<Guid> NewUserAsync(string displayName)
+    {
+        var id = Guid.CreateVersion7(Now);
+        await Users.EnsureAsync(id, displayName);
+        return id;
+    }
+
     /// <summary>Moves the clock forward (one second by default), so the next write has a later timestamp.</summary>
     public DateTime Tick(TimeSpan? by = null)
     {
@@ -80,6 +97,22 @@ public sealed class DataHarness : IAsyncDisposable
 
     /// <summary>The clock's current time, as a UTC <see cref="DateTime"/>.</summary>
     public DateTime Now => Clock.GetUtcNow().UtcDateTime;
+
+    /// <summary>
+    /// A PostgreSQL context that bypasses row-level security (a superuser), for looking at what is really stored.
+    /// </summary>
+    public ReunionDbContext OpenAdminDb()
+    {
+        var connectionString = _database.AdminConnectionString ?? throw new InvalidOperationException("Only PostgreSQL has an admin connection.");
+        var options = new DbContextOptionsBuilder<ReunionLiterary.Data.Postgres.PostgresReunionDbContext>().UseNpgsql(connectionString).Options;
+        return new ReunionLiterary.Data.Postgres.PostgresReunionDbContext(options);
+    }
+
+    /// <summary>The PostgreSQL superuser connection string (null on SQLite), for tests that hold locks or look at raw rows.</summary>
+    public string? AdminConnectionString => _database.AdminConnectionString;
+
+    /// <summary>The connection string the app under test uses (null on SQLite).</summary>
+    public string? AppConnectionString => _database.AppConnectionString;
 
     /// <summary>A context for looking at raw rows.</summary>
     public Task<ReunionDbContext> OpenDbAsync() => Get<IDbContextFactory<ReunionDbContext>>().CreateDbContextAsync();
@@ -100,6 +133,28 @@ public sealed class DataHarness : IAsyncDisposable
         await _provider.DisposeAsync();
         await _database.DisposeAsync();
     }
+}
+
+/// <summary>Who a scope acts as, when it isn't the harness's own user.</summary>
+public sealed class ScopedUser
+{
+    public ICurrentUser? User { get; set; }
+}
+
+/// <summary>The services of one extra user (<see cref="DataHarness.As"/>).</summary>
+public sealed class UserScope(AsyncServiceScope scope) : IAsyncDisposable
+{
+    public T Get<T>()
+        where T : notnull => scope.ServiceProvider.GetRequiredService<T>();
+
+    public UniverseService Universes => Get<UniverseService>();
+    public NodeService Nodes => Get<NodeService>();
+    public SharingService Sharing => Get<SharingService>();
+    public GroupService Groups => Get<GroupService>();
+    public InviteService Invites => Get<InviteService>();
+    public AdminService Admin => Get<AdminService>();
+
+    public ValueTask DisposeAsync() => scope.DisposeAsync();
 }
 
 /// <summary>The test's signed-in user. Unlike <see cref="FixedCurrentUser"/>, a test can make it a server admin.</summary>
@@ -126,7 +181,14 @@ public abstract class DataTestBase(IDatabaseProvider provider) : IAsyncLifetime
 
     protected IDatabaseProvider Provider { get; } = provider;
 
-    public async ValueTask InitializeAsync() => _harness = await DataHarness.CreateAsync(Provider, ConfigureServices);
+    /// <summary>Whether the harness's own user is a server administrator (default false); override for a class whose subject is admin-only.</summary>
+    protected virtual bool UserIsServerAdmin => false;
+
+    public async ValueTask InitializeAsync()
+    {
+        _harness = await DataHarness.CreateAsync(Provider, ConfigureServices);
+        _harness.User.IsServerAdmin = UserIsServerAdmin;
+    }
 
     public async ValueTask DisposeAsync()
     {

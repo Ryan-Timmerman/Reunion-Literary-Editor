@@ -203,15 +203,23 @@ git config --global user.email "you@example.com"
 
 The automated tests get PostgreSQL from Docker (step 5). For running `Host.Web` by hand during development, either:
 
-- **Option A — Docker** (no install): run PostgreSQL as a container when needed. The exact command and credentials will be documented with the web host in Phase 4.
+- **Option A — Docker** (no install): run PostgreSQL as a container when needed:
+
+  ```powershell
+  docker run -d --name reunion-dev-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17
+  docker exec reunion-dev-pg psql -U postgres -c "CREATE ROLE reunion_owner LOGIN PASSWORD 'reunion_dev_pw' CREATEROLE" -c "CREATE DATABASE reunion_dev OWNER reunion_owner"
+  ```
+
+  Later: `docker stop reunion-dev-pg` / `docker start reunion-dev-pg` (the data stays in the container until `docker rm`).
 - **Option B — install in Ubuntu:**
 
   ```bash
   sudo apt install -y postgresql
   sudo service postgresql start
+  sudo -u postgres psql -c "CREATE ROLE reunion_owner LOGIN PASSWORD 'reunion_dev_pw' CREATEROLE" -c "CREATE DATABASE reunion_dev OWNER reunion_owner"
   ```
 
-  Database roles (`reunion_owner`, `reunion_app`, see A.11 in the feature list) and the connection string are set up in Phase 4/6; that setup will be added to this file then.
+The server must **not** connect as a superuser (it refuses to start): it connects as an ordinary owner role (`reunion_owner`, which needs `CREATEROLE` the first time so the migration can create the `reunion_app` role) and runs as `reunion_app` (A.11). The `PostgreSQL` launch profile already uses these names; change `ConnectionStrings__Reunion` in `Properties/launchSettings.json` if yours differ.
 
 ## 9. Linux VM for release checks
 

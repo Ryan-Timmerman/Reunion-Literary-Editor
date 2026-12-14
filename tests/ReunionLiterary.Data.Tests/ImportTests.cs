@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Structures;
 using ReunionLiterary.Core.Tags;
 using ReunionLiterary.Core.Text;
@@ -28,6 +29,9 @@ public abstract class ImportTests(IDatabaseProvider provider) : DataTestBase(pro
 
     protected override void ConfigureServices(IServiceCollection services) => services.AddSingleton<IHtmlCleaner, BoldStrippingCleaner>();
 
+    // Importing is for server administrators (W-07), so the harness user is one.
+    protected override bool UserIsServerAdmin => true;
+
     private static ImportedNodeRevision Rev(int at, string? parent, string name, bool deleted = false) =>
         new(T(at), parent, name, "", Tag.Default, deleted);
 
@@ -49,6 +53,19 @@ public abstract class ImportTests(IDatabaseProvider provider) : DataTestBase(pro
 
     private static HistoryImport Import(IEnumerable<ImportedNode> nodes, IEnumerable<ImportedReference>? references = null) =>
         new("Imported", "", BuiltInTemplates.TrwEdit3Classic.Structure, T0, BuiltInTemplates.TrwEdit3ClassicId, [.. nodes], [.. references ?? []]);
+
+    [Fact]
+    public async Task Only_a_server_administrator_can_import_W07()
+    {
+        await using var member = H.As(await H.NewUserAsync("Member"), isServerAdmin: false);
+        await Assert.ThrowsAsync<UniverseAccessDeniedException>(() => member.Get<ImportService>().ImportAsync(Import(Tree())));
+        Assert.Empty(await H.Universes.ListAsync());
+
+        // An administrator can.
+        await using var admin = H.As(await H.NewUserAsync("Admin"), isServerAdmin: true);
+        var result = await admin.Get<ImportService>().ImportAsync(Import(Tree()));
+        Assert.Equal("Imported", result.Universe.Name);
+    }
 
     [Fact]
     public async Task Revisions_keep_their_original_times_and_form_contiguous_chains_W07_10()

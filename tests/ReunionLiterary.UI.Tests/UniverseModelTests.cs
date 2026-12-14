@@ -256,4 +256,36 @@ public sealed class UniverseModelTests : IAsyncLifetime
         Assert.Equal("#FF000055", model.TintCss(new Core.Tags.Tag(Core.Tags.TagShape.Circle, 0, 0, 1)));
         Assert.Equal("#FF9900", model.PaletteCss(2));
     }
+
+    private async Task<UniverseModel> ReadOnlyModelAsync(ReadOnlyKind kind)
+    {
+        var loaded = await ModelAsync();
+        var nodes = await _app.Get<SnapshotService>().GetUniverseNodesAsync(_universe.Id);
+        var palette = await _app.Get<SettingsService>().GetPaletteAsync(_universe.Id);
+        return UniverseModel.Create(loaded.Universe, loaded.Structure, nodes, palette, readOnly: new ReadOnlyReason(kind, "Read-only."));
+    }
+
+    [Theory]
+    [InlineData(ReadOnlyKind.ViewerRole)]
+    [InlineData(ReadOnlyKind.ProtectedInTestBuild)]
+    public async Task A_read_only_universe_offers_no_create_buttons_and_no_moves_W03_1_F05_5(ReadOnlyKind kind)
+    {
+        var model = await ReadOnlyModelAsync(kind);
+
+        Assert.False(model.CanWrite);
+        Assert.Empty(model.TopLevelChoices(View(model, "textLibrary")));
+        Assert.Empty(model.ChildChoices(model.Node(_book.NodeId)!, ChildDisplay.Nested));
+        Assert.Empty(model.QuickAddTypes());
+        Assert.False(model.CanMoveInto(model.Node(_chapter.NodeId)!, model.Node(_book2.NodeId)!));
+    }
+
+    [Fact]
+    public async Task A_writable_universe_has_no_read_only_reason()
+    {
+        var model = await ModelAsync();
+
+        Assert.True(model.CanWrite);
+        Assert.Null(model.ReadOnly);
+        Assert.NotEmpty(model.TopLevelChoices(View(model, "textLibrary")));
+    }
 }

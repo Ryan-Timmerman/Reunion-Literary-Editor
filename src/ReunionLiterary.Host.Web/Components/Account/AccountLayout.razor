@@ -1,0 +1,12 @@
+@inherits LayoutComponentBase
+
+@* The layout of the sign-in pages (W-01): plain server-rendered pages with ordinary forms, so signing in needs no script.
+   They use the app's stylesheets in the default theme. *@
+<link rel="stylesheet" href="_content/Radzen.Blazor/css/material-base.css" />
+<link rel="stylesheet" href="_content/ReunionLiterary.UI/reunion.css" />
+<div class="rl-app @ReunionLiterary.UI.Model.AppThemes.CssClass(ReunionLiterary.UI.Model.AppThemes.Default)">
+    <main class="rl-account">
+        <h1 class="rl-account-title">Reunion Literary Editor</h1>
+        @Body
+    </main>
+</div>

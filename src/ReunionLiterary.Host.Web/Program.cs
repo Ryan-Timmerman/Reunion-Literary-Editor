@@ -1,6 +1,10 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using ReunionLiterary.Core.Access;
 using ReunionLiterary.Data;
 using ReunionLiterary.Data.Postgres;
@@ -8,6 +12,9 @@ using ReunionLiterary.Data.Services;
 using ReunionLiterary.Data.Sqlite;
 using ReunionLiterary.Host.Web;
 using ReunionLiterary.Host.Web.Components;
+using ReunionLiterary.Host.Web.Components.Account;
+using ReunionLiterary.Server;
+using ReunionLiterary.Server.Accounts;
 using ReunionLiterary.UI;
 using ReunionLiterary.UI.Hosting;
 using ReunionLiterary.UI.Services;
@@ -17,16 +24,18 @@ using ReunionLiterary.UI.Services;
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 var settings = builder.Configuration.GetSection(WebHostSettings.Section).Get<WebHostSettings>() ?? new WebHostSettings();
 
-// The database: PostgreSQL on a server; SQLite is allowed for development (A.1, R-14).
+// PostgreSQL is the real server: accounts, sharing and row-level security (Phase 6). SQLite is for development only (A.1, R-14):
+// one development user, no sign-in, this computer only.
+var serverMode = settings.Database == DatabaseProvider.Postgres;
 var connectionString = builder.Configuration.GetConnectionString("Reunion");
-if (settings.Database == DatabaseProvider.Postgres)
+if (serverMode)
 {
     if (string.IsNullOrWhiteSpace(connectionString))
     {
         throw new InvalidOperationException("Set ConnectionStrings:Reunion to the PostgreSQL connection string.");
     }
 
-    builder.Services.AddReunionPostgres(connectionString);
+    builder.Services.AddReunionPostgres(connectionString, enforceRowSecurity: true);
     var postgres = new Npgsql.NpgsqlConnectionStringBuilder(connectionString);
     builder.Services.AddSingleton(new DatabaseLocation("PostgreSQL", $"{postgres.Database} on {postgres.Host}"));
 }
@@ -38,23 +47,59 @@ else
     builder.Services.AddSingleton(DatabaseLocation.SqliteFile(new SqliteConnectionStringBuilder(connectionString).DataSource));
 }
 
-// Until accounts arrive (Phase 6): one development user, who administers the server.
-var devUser = new FixedCurrentUser(settings.DevUserId, isServerAdmin: true);
 // Documents open in a new browser tab (F-42).
 builder.Services.AddScoped<IDocumentOpener, NewTabDocumentOpener>();
-builder.Services.AddReunionUi(_ => devUser);
+builder.Services.AddSingleton(InstanceInfo.ForThisBuild(settings.InstanceLabel, settings.InstanceColor));
+builder.Services.AddSingleton(new AdditionalRouteAssemblies([typeof(ReunionLiterary.Host.Web.Components.App).Assembly]));
+var devUser = new FixedCurrentUser(settings.DevUserId, isServerAdmin: true);
+if (serverMode)
+{
+    var keysPath = string.IsNullOrWhiteSpace(settings.DataProtectionKeysPath) ? WebHostSettings.DefaultKeysPath() : settings.DataProtectionKeysPath;
+    Directory.CreateDirectory(keysPath);
+    builder.Services.AddDataProtection().SetApplicationName("ReunionLiterary").PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+    builder.Services.AddReunionServerAccess();
+    builder.Services.AddReunionAccounts(connectionString!);
+    builder.Services.AddScoped<IHostAccount, WebHostAccount>();
+    builder.Services.AddReunionUi(sp => sp.GetRequiredService<WebCurrentUser>());
+    builder.Services.AddCascadingAuthenticationState();
+
+    // Fail closed: anything without its own rule needs a signed-in account. The sign-in pages say [AllowAnonymous].
+    builder.Services.AddAuthorizationBuilder().SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+    if (settings.TrustForwardedHeaders)
+    {
+        builder.Services.Configure<ForwardedHeadersOptions>(o =>
+        {
+            o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+            o.KnownIPNetworks.Clear();
+            o.KnownProxies.Clear();
+        });
+    }
+}
+else
+{
+    builder.Services.AddReunionUi(_ => devUser);
+}
+
 builder.Services.AddSingleton(new ImportOptions
 {
     MaxFileBytes = settings.MaxImportBytes,
 
     // SQLite has one writer: an import's transaction would block every other write until it ends.
-    PauseWritesDuringImports = settings.Database == DatabaseProvider.Sqlite,
+    PauseWritesDuringImports = !serverMode,
 });
 builder.Services.AddSingleton(new StartupStep(async (sp, ct) =>
 {
     // Migrations and the built-in templates on every start (self-hosting requirements).
     await sp.GetRequiredService<DatabaseInitializer>().InitializeAsync(ct);
-    await sp.GetRequiredService<UserService>().EnsureAsync(devUser.UserId, settings.DevUserName, ct);
+    if (serverMode)
+    {
+        await PostgresRowSecurity.VerifyEnforcedAsync(sp.GetRequiredService<IDbContextFactory<ReunionDbContext>>(), ct);
+        await sp.MigrateAccountsAsync(ct);
+    }
+    else
+    {
+        await sp.GetRequiredService<UserService>().EnsureAsync(devUser.UserId, settings.DevUserName, ct);
+    }
 }));
 
 builder.Services.AddRazorComponents()
@@ -66,40 +111,76 @@ builder.Services.AddRazorComponents()
 
 var app = builder.Build();
 
-// Until there's a sign-in (Phase 6), serve only this computer, from the first request: the remote address must
-// be loopback and the Host header must name this computer (no DNS rebinding). This doesn't depend on
-// configuration or on the startup check below, which runs only once the server is already listening.
-app.Use(async (context, next) =>
+if (serverMode)
 {
-    if (!LoopbackCheck.IsAllowed(context.Connection.RemoteIpAddress, context.Request.Host.Host))
+    if (settings.TrustForwardedHeaders)
     {
-        context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        return;
+        app.UseForwardedHeaders();
     }
 
-    await next(context);
-});
+    app.UseAuthentication();
+    app.UseAuthorization();
+}
+else
+{
+    // The development database has no sign-in, so serve only this computer, from the first request: the remote address must
+    // be loopback and the Host header must name this computer (no DNS rebinding). This doesn't depend on
+    // configuration or on the startup check below, which runs only once the server is already listening.
+    app.Use(async (context, next) =>
+    {
+        if (!LoopbackCheck.IsAllowed(context.Connection.RemoteIpAddress, context.Request.Host.Host))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        await next(context);
+    });
+}
 
 app.UseAntiforgery();
-app.MapStaticAssets();
+app.MapStaticAssets().AllowAnonymous(); // the sign-in pages' styles and script; nothing in them is private
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);
 
-// And stop if it was asked to listen beyond this computer, or doesn't say where it listens (Phase 6 ordering
-// note). The middleware above already refuses any request that arrives meanwhile.
-app.Lifetime.ApplicationStarted.Register(() =>
+if (serverMode)
 {
-    var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses;
-    var exposed = addresses is null || addresses.Count == 0
-        ? ["(unknown addresses)"]
-        : addresses.Where(a => !LoopbackCheck.IsLoopbackOnly(a)).ToList();
-    if (exposed.Count > 0)
+    // Sign out. A POST, so a link or an image on another site can't do it; the cookie is SameSite=Lax, which a cross-site POST
+    // doesn't carry, so no antiforgery token is needed (the page that posts is interactive and has none to give).
+    app.MapPost("/logout", async (SignInManager<ReunionIdentityUser> signIn) =>
     {
-        HostLog.NotLoopback(app.Logger, string.Join(", ", exposed));
-        app.Lifetime.StopApplication();
-    }
-});
+        await signIn.SignOutAsync();
+        return Results.LocalRedirect("/login");
+    }).AllowAnonymous().DisableAntiforgery();
+}
+else
+{
+    // And stop if it was asked to listen beyond this computer, or doesn't say where it listens (Phase 6 ordering
+    // note). The middleware above already refuses any request that arrives meanwhile.
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses;
+        var exposed = addresses is null || addresses.Count == 0
+            ? ["(unknown addresses)"]
+            : addresses.Where(a => !LoopbackCheck.IsLoopbackOnly(a)).ToList();
+        if (exposed.Count > 0)
+        {
+            HostLog.NotLoopback(app.Logger, string.Join(", ", exposed));
+            app.Lifetime.StopApplication();
+        }
+    });
+}
 
 await app.Services.GetRequiredService<AppStartup>().EnsureStartedAsync();
+if (serverMode)
+{
+    // No account yet: the first administrator proves they installed the server with a token only the log shows (W-02.1).
+    await using var scope = app.Services.CreateAsyncScope();
+    if (await scope.ServiceProvider.GetRequiredService<AccountService>().NeedsSetupAsync())
+    {
+        HostLog.SetupToken(app.Logger, app.Services.GetRequiredService<SetupToken>().Create());
+    }
+}
+
 await app.RunAsync();

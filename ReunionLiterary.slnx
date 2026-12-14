@@ -15,6 +15,7 @@
     <Project Path="src/ReunionLiterary.Data.Postgres/ReunionLiterary.Data.Postgres.csproj" />
     <Project Path="src/ReunionLiterary.Data.Sqlite/ReunionLiterary.Data.Sqlite.csproj" />
     <Project Path="src/ReunionLiterary.Html/ReunionLiterary.Html.csproj" />
+    <Project Path="src/ReunionLiterary.Server/ReunionLiterary.Server.csproj" />
     <Project Path="src/ReunionLiterary.Importer/ReunionLiterary.Importer.csproj" />
     <Project Path="src/ReunionLiterary.Cli/ReunionLiterary.Cli.csproj" />
     <Project Path="src/ReunionLiterary.UI/ReunionLiterary.UI.csproj" />
@@ -26,6 +27,7 @@
     <Project Path="tests/ReunionLiterary.Core.Tests/ReunionLiterary.Core.Tests.csproj" />
     <Project Path="tests/ReunionLiterary.Data.Tests/ReunionLiterary.Data.Tests.csproj" />
     <Project Path="tests/ReunionLiterary.Html.Tests/ReunionLiterary.Html.Tests.csproj" />
+    <Project Path="tests/ReunionLiterary.Server.Tests/ReunionLiterary.Server.Tests.csproj" />
     <Project Path="tests/ReunionLiterary.Importer.Tests/ReunionLiterary.Importer.Tests.csproj" />
     <Project Path="tests/ReunionLiterary.UI.Tests/ReunionLiterary.UI.Tests.csproj" />
   </Folder>

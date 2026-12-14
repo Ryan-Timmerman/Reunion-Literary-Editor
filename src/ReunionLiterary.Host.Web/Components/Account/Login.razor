@@ -1,0 +1,70 @@
+@page "/login"
+@layout AccountLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.Identity
+@using ReunionLiterary.Server.Accounts
+@inject SignInManager<ReunionIdentityUser> SignIn
+@inject AccountService Accounts
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in</PageTitle>
+
+<EditForm Model="Form" FormName="login" OnValidSubmit="SignInAsync" method="post" class="rl-account-form">
+    <DataAnnotationsValidator />
+    <h2>Sign in</h2>
+    @if (_error is not null)
+    {
+        <p class="rl-account-error" role="alert">@_error</p>
+    }
+    <label>Sign-in name
+        <InputText @bind-Value="Form.UserName" autocomplete="username" autofocus />
+    </label>
+    <label>Password
+        <InputText type="password" @bind-Value="Form.Password" autocomplete="current-password" />
+    </label>
+    <label class="rl-account-check"><InputCheckbox @bind-Value="Form.RememberMe" /> Keep me signed in</label>
+    <button type="submit" class="rl-account-button">Sign in</button>
+    <p class="rl-muted">There is no sign-up: you need an invite link from someone who runs this server.</p>
+</EditForm>
+
+@code {
+    [SupplyParameterFromForm(Name = "Form")] private AccountInput? Input { get; set; }
+
+    private AccountInput Form => Input ??= new();
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A server with no account yet is waiting for its first administrator.
+        if (await Accounts.NeedsSetupAsync())
+        {
+            Navigation.NavigateTo("setup");
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        var result = await SignIn.PasswordSignInAsync(Form.UserName.Trim(), Form.Password, Form.RememberMe, lockoutOnFailure: true);
+        if (result.Succeeded)
+        {
+            Navigation.NavigateTo(LocalOnly(ReturnUrl));
+            return;
+        }
+
+        // The same words whether the name or the password is wrong, so the page doesn't say which names exist.
+        _error = result.IsLockedOut
+            ? "This account can't sign in right now. If it was disabled, ask an administrator; otherwise wait a few minutes."
+            : "The name or the password is wrong.";
+    }
+
+    /// <summary>Only an address on this server: a sign-in page that sends people elsewhere is a phishing helper.</summary>
+    private static string LocalOnly(string? url) =>
+        !string.IsNullOrEmpty(url) && url.StartsWith('/') && !url.StartsWith("//", StringComparison.Ordinal) && !url.StartsWith("/\\", StringComparison.Ordinal)
+        && !url.Any(char.IsControl) && !url.Contains('\\', StringComparison.Ordinal)
+            ? url
+            : "/";
+}

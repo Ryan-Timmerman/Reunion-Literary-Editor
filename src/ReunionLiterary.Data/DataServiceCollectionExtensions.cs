@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Protection;
 using ReunionLiterary.Core.Text;
+using ReunionLiterary.Data.Access;
 using ReunionLiterary.Data.Services;
 
 namespace ReunionLiterary.Data;
@@ -26,6 +27,8 @@ public static class DataServiceCollectionExtensions
         services.TryAddScoped<IUniverseAccess, AllowAllUniverseAccess>();
         services.TryAddScoped<IUniverseCapabilities, AllowAllUniverseCapabilities>();
         services.TryAddScoped<IContentProtector, PassThroughContentProtector>();
+        services.TryAddSingleton<IAccessIndex, NoAccessIndex>();
+        services.TryAddSingleton<AccessEvents>();
 
         services.TryAddScoped<DataServiceDependencies>();
         services.TryAddScoped<UserService>();
@@ -38,7 +41,24 @@ public static class DataServiceCollectionExtensions
         services.TryAddScoped<SnapshotService>();
         services.TryAddScoped<PreferenceService>();
         services.TryAddScoped<ImportService>();
+        services.TryAddScoped<SharingService>();
+        services.TryAddScoped<GroupService>();
+        services.TryAddScoped<InviteService>();
+        services.TryAddScoped<AdminService>();
+        services.TryAddScoped<ServerSettingsService>();
         services.TryAddScoped<DatabaseInitializer>();
+        return services;
+    }
+
+    /// <summary>
+    /// Turns on the server's sharing (Phase 6): access is checked against <c>UniverseAccess</c> and every change to an
+    /// owner, grant or membership keeps it up to date. Needs the PostgreSQL model (A.2); call it after
+    /// <c>AddReunionPostgres</c>. Local apps and the development web host don't call it.
+    /// </summary>
+    public static IServiceCollection AddReunionServerAccess(this IServiceCollection services)
+    {
+        services.Replace(ServiceDescriptor.Scoped<IUniverseAccess, ServerUniverseAccess>());
+        services.Replace(ServiceDescriptor.Singleton<IAccessIndex, ServerAccessIndex>());
         return services;
     }
 

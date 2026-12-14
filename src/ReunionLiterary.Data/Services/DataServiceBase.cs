@@ -13,7 +13,24 @@ public abstract class DataServiceBase(DataServiceDependencies deps)
 
     protected Guid UserId => Deps.User.UserId;
 
-    protected Task<ReunionDbContext> OpenAsync(CancellationToken ct) => Deps.DbFactory.CreateDbContextAsync(ct);
+    /// <summary>A short-lived context that acts for the current user (A.11: row-level security filters by it).</summary>
+    protected async Task<ReunionDbContext> OpenAsync(CancellationToken ct)
+    {
+        var db = await Deps.DbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        db.SetSessionUser(Deps.User.UserId, Deps.User.IsServerAdmin);
+        return db;
+    }
+
+    /// <summary>
+    /// A context for the few operations that run before anyone is signed in (redeeming an invite, first-run setup): the host has
+    /// already checked the token, so it speaks as an administrator for this one operation (A.11 "Session identity").
+    /// </summary>
+    protected async Task<ReunionDbContext> OpenSystemAsync(CancellationToken ct)
+    {
+        var db = await Deps.DbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        db.SetSessionUser(Guid.Empty, isAdmin: true);
+        return db;
+    }
 
     protected ValueTask EnsureAsync(Guid universeId, UniverseRole role, CancellationToken ct) =>
         Deps.Access.EnsureAsync(universeId, role, ct);
@@ -23,6 +40,9 @@ public abstract class DataServiceBase(DataServiceDependencies deps)
     /// transaction, before any check that reads the tree, so the checks still hold when the write lands.
     /// </summary>
     protected static Task LockAsync(ReunionDbContext db, Guid universeId, CancellationToken ct) => db.LockUniverseAsync(universeId, ct);
+
+    /// <summary>Locks a group (or everyone, with null) before changing its members or its grants. Take it before any universe lock.</summary>
+    protected static Task LockAudienceAsync(ReunionDbContext db, Guid? audienceId, CancellationToken ct) => db.LockAudienceAsync(audienceId, ct);
 
     protected string Protect(Guid universeId, string plaintext) => Deps.Protector.Protect(universeId, plaintext);
 

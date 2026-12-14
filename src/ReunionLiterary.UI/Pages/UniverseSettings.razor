@@ -7,10 +7,11 @@
 @inject UiWrites Writes
 @inject NavigationManager Navigation
 @inject SessionState Session
+@inject IHostAccount Account
 
 @* Universe settings (Q-14): name and description (a universe rename, Manager), the tag palette (F-72),
-   IsProtected (F-05.4: stored now; protected universes open read-only in test builds from Phase 6), and
-   archive (Owner, Q-13). Sharing joins it in Phase 6. Local apps show all of it to the local user. *@
+   IsProtected (F-05.4; F-05.5 makes it read-only in test builds), Sharing (a Manager, on a server) and
+   archive (Owner, Q-13). Local apps show all of it to the local user. *@
 @if (_problem is not null)
 {
     <div class="rl-message">
@@ -70,6 +71,14 @@ else
             </div>
             <p class="rl-hint">Marks real work. Test and beta versions of the app will open a protected universe read-only, until it's unlocked for that session.</p>
         </section>
+
+        @if (Account.HasAccounts && _model.Universe.Role >= ReunionLiterary.Core.Access.UniverseRole.Manager)
+        {
+            <section class="rl-panel">
+                <h2>Sharing</h2>
+                <SharingPanel UniverseId="UniverseId" OnChanged="LoadAsync" />
+            </section>
+        }
 
         <section class="rl-panel">
             <h2>Archive</h2>

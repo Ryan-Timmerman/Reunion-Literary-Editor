@@ -1,5 +1,7 @@
-@* The app's router: every host renders this as its root component. *@
-<Router AppAssembly="typeof(Routes).Assembly">
+@* The app's router: every host renders this as its root component. A host with pages of its own (the web host's sign-in)
+   registers their assembly as AdditionalRouteAssemblies. *@
+@inject IEnumerable<AdditionalRouteAssemblies> Additional
+<Router AppAssembly="typeof(Routes).Assembly" AdditionalAssemblies="Additional.SelectMany(a => a.Assemblies).ToList()">
     <Found Context="routeData">
         <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
     </Found>

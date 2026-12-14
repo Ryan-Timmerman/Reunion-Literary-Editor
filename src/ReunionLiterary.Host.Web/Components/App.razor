@@ -8,10 +8,10 @@
        MainLayout, which switches them with the user's theme. *@
     <link rel="icon" href="data:," />
     <ImportMap />
-    <HeadOutlet @rendermode="RenderMode" />
+    <HeadOutlet @rendermode="PageRenderMode" />
 </head>
 <body>
-    <ReunionLiterary.UI.Routes @rendermode="RenderMode" />
+    <ReunionLiterary.UI.Routes @rendermode="PageRenderMode" />
     <div id="blazor-error-ui" data-nosnippet>
         The connection was lost or an error happened.
         <a href="." class="reload">Reload</a>
@@ -23,6 +23,12 @@
 </html>
 
 @code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    // The sign-in pages are plain server-rendered forms: they write the sign-in cookie, which a circuit can't. Everything else
+    // is interactive.
+    private IComponentRenderMode? PageRenderMode => HttpContext?.AcceptsInteractiveRouting() == false ? null : RenderMode;
+
     // Not prerendered: pages read the database once, interactively, and the navigation lock works from the start.
     private static readonly IComponentRenderMode RenderMode = new InteractiveServerRenderMode(prerender: false);
 }

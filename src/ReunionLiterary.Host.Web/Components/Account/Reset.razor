@@ -1,0 +1,69 @@
+@page "/reset/{Token}"
+@layout AccountLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using ReunionLiterary.Server.Accounts
+@inject AccountService Accounts
+@inject NavigationManager Navigation
+
+<PageTitle>New password</PageTitle>
+
+@if (!_valid)
+{
+    <p class="rl-account-error">This reset link doesn't work any more. It may have been used or have expired. Ask an administrator for a new one.</p>
+    <p><a href="login">Sign in</a></p>
+}
+else
+{
+    <EditForm Model="Form" FormName="reset" OnValidSubmit="ResetAsync" method="post" class="rl-account-form">
+        <DataAnnotationsValidator />
+        <h2>Choose a new password</h2>
+        @foreach (var error in _errors)
+        {
+            <p class="rl-account-error" role="alert">@error</p>
+        }
+        <label>New password (at least 10 characters)
+            <InputText type="password" @bind-Value="Form.Password" autocomplete="new-password" autofocus />
+        </label>
+        <label>Password again
+            <InputText type="password" @bind-Value="Form.ConfirmPassword" autocomplete="new-password" />
+        </label>
+        <button type="submit" class="rl-account-button">Save the password</button>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public string Token { get; set; } = string.Empty;
+
+    [SupplyParameterFromForm(Name = "Form")] private AccountInput? Input { get; set; }
+
+    private AccountInput Form => Input ??= new();
+
+    private bool _valid;
+    private List<string> _errors = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _valid = await Accounts.PeekAsync(Token) is { Kind: ReunionLiterary.Data.Entities.InviteKind.PasswordReset };
+    }
+
+    private async Task ResetAsync()
+    {
+        _errors = [];
+        if (Form.Password != Form.ConfirmPassword)
+        {
+            _errors.Add("The two passwords differ.");
+            return;
+        }
+
+        var result = await Accounts.RedeemResetAsync(Token, Form.Password);
+        if (!result.Succeeded)
+        {
+            _errors.AddRange(result.Errors);
+            _valid = await Accounts.PeekAsync(Token) is not null;
+            return;
+        }
+
+        Navigation.NavigateTo("login");
+    }
+}

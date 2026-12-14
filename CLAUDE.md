@@ -23,10 +23,10 @@ Windows, Android and Linux.
 - Central package management: versions only in `Directory.Packages.props`; `PackageReference` has no version.
 - `ReunionLiterary.Core` has no EF Core or UI dependencies. It must stay trimming/AOT safe
   (`IsAotCompatible`): use source-generated JSON (`StructureJsonContext`), no reflection.
-- Projects are added in the phase that fills them (Data in Phase 2, Importer in 3, UI and hosts in 4).
+- Projects are added in the phase that fills them (Data in Phase 2, Importer in 3, UI and hosts in 4, Server in 6).
 - Sort keys on ties: placing inside a group of equal keys re-keys the group (`TreeQuery.Place`, A.6).
 - `ReunionLiterary.UI` is the shared Razor UI. View rules (what a view shows, create buttons, allowed moves) live in
-  `UniverseModel` in C#; components only draw them. Hosts: `Host.Web` (Blazor Server; until Phase 6 one dev user and
+  `UniverseModel` in C#; components only draw them. Hosts: `Host.Web` (Blazor Server; on PostgreSQL the real server with accounts, on SQLite one dev user and
   loopback only, it stops otherwise), `Host.Maui` (Windows, Android; needs the `maui-android` / `maui-windows`
   workloads), `Host.Linux` (GTK4, run from Windows builds in WSL). Local hosts call `AddReunionLocalApp`.
   `ReunionLiterary.Linux.slnf` is the solution without the MAUI project (Linux CI).
@@ -37,6 +37,15 @@ Windows, Android and Linux.
 - No JavaScript files: layout is CSS media queries (`RadzenMediaQuery` tells C# which layout shows); drag-drop is
   pointer events in C#; the only interop of ours is `history.back`. Keyboard shortcuts come from the
   `Toolbelt.Blazor.HotKeys2` NuGet package (its own script; always wrapped so a missing script only loses shortcuts).
+- `ReunionLiterary.Server` is ASP.NET Identity (its own `ReunionIdentityDbContext`, migrations and history table, added with
+  `dotnet ef migrations add <Name> --project src/ReunionLiterary.Server --context ReunionIdentityDbContext --output-dir Accounts/Migrations`),
+  `AccountService`, the setup token and `WebCurrentUser`. Access tables (groups, grants, `UniverseAccess`, invites) are PostgreSQL-only
+  (`AccessModel`); the server connects as the owner and runs as the `reunion_app` role so row-level security applies (A.11): never add
+  `FORCE ROW LEVEL SECURITY`, never connect the app as a superuser (startup refuses) or as the owner without `SET ROLE reunion_app`. A new
+  table needs its RLS policy in the same migration (startup refuses a table without one). Anything that changes group membership, a
+  group's grants or the set of accounts takes `LockAudienceAsync` before any universe lock. Anything that raises an administrator's own
+  access goes through the audited self-grant (W-03.6). Sharing and RLS tests run as the production setup (`server.AsAppRole`). A
+  read-only universe is `UniverseModel.CanWrite`.
 - Documents: every "open this document" control is a `DocumentLink`, which asks `IDocumentOpener` (web: a real
   `<a target="_blank">`, never `window.open`; local hosts: in place). Document pages save explicitly through
   `DocumentService` (optimistic check), keep a draft meanwhile, and are capped at `DocumentMetrics.MaxHtmlLength`.- `ReunionLiterary.Html` holds `DocumentHtmlCleaner`, the one HTML pipeline (F-41.3): every host registers it as

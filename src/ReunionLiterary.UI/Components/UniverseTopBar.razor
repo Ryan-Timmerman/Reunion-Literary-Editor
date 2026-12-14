@@ -34,6 +34,8 @@
     </div>
 </header>
 
+<ReadOnlyBanner Model="Model" />
+
 <nav class="rl-bottom-tabs" aria-label="Views">
     @foreach (var view in Model.Views.Take(Model.Views.Count > MaxBottomTabs ? MaxBottomTabs - 1 : MaxBottomTabs))
     {

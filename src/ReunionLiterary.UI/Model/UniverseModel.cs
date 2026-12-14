@@ -55,19 +55,29 @@ public sealed class UniverseModel
     /// <param name="nodes">Every live node of the universe, root included, in sibling order (<see cref="SnapshotService.GetUniverseNodesAsync"/>).</param>
     /// <param name="palette">Its tag palette.</param>
     /// <param name="filterReferences">The live references of the reference types its views filter by.</param>
+    /// <param name="readOnly">Why the user may not edit it, or null if they may.</param>
     public static UniverseModel Create(
         UniverseSummary universe,
         UniverseStructureRows structure,
         IReadOnlyList<NodeSnapshot> nodes,
         IReadOnlyList<PaletteSlot> palette,
-        IReadOnlyList<ReferenceSnapshot>? filterReferences = null)
+        IReadOnlyList<ReferenceSnapshot>? filterReferences = null,
+        ReadOnlyReason? readOnly = null)
     {
         ArgumentNullException.ThrowIfNull(universe);
         ArgumentNullException.ThrowIfNull(structure);
         ArgumentNullException.ThrowIfNull(nodes);
         ArgumentNullException.ThrowIfNull(palette);
-        return new UniverseModel(universe, structure, nodes, palette, filterReferences ?? []);
+        return new UniverseModel(universe, structure, nodes, palette, filterReferences ?? []) { ReadOnly = readOnly };
     }
+
+    // ---- What the user may do (W-03, F-05.5) ----
+
+    /// <summary>Why this universe is read-only for this user right now, or null if they may edit it.</summary>
+    public ReadOnlyReason? ReadOnly { get; private init; }
+
+    /// <summary>Whether the user may change anything here. Every create button, move and edit asks this (the services check again).</summary>
+    public bool CanWrite => ReadOnly is null;
 
     // ---- Lookups ----
 
@@ -137,14 +147,14 @@ public sealed class UniverseModel
 
     /// <summary>The child types that can be created under <paramref name="node"/> with <paramref name="display"/>, and their rules.</summary>
     public IReadOnlyList<ChildChoice> ChildChoices(NodeSnapshot node, ChildDisplay display) =>
-        [.. Structure.ChildRules
+        !CanWrite ? [] : [.. Structure.ChildRules
             .Where(r => r.ParentNodeTypeId == node.NodeTypeId && r.ChildDisplay == display && !Type(r.ChildNodeTypeId).IsArchived)
             .Select(r => new ChildChoice(r, Type(r.ChildNodeTypeId)))
             .OrderBy(c => c.Type.SortOrder)];
 
     /// <summary>The view's top-level create buttons ("+ Series", F-11.1), one per top-level type.</summary>
     public IReadOnlyList<ChildChoice> TopLevelChoices(ViewInfo view) =>
-        [.. TopLevelTypes(view).Where(t => !t.IsArchived).Select(t => new ChildChoice(Rule(Root.NodeTypeId, t.Id)!, t)).OrderBy(c => c.Type.SortOrder)];
+        !CanWrite ? [] : [.. TopLevelTypes(view).Where(t => !t.IsArchived).Select(t => new ChildChoice(Rule(Root.NodeTypeId, t.Id)!, t)).OrderBy(c => c.Type.SortOrder)];
 
     /// <summary>Whether a new child of <paramref name="nodeTypeId"/> fits under <paramref name="parent"/> (its rule and <c>MaxChildren</c>).</summary>
     public bool HasRoomFor(NodeSnapshot parent, Guid nodeTypeId) =>
@@ -201,7 +211,7 @@ public sealed class UniverseModel
     /// </summary>
     public bool CanMoveInto(NodeSnapshot node, NodeSnapshot newParent)
     {
-        if (node.ParentNodeId is not { } oldParentId || IsSelfOrAncestor(node.NodeId, newParent.NodeId))
+        if (!CanWrite || node.ParentNodeId is not { } oldParentId || IsSelfOrAncestor(node.NodeId, newParent.NodeId))
         {
             return false;
         }
@@ -479,6 +489,19 @@ public sealed class UniverseModel
 }
 
 /// <summary>A child type that can be created under a parent, with the rule that allows it.</summary>
+/// <summary>Why a universe is read-only for the user: they can only view it, or it is protected and this isn't a release build.</summary>
+public sealed record ReadOnlyReason(ReadOnlyKind Kind, string Message);
+
+/// <summary>The two reasons (W-03.1, F-05.5).</summary>
+public enum ReadOnlyKind
+{
+    /// <summary>The user's role is Viewer: only an owner or manager can change that.</summary>
+    ViewerRole,
+
+    /// <summary>A protected universe in a Beta or Dev build, until the user unlocks it for the session.</summary>
+    ProtectedInTestBuild,
+}
+
 public sealed record ChildChoice(ChildRuleInfo Rule, NodeTypeInfo Type)
 {
     /// <summary>The button's text: the rule's label ("Create Series below"), else "+ Series".</summary>

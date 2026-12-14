@@ -1,0 +1,19 @@
+@inject SessionState Session
+
+@* Says why the universe can't be edited right now (W-03.1, F-05.5). A protected universe in a Beta or Dev build can be
+   unlocked for the session; a Viewer's role can only be changed by the owner or a manager. *@
+@if (Model.ReadOnly is { } reason)
+{
+    <div class="rl-readonly-banner @(reason.Kind == ReadOnlyKind.ProtectedInTestBuild ? "rl-protected" : "")" role="status">
+        <span>@reason.Message</span>
+        @if (reason.Kind == ReadOnlyKind.ProtectedInTestBuild)
+        {
+            <RadzenButton Text="Unlock for this session" Icon="lock_open" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Warning"
+                          Click="() => Session.Unlock(Model.Universe.Id)" />
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+}

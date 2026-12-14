@@ -1,0 +1,202 @@
+@page "/groups"
+@using ReunionLiterary.Core.Access
+@inject GroupService Groups
+@inject InviteService Invites
+@inject SharingService Sharing
+@inject UiWrites Writes
+@inject ReunionLiterary.Core.Access.ICurrentUser User
+@inject IHostAccount Account
+@inject NavigationManager Navigation
+@inject SessionState Session
+
+@* Groups (W-02.2-W-02.4): named sets of people that universes are shared with. A server administrator makes and renames groups; a
+   group's administrators (and server administrators) add and remove its members and make invite links that put new people in it. *@
+<PageTitle>Groups</PageTitle>
+<div class="rl-settings">
+    <p><a class="rl-link" href="">← Your universes</a></p>
+    <h1>Groups</h1>
+
+    @if (!Account.HasAccounts)
+    {
+        <p>Groups are part of a server with accounts. This app has one user, so there is nothing to share with.</p>
+    }
+    else
+    {
+        @if (_problem is not null)
+        {
+            <p class="rl-error" role="alert">@_problem</p>
+        }
+
+        @if (User.IsServerAdmin)
+        {
+            <section class="rl-panel">
+                <h2>New group</h2>
+                <div class="rl-form">
+                    <RadzenTextBox @bind-Value="_newName" Placeholder="Family" MaxLength="100" Immediate="true" />
+                    <RadzenTextBox @bind-Value="_newDescription" Placeholder="Description (optional)" MaxLength="500" />
+                    <RadzenButton Text="Create" Icon="add" Click="CreateAsync" Disabled="string.IsNullOrWhiteSpace(_newName)" ButtonStyle="ButtonStyle.Primary" />
+                </div>
+            </section>
+        }
+
+        @if (_groups is null)
+        {
+            <p>Loading…</p>
+        }
+        else if (_groups.Count == 0)
+        {
+            <p class="rl-muted">There are no groups yet@(User.IsServerAdmin ? "." : ": a server administrator makes them.")</p>
+        }
+        else
+        {
+            @foreach (var group in _groups)
+            {
+                var canManage = User.IsServerAdmin || group.MyRole == GroupRole.GroupAdmin;
+                <section class="rl-panel">
+                    <h2>@group.Name <span class="rl-muted">(@Formats.Count(group.MemberCount, "member", "members"))</span></h2>
+                    @if (!string.IsNullOrWhiteSpace(group.Description))
+                    {
+                        <p>@group.Description</p>
+                    }
+
+                    <button type="button" class="rl-card-toggle" aria-expanded="@(_open == group.Id ? "true" : "false")" @onclick="() => ToggleAsync(group)">
+                        @(_open == group.Id ? "▾" : "▸") Members
+                    </button>
+                    @if (_open == group.Id && _members is not null)
+                    {
+                        <ul class="rl-members">
+                            @foreach (var member in _members)
+                            {
+                                <li>
+                                    @member.DisplayName
+                                    @if (member.Role == GroupRole.GroupAdmin)
+                                    {
+                                        <span class="rl-badge">Group admin</span>
+                                    }
+                                    @if (canManage)
+                                    {
+                                        <RadzenButton Icon="person_remove" Variant="Variant.Text" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger"
+                                                      title="Remove from the group" Click="() => RemoveMemberAsync(group, member)" />
+                                    }
+                                </li>
+                            }
+                        </ul>
+                        @if (canManage)
+                        {
+                            <div class="rl-form">
+                                <select class="rl-select" @bind="_addPerson" aria-label="Person to add">
+                                    <option value="">Add a person…</option>
+                                    @foreach (var person in _people.Where(p => _members.All(m => m.UserId != p.Id)))
+                                    {
+                                        <option value="@person.Id">@person.DisplayName</option>
+                                    }
+                                </select>
+                                <select class="rl-select" @bind="_addRole" aria-label="Role in the group">
+                                    <option value="@GroupRole.Member">Member</option>
+                                    <option value="@GroupRole.GroupAdmin">Group admin</option>
+                                </select>
+                                <RadzenButton Text="Add" Icon="person_add" Click="() => AddMemberAsync(group)" Disabled="string.IsNullOrEmpty(_addPerson)" ButtonStyle="ButtonStyle.Light" />
+                            </div>
+                            <div class="rl-form">
+                                <RadzenButton Text="Make an invite link for this group" Icon="link" Click="() => InviteAsync(group)" ButtonStyle="ButtonStyle.Light" />
+                            </div>
+                            @if (_inviteLink is not null && _inviteGroup == group.Id)
+                            {
+                                <p class="rl-invite-link">
+                                    Send this link to the person. It works once and expires on @Formats.LocalTime(_inviteExpires):<br />
+                                    <input readonly class="rl-copy" value="@_inviteLink" aria-label="Invite link" />
+                                </p>
+                            }
+                        }
+                    }
+                </section>
+            }
+        }
+    }
+</div>
+
+@code {
+    private IReadOnlyList<GroupInfo>? _groups;
+    private IReadOnlyList<GroupMemberInfo>? _members;
+    private IReadOnlyList<PersonInfo> _people = [];
+    private Guid? _open;
+    private string _newName = string.Empty;
+    private string _newDescription = string.Empty;
+    private string _addPerson = string.Empty;
+    private GroupRole _addRole = GroupRole.Member;
+    private string? _inviteLink;
+    private Guid? _inviteGroup;
+    private DateTime _inviteExpires;
+    private string? _problem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.CurrentUniverse = null;
+        if (Account.HasAccounts)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _problem = await Writes.RunAsync(async () =>
+        {
+            _groups = await Groups.ListAsync();
+            _people = await Sharing.ListPeopleAsync();
+            if (_open is { } open)
+            {
+                _members = await Groups.GetMembersAsync(open);
+            }
+        });
+    }
+
+    private async Task CreateAsync()
+    {
+        _problem = await Writes.RunAsync(async () => await Groups.CreateAsync(_newName.Trim(), _newDescription.Trim()));
+        if (_problem is null)
+        {
+            _newName = string.Empty;
+            _newDescription = string.Empty;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ToggleAsync(GroupInfo group)
+    {
+        _open = _open == group.Id ? null : group.Id;
+        _members = null;
+        _inviteLink = null;
+        if (_open is not null)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task AddMemberAsync(GroupInfo group)
+    {
+        _problem = await Writes.RunAsync(() => Groups.AddMemberAsync(group.Id, Guid.Parse(_addPerson), _addRole));
+        _addPerson = string.Empty;
+        await LoadAsync();
+    }
+
+    private async Task RemoveMemberAsync(GroupInfo group, GroupMemberInfo member)
+    {
+        _problem = await Writes.RunAsync(() => Groups.RemoveMemberAsync(group.Id, member.UserId));
+        await LoadAsync();
+    }
+
+    private async Task InviteAsync(GroupInfo group)
+    {
+        CreatedInvite? created = null;
+        _problem = await Writes.RunAsync(async () => created = await Invites.CreateInviteAsync([new GroupAssignment(group.Id, GroupRole.Member)]));
+        if (created is not null)
+        {
+            _inviteGroup = group.Id;
+            _inviteLink = Navigation.ToAbsoluteUri($"invite/{created.Token}").ToString();
+            _inviteExpires = created.Invite.ExpiresAt;
+        }
+    }
+
+}

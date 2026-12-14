@@ -117,10 +117,17 @@ public sealed class ImportJobs(IServiceScopeFactory scopes, ImportOptions option
     /// that this job now owns and deletes when done.
     /// </summary>
     /// <exception cref="ArgumentException">The file isn't in an upload folder, which the job would delete.</exception>
+    /// <exception cref="Core.Access.UniverseAccessDeniedException">The user isn't a server administrator (importing is an admin feature, W-07).</exception>
     public ImportJob Start(ICurrentUser user, string uploadedPath, string fileName, string universeName, string? password)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(uploadedPath);
+        if (!user.IsServerAdmin)
+        {
+            // Refused before anything is started; the caller still owns (and deletes) the upload.
+            throw new Core.Access.UniverseAccessDeniedException("Only a server administrator can import a file.");
+        }
+
         if (!IsUploadFolder(Path.GetDirectoryName(Path.GetFullPath(uploadedPath))))
         {
             throw new ArgumentException("Only a file in an upload folder can be imported here: the job deletes that folder.", nameof(uploadedPath));

@@ -1,0 +1,296 @@
+@using ReunionLiterary.Core.Access
+@inject SharingService Sharing
+@inject GroupService Groups
+@inject ServerSettingsService ServerSettings
+@inject UiWrites Writes
+@inject ReunionLiterary.Core.Access.ICurrentUser User
+@inject TimeProvider Clock
+
+@* Who a universe is shared with (W-03.3-W-03.6): the audited list of grants, add and change, and for the owner the admin
+   label and ownership transfer. Used by the universe settings page (a Manager sees it) and by the administrator's view of a
+   universe, which shows only this, never the content (Q-10). *@
+@if (_problem is not null && _sharing is null)
+{
+    <p class="rl-error">@_problem</p>
+}
+else if (_sharing is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <div class="rl-sharing">
+        <p>
+            Owner: <b>@_sharing.OwnerName</b>.
+            @if (_sharing.Grants.Count == 0)
+            {
+                <span>This universe is private: only the owner can see it.</span>
+            }
+        </p>
+
+        @if (_sharing.Grants.Count > 0)
+        {
+            <table class="rl-table">
+                <thead><tr><th>Shared with</th><th>Can</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var grant in _sharing.Grants)
+                {
+                    <tr>
+                        <td>
+                            @grant.AudienceName
+                            <span class="rl-muted">(@AudienceKind(grant.AudienceType))</span>
+                            @if (grant.IsAdminSelfGrant)
+                            {
+                                <span class="rl-badge" title="An administrator gave themselves this access. It is recorded in the history.">Admin self-grant</span>
+                            }
+                        </td>
+                        <td>
+                            <select class="rl-select" value="@grant.Role" @onchange="e => ChangeRoleAsync(grant, e.Value?.ToString())" aria-label="@($"Role of {grant.AudienceName}")">
+                                @foreach (var role in RolesFor(grant.AudienceType))
+                                {
+                                    <option value="@role" selected="@(role == grant.Role)">@RoleText(role)</option>
+                                }
+                            </select>
+                        </td>
+                        <td><RadzenButton Icon="delete" Variant="Variant.Text" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" title="Stop sharing" Click="() => RemoveAsync(grant)" /></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+
+        <h3>Share with…</h3>
+        <div class="rl-form rl-share-add">
+            <select class="rl-select" @bind="_newAudience" @bind:after="OnAudienceChanged" aria-label="Kind of audience">
+                <option value="@GrantAudienceType.Group">A group</option>
+                <option value="@GrantAudienceType.User">A person</option>
+                @if (_allowEveryone)
+                {
+                    <option value="@GrantAudienceType.Everyone">Everyone on this server</option>
+                }
+            </select>
+            @if (_newAudience == GrantAudienceType.Group)
+            {
+                <select class="rl-select" @bind="_newGroup" aria-label="Group">
+                    <option value="">Choose a group…</option>
+                    @foreach (var group in _groups)
+                    {
+                        <option value="@group.Id">@group.Name</option>
+                    }
+                </select>
+            }
+            else if (_newAudience == GrantAudienceType.User)
+            {
+                <select class="rl-select" @bind="_newPerson" aria-label="Person">
+                    <option value="">Choose a person…</option>
+                    @foreach (var person in _people.Where(p => p.Id != _sharing.OwnerUserId))
+                    {
+                        <option value="@person.Id">@person.DisplayName</option>
+                    }
+                </select>
+            }
+
+            <select class="rl-select" @bind="_newRole" aria-label="Role">
+                @foreach (var role in RolesFor(_newAudience).Where(r => r != UniverseRole.None))
+                {
+                    <option value="@role">@RoleText(role)</option>
+                }
+            </select>
+            <RadzenButton Text="Share" Icon="share" Click="AddAsync" Disabled="!CanAdd" ButtonStyle="ButtonStyle.Primary" />
+            @if (User.IsServerAdmin && _selfAccess)
+            {
+                <RadzenButton Text="Give myself access (recorded)" Icon="admin_panel_settings" Click="SelfGrantAsync" ButtonStyle="ButtonStyle.Light"
+                              title="Administrators don't see content automatically. This grants you Manager access and is kept in the history." />
+            }
+        </div>
+        <p class="rl-hint">
+            <b>Viewer</b> reads; <b>Editor</b> also writes; <b>Manager</b> also changes sharing. A grant to a person overrides their group's;
+            “Blocked” stops one person from reaching it through a group.
+        </p>
+
+        @if (_problem is not null)
+        {
+            <p class="rl-error" role="alert">@_problem</p>
+        }
+
+        @if (_sharing.OwnerUserId == User.UserId || User.IsServerAdmin)
+        {
+            <h3>Administrator label</h3>
+            <p class="rl-hint">Administrators see this instead of the universe's name, which they can't read. It starts as the name you gave it.</p>
+            <div class="rl-form">
+                <RadzenTextBox @bind-Value="_label" MaxLength="200" Immediate="true" Style="width: 100%" />
+                <RadzenButton Text="Save label" Icon="check" Click="SaveLabelAsync" Disabled="_label == (_sharing.AdminLabel ?? string.Empty)" ButtonStyle="ButtonStyle.Light" />
+            </div>
+
+            <h3>Transfer ownership</h3>
+            <div class="rl-form">
+                <select class="rl-select" @bind="_newOwner" aria-label="New owner">
+                    <option value="">Choose the new owner…</option>
+                    @foreach (var person in _people.Where(p => p.Id != _sharing.OwnerUserId))
+                    {
+                        <option value="@person.Id">@person.DisplayName</option>
+                    }
+                </select>
+                <span class="rl-check"><input type="checkbox" @bind="_keepManager" id="keepManager" /><label for="keepManager">Keep Manager access for the old owner</label></span>
+                <ConfirmButton Text="Transfer" ConfirmText="Click again to transfer" Icon="swap_horiz" OnConfirm="TransferAsync" Disabled="string.IsNullOrEmpty(_newOwner)" />
+            </div>
+        }
+
+        <details class="rl-history" @ontoggle="OnHistoryToggle">
+            <summary>Sharing history</summary>
+            @if (_history is null)
+            {
+                <p>Loading…</p>
+            }
+            else if (_history.Count == 0)
+            {
+                <p class="rl-muted">Nothing yet.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var entry in _history)
+                    {
+                        <li>
+                            @Formats.LocalTime(entry.ValidFrom): <b>@entry.EditedByName</b> gave <b>@entry.AudienceName</b> @RoleText(entry.Role)@(entry.IsAdminSelfGrant ? " (admin self-grant)" : "")
+                            @if (entry.ValidTo is { } to)
+                            {
+                                <span class="rl-muted">— until @Formats.LocalTime(to)</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </details>
+    </div>
+}
+
+@code {
+    private UniverseSharing? _sharing;
+    private IReadOnlyList<GroupInfo> _groups = [];
+    private IReadOnlyList<PersonInfo> _people = [];
+    private IReadOnlyList<GrantHistoryEntry>? _history;
+    private bool _allowEveryone;
+    private bool _selfAccess;
+    private GrantAudienceType _newAudience = GrantAudienceType.Group;
+    private string _newGroup = string.Empty;
+    private string _newPerson = string.Empty;
+    private UniverseRole _newRole = UniverseRole.Viewer;
+    private string _label = string.Empty;
+    private string _newOwner = string.Empty;
+    private bool _keepManager = true;
+    private string? _problem;
+
+    [Parameter, EditorRequired] public Guid UniverseId { get; set; }
+
+    private bool CanAdd => _newAudience switch
+    {
+        GrantAudienceType.Group => _newGroup.Length > 0,
+        GrantAudienceType.User => _newPerson.Length > 0,
+        _ => true,
+    };
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _problem = await Writes.RunAsync(async () =>
+        {
+            _sharing = await Sharing.GetSharingAsync(UniverseId);
+            _groups = await Groups.ListAsync();
+            _people = await Sharing.ListPeopleAsync();
+            _allowEveryone = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowEveryoneSharing);
+            _label = _sharing.AdminLabel ?? string.Empty;
+            _selfAccess = User.IsServerAdmin && _sharing.OwnerUserId != User.UserId
+                && !_sharing.Grants.Any(g => g.AudienceType == GrantAudienceType.User && g.AudienceId == User.UserId && g.Role >= UniverseRole.Manager);
+            if (!_allowEveryone && _newAudience == GrantAudienceType.Everyone)
+            {
+                _newAudience = GrantAudienceType.Group;
+            }
+        });
+        _history = null;
+    }
+
+    private static string AudienceKind(GrantAudienceType type) => type switch
+    {
+        GrantAudienceType.User => "person",
+        GrantAudienceType.Group => "group",
+        _ => "everyone",
+    };
+
+    // A person can also be blocked (None): that overrides what their groups would give them (W-03.4).
+    private static IEnumerable<UniverseRole> RolesFor(GrantAudienceType audience) =>
+        audience == GrantAudienceType.User
+            ? [UniverseRole.None, UniverseRole.Viewer, UniverseRole.Editor, UniverseRole.Manager]
+            : [UniverseRole.Viewer, UniverseRole.Editor, UniverseRole.Manager];
+
+    private static string RoleText(UniverseRole role) => role switch
+    {
+        UniverseRole.None => "Blocked",
+        UniverseRole.Viewer => "Viewer (read)",
+        UniverseRole.Editor => "Editor (read and write)",
+        UniverseRole.Manager => "Manager (and sharing)",
+        _ => role.ToString(),
+    };
+
+    private void OnAudienceChanged()
+    {
+        if (_newRole == UniverseRole.None && _newAudience != GrantAudienceType.User)
+        {
+            _newRole = UniverseRole.Viewer;
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        Guid? audienceId = _newAudience switch
+        {
+            GrantAudienceType.Group => Guid.Parse(_newGroup),
+            GrantAudienceType.User => Guid.Parse(_newPerson),
+            _ => null,
+        };
+        await ApplyAsync(() => Sharing.SetGrantAsync(UniverseId, _newAudience, audienceId, _newRole));
+        _newGroup = string.Empty;
+        _newPerson = string.Empty;
+    }
+
+    private Task SelfGrantAsync() => ApplyAsync(() => Sharing.SetGrantAsync(UniverseId, GrantAudienceType.User, User.UserId, UniverseRole.Manager));
+
+    private Task ChangeRoleAsync(GrantInfo grant, string? role) =>
+        Enum.TryParse<UniverseRole>(role, out var parsed) && parsed != grant.Role
+            ? ApplyAsync(() => Sharing.SetGrantAsync(UniverseId, grant.AudienceType, grant.AudienceId, parsed))
+            : Task.CompletedTask;
+
+    private Task RemoveAsync(GrantInfo grant) => ApplyAsync(() => Sharing.RemoveGrantAsync(UniverseId, grant.Id));
+
+    private Task SaveLabelAsync() => ApplyAsync(() => Sharing.SetAdminLabelAsync(UniverseId, _label));
+
+    private async Task TransferAsync()
+    {
+        await ApplyAsync(() => Sharing.TransferOwnershipAsync(UniverseId, Guid.Parse(_newOwner), _keepManager));
+        _newOwner = string.Empty;
+    }
+
+    private async Task ApplyAsync(Func<Task> change)
+    {
+        _problem = await Writes.RunAsync(change);
+        var problem = _problem;
+        await LoadAsync();
+        _problem ??= problem;
+        if (OnChanged.HasDelegate)
+        {
+            await OnChanged.InvokeAsync();
+        }
+    }
+
+    private async Task OnHistoryToggle()
+    {
+        if (_history is null)
+        {
+            _problem = await Writes.RunAsync(async () => _history = await Sharing.GetHistoryAsync(UniverseId));
+        }
+    }
+
+    /// <summary>Raised after a change, so the page around it can refresh (an ownership transfer changes what the user may do).</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+}

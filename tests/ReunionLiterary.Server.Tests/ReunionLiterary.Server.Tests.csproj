@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Account tests: first-run setup, invites, password resets, disabling and removing accounts, against real PostgreSQL
+       (Testcontainers, shared with the data tests). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ReunionLiterary.Server\ReunionLiterary.Server.csproj" />
+    <ProjectReference Include="..\..\src\ReunionLiterary.Data.Sqlite\ReunionLiterary.Data.Sqlite.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The PostgreSQL server and the fake clock the data tests use. -->
+    <Compile Include="..\ReunionLiterary.Data.Tests\Infrastructure\TestDatabases.cs" Link="Infrastructure\TestDatabases.cs" />
+    <Compile Include="..\ReunionLiterary.Data.Tests\Infrastructure\TestClock.cs" Link="Infrastructure\TestClock.cs" />
+  </ItemGroup>
+</Project>

@@ -126,6 +126,7 @@ public abstract class SeamTests(IDatabaseProvider provider) : DataTestBase(provi
     [Fact]
     public async Task Imported_content_is_stored_through_the_content_protector_A13()
     {
+        H.User.IsServerAdmin = true; // importing is for administrators (W-07)
         var t = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var import = new HistoryImport(
             "Secret import",

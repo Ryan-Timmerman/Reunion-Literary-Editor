@@ -1,3 +1,4 @@
+using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Structures;
 using ReunionLiterary.Core.Tags;
 
@@ -7,7 +8,8 @@ namespace ReunionLiterary.Data.Services;
 
 /// <summary>A universe as listed: its name and description come from the root node (A.2).</summary>
 public sealed record UniverseSummary(
-    Guid Id, Guid RootNodeId, string Name, string Description, Guid OwnerUserId, DateTime CreatedAt, DateTime? ArchivedAt = null)
+    Guid Id, Guid RootNodeId, string Name, string Description, Guid OwnerUserId, DateTime CreatedAt, DateTime? ArchivedAt = null,
+    UniverseRole Role = UniverseRole.None, string OwnerName = "")
 {
     public bool IsArchived => ArchivedAt is not null;
 }

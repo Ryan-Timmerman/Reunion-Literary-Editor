@@ -9,6 +9,7 @@
 @inject NavigationManager Navigation
 @inject SessionState Session
 @inject DatabaseLocation Database
+@inject IHostAccount Account
 
 <PageTitle>Reunion Literary Editor</PageTitle>
 
@@ -21,7 +22,10 @@
         }
         <div class="rl-actions">
             <RadzenButton Icon="add" Text="New universe" Click="() => Show(Panel.New)" ButtonStyle="ButtonStyle.Primary" />
-            <RadzenButton Icon="upload_file" Text="Import .trw3" Click="() => Show(Panel.Import)" ButtonStyle="ButtonStyle.Light" />
+            @if (User.IsServerAdmin)
+            {
+                <RadzenButton Icon="upload_file" Text="Import .trw3" Click="() => Show(Panel.Import)" ButtonStyle="ButtonStyle.Light" />
+            }
             @* One unit, so the box and its label wrap to the next line together. *@
             <span class="rl-check">
                 <RadzenCheckBox TValue="bool" Value="_showArchived" ValueChanged="ToggleArchivedAsync" Name="showArchived" />
@@ -34,7 +38,7 @@
     {
         <NewUniversePanel Universes="_universes" OnCancel="() => Show(Panel.None)" />
     }
-    else if (_panel == Panel.Import)
+    else if (_panel == Panel.Import && User.IsServerAdmin)
     {
         <ImportPanel OnCancel="() => Show(Panel.None)" OnStarted="() => Show(Panel.None)" />
     }
@@ -51,7 +55,14 @@
     else if (_universes.Count == 0)
     {
         <div class="rl-empty">
-            <p>No universes yet. Start a <b>new universe</b> from a template, or <b>import</b> a TRWEdit3 file.</p>
+            @if (User.IsServerAdmin)
+            {
+                <p>No universes yet. Start a <b>new universe</b> from a template, or <b>import</b> a TRWEdit3 file.</p>
+            }
+            else
+            {
+                <p>No universes yet. Start a <b>new universe</b> from a template, or ask to be given access to one.</p>
+            }
         </div>
     }
     else
@@ -85,6 +96,13 @@
                         {
                             <span class="rl-badge">Archived</span>
                         }
+                        @if (Account.HasAccounts)
+                        {
+                            @* Owner and role (W-03): yours say "Owner"; another's say who owns it and what you may do. *@
+                            <span class="rl-role-badge" title="@(universe.Role == ReunionLiterary.Core.Access.UniverseRole.Owner ? "You own this universe" : $"Owned by {universe.OwnerName}")">
+                                @(universe.Role == ReunionLiterary.Core.Access.UniverseRole.Owner ? "Owner" : $"{universe.Role} · {universe.OwnerName}")
+                            </span>
+                        }
                     </span>
                     @if (activity is { Types.Count: > 0 })
                     {
@@ -113,6 +131,20 @@
         </div>    }
 
     <footer class="rl-app-info">
+        @if (Account.HasAccounts)
+        {
+            <div class="rl-info-row">
+                <span class="rl-label">Signed in as <b>@Account.DisplayName</b></span>
+                <a class="rl-link" href="groups">Groups</a>
+                @if (User.IsServerAdmin)
+                {
+                    <a class="rl-link" href="admin">Administration</a>
+                }
+                <form method="post" action="@Account.SignOutPath" class="rl-inline-form">
+                    <button type="submit" class="rl-link-button">Sign out</button>
+                </form>
+            </div>
+        }
         <div class="rl-info-row">
             <span class="rl-label">@Database.Kind</span>
             <span class="rl-path">@Database.Where</span>

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
-  <!-- The self-hosted web server (Blazor Interactive Server). Until Phase 6 it runs as one development user
-       and listens on this computer only. -->
+  <!-- The self-hosted web server (Blazor Interactive Server). On PostgreSQL it is the real server: accounts, invites and
+       sharing (Phase 6). On SQLite (development) it runs as one development user and listens on this computer only. -->
 
   <PropertyGroup>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ReunionLiterary.UI\ReunionLiterary.UI.csproj" />
     <ProjectReference Include="..\ReunionLiterary.Data.Postgres\ReunionLiterary.Data.Postgres.csproj" />
+    <ProjectReference Include="..\ReunionLiterary.Server\ReunionLiterary.Server.csproj" />
   </ItemGroup>
 
   <ItemGroup>

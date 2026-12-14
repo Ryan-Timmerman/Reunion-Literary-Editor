@@ -16,7 +16,7 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261213225121_Initial";
+    public override string LastMigrationId => "20261214193935_RowLevelSecurity";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -157,6 +157,120 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UniverseId", "DocumentRevisionId");
 
                 b.ToTable("DocumentVersionTags");
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.Group", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Description")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedBy");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("Groups");
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.GroupMembership", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("EditedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("GroupId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Role")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("ValidFrom")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("ValidTo")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EditedBy");
+
+                b.HasIndex("UserId");
+
+                b.HasIndex("GroupId", "UserId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_GroupMemberships_GroupId_UserId_Current")
+                    .HasFilter("\"ValidTo\" IS NULL");
+
+                b.ToTable("GroupMemberships");
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.Invite", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("GroupAssignments")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<Guid?>("TargetUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("UsedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("UsedBy")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedBy");
+
+                b.HasIndex("TargetUserId");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique();
+
+                b.HasIndex("UsedBy");
+
+                b.ToTable("Invites");
             });
 
         modelBuilder.Entity("ReunionLiterary.Data.Entities.Node", b =>
@@ -519,6 +633,40 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ReferenceTypeRules");
             });
 
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.ServerSetting", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("EditedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Key")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("ValidFrom")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("ValidTo")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Value")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EditedBy");
+
+                b.HasIndex("Key")
+                    .IsUnique()
+                    .HasDatabaseName("IX_ServerSettings_Key_Current")
+                    .HasFilter("\"ValidTo\" IS NULL");
+
+                b.ToTable("ServerSettings");
+            });
+
         modelBuilder.Entity("ReunionLiterary.Data.Entities.TagPaletteEntry", b =>
             {
                 b.Property<Guid>("Id")
@@ -563,6 +711,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<string>("AdminLabel")
+                    .HasColumnType("text");
+
                 b.Property<DateTime?>("ArchivedAt")
                     .HasColumnType("timestamp with time zone");
 
@@ -599,6 +750,108 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Universes");
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseAccessRow", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("UniverseId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Role")
+                    .HasColumnType("integer");
+
+                b.HasKey("UserId", "UniverseId");
+
+                b.HasIndex("UniverseId");
+
+                b.ToTable("UniverseAccess");
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseGrant", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("AudienceId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("AudienceType")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("EditedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("IsAdminSelfGrant")
+                    .HasColumnType("boolean");
+
+                b.Property<int>("Role")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("UniverseId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("ValidFrom")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("ValidTo")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EditedBy");
+
+                b.HasIndex("UniverseId", "AudienceType")
+                    .IsUnique()
+                    .HasDatabaseName("IX_UniverseGrants_Everyone_Current")
+                    .HasFilter("\"ValidTo\" IS NULL AND \"AudienceId\" IS NULL");
+
+                b.HasIndex("AudienceType", "AudienceId", "ValidTo");
+
+                b.HasIndex("UniverseId", "AudienceType", "AudienceId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_UniverseGrants_Audience_Current")
+                    .HasFilter("\"ValidTo\" IS NULL AND \"AudienceId\" IS NOT NULL");
+
+                b.ToTable("UniverseGrants");
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseOwnerChange", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("ChangedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("ChangedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("IsAdminSelfGrant")
+                    .HasColumnType("boolean");
+
+                b.Property<Guid>("NewOwnerId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("PreviousOwnerId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("UniverseId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ChangedBy");
+
+                b.HasIndex("NewOwnerId");
+
+                b.HasIndex("PreviousOwnerId");
+
+                b.HasIndex("UniverseId");
+
+                b.ToTable("UniverseOwnerChanges");
             });
 
         modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseSetting", b =>
@@ -743,6 +996,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<DateTime?>("RetiredAt")
+                    .HasColumnType("timestamp with time zone");
+
                 b.HasKey("Id");
 
                 b.ToTable("Users");
@@ -846,6 +1102,55 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .HasPrincipalKey("UniverseId", "Id")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.Group", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.GroupMembership", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("EditedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ReunionLiterary.Data.Entities.Group", null)
+                    .WithMany()
+                    .HasForeignKey("GroupId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.Invite", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("TargetUserId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UsedBy")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("ReunionLiterary.Data.Entities.Node", b =>
@@ -1014,6 +1319,15 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.ServerSetting", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("EditedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("ReunionLiterary.Data.Entities.TagPaletteEntry", b =>
             {
                 b.HasOne("ReunionLiterary.Data.Entities.User", null)
@@ -1045,6 +1359,57 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("ReunionLiterary.Data.Entities.User", null)
                     .WithMany()
                     .HasForeignKey("OwnerUserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseAccessRow", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.Universe", null)
+                    .WithMany()
+                    .HasForeignKey("UniverseId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseGrant", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("EditedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ReunionLiterary.Data.Entities.Universe", null)
+                    .WithMany()
+                    .HasForeignKey("UniverseId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseOwnerChange", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("ChangedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("NewOwnerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("PreviousOwnerId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

@@ -15,7 +15,7 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261213225119_Initial";
+    public override string LastMigrationId => "20261214175027_UniverseAdminLabel";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -562,6 +562,9 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("ReunionLiterary.Data.Entities.Universe", b =>
             {
                 b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AdminLabel")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("ArchivedAt")

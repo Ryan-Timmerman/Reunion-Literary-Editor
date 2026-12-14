@@ -13,7 +13,8 @@ public sealed class UserService(DataServiceDependencies deps) : DataServiceBase(
     /// </summary>
     public async Task EnsureAsync(Guid userId, string displayName, CancellationToken ct = default)
     {
-        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        // Runs at startup and at first-run setup, before anyone is signed in (A.11).
+        await using var db = await OpenSystemAsync(ct).ConfigureAwait(false);
         if (await db.Users.AnyAsync(u => u.Id == userId, ct).ConfigureAwait(false))
         {
             return;

@@ -99,7 +99,8 @@ public sealed class DocumentPageTests : BunitContext, IAsyncLifetime
         var page = Render<DocumentPage>(p => p
             .Add(c => c.UniverseId, _universe.Id)
             .Add(c => c.NodeId, nodeId ?? _outline.NodeId));
-        page.WaitForAssertion(() => Assert.True(page.FindAll(".rl-doc, .rl-message").Count > 0));
+        // "Loading…" is also an .rl-message; only the page or a problem with its heading is an answer.
+        page.WaitForAssertion(() => Assert.True(page.FindAll(".rl-doc, .rl-message h1").Count > 0));
         return page;
     }
 
@@ -138,6 +139,31 @@ public sealed class DocumentPageTests : BunitContext, IAsyncLifetime
 
         Assert.Contains("This isn't a document", page.Find(".rl-message").TextContent, StringComparison.Ordinal);
         Assert.Empty(page.FindComponents<RadzenHtmlEditor>());
+    }
+
+    [Fact]
+    public async Task A_page_that_did_not_load_joins_no_presence_W_04_3()
+    {
+        var person = await Get<NodeService>().CreateAsync(_universe.RootNodeId, _types["person"], "Ada");
+        var presence = Get<PresenceService>();
+
+        var refused = Open(person.NodeId); // not a document: the page refuses it
+        var missing = Open(Guid.CreateVersion7()); // no such node
+        await Task.Delay(400); // the join is fire-and-forget; give it every chance to happen
+
+        Assert.Empty(presence.Others(person.NodeId, null));
+        Assert.Empty(presence.Others(missing.Instance.NodeId, null));
+        Assert.Empty(refused.FindComponents<RadzenHtmlEditor>());
+    }
+
+    [Fact]
+    public void A_page_that_loaded_joins_the_documents_presence_W_04_3()
+    {
+        var presence = Get<PresenceService>();
+
+        Open();
+
+        Assert.Single(presence.Others(_outline.NodeId, null)); // the signed-in user, seen from outside
     }
 
     [Fact]

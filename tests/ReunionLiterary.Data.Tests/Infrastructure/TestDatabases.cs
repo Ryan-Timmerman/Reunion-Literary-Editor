@@ -21,6 +21,12 @@ public abstract class TestDatabase : IAsyncDisposable
 {
     public abstract void AddTo(IServiceCollection services);
 
+    /// <summary>A connection string that bypasses row-level security (a superuser), for looking at rows as they are. Null on SQLite.</summary>
+    public virtual string? AdminConnectionString => null;
+
+    /// <summary>The connection string the app under test uses (PostgreSQL: the owner login, or the superuser for the plain tests). Null on SQLite.</summary>
+    public virtual string? AppConnectionString => null;
+
     public abstract ValueTask DisposeAsync();
 }
 
@@ -73,8 +79,18 @@ public sealed class PostgresServer : IDatabaseProvider, IAsyncLifetime
     private static bool Required =>
         string.Equals(Environment.GetEnvironmentVariable("REUNION_REQUIRE_POSTGRES"), "true", StringComparison.OrdinalIgnoreCase);
 
+    private const string AppRoleName = "reunion_app";
+    private const string AppRolePassword = "reunion_test_password";
+
+    // The role that owns the test databases when they run as the production server does (A.11): an ordinary login role, not a
+    // superuser, that connects, owns the tables and drops to reunion_app on every connection. CREATEROLE because the first
+    // migration makes reunion_app.
+    private const string OwnerRoleName = "reunion_test_owner";
+    private const string OwnerRolePassword = "reunion_test_owner_password";
+
     public async ValueTask InitializeAsync()
     {
+        AsAppRole = new AppRoleProvider(this);
         try
         {
             var configured = Environment.GetEnvironmentVariable("REUNION_TEST_POSTGRES");
@@ -97,8 +113,11 @@ public sealed class PostgresServer : IDatabaseProvider, IAsyncLifetime
                 _adminConnectionString = _container.GetConnectionString();
             }
 
+            await ExecuteAsync(
+                $"DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{OwnerRoleName}') THEN "
+                + $"CREATE ROLE {OwnerRoleName} LOGIN PASSWORD '{OwnerRolePassword}' CREATEROLE; END IF; END $$");
             await ExecuteAsync($"DROP DATABASE IF EXISTS \"{TemplateDatabase}\" WITH (FORCE)");
-            await ExecuteAsync($"CREATE DATABASE \"{TemplateDatabase}\"");
+            await ExecuteAsync($"CREATE DATABASE \"{TemplateDatabase}\" OWNER {OwnerRoleName}");
             await MigrateTemplateAsync();
         }
         catch (Exception ex) when (!Required)
@@ -115,7 +134,15 @@ public sealed class PostgresServer : IDatabaseProvider, IAsyncLifetime
         }
     }
 
-    public async Task<TestDatabase> CreateDatabaseAsync()
+    /// <summary>
+    /// The same server, but the app connects as <c>reunion_app</c>, who isn't a superuser, so row-level security applies
+    /// (A.11). The template's migration made the role; here it gets a password so it can log in.
+    /// </summary>
+    public IDatabaseProvider AsAppRole { get; private set; } = null!;
+
+    public async Task<TestDatabase> CreateDatabaseAsync() => await CreateDatabaseAsync(useAppRole: false);
+
+    internal async Task<TestDatabase> CreateDatabaseAsync(bool useAppRole)
     {
         if (_unavailable is not null)
         {
@@ -123,9 +150,14 @@ public sealed class PostgresServer : IDatabaseProvider, IAsyncLifetime
         }
 
         var name = $"reunion_test_{Guid.NewGuid():N}";
-        await ExecuteAsync($"CREATE DATABASE \"{name}\" TEMPLATE \"{TemplateDatabase}\"");
-        return new PostgresTestDatabase(this, ConnectionStringFor(name), name);
+        await ExecuteAsync($"CREATE DATABASE \"{name}\" TEMPLATE \"{TemplateDatabase}\" OWNER {OwnerRoleName}");
+        var admin = ConnectionStringFor(name);
+        return new PostgresTestDatabase(this, useAppRole ? OwnerConnectionStringFor(name) : admin, admin, name, enforceRowSecurity: useAppRole);
     }
+
+    /// <summary>The ordinary owner login: what the real server connects as (A.11).</summary>
+    private string OwnerConnectionStringFor(string database) =>
+        new NpgsqlConnectionStringBuilder(ConnectionStringFor(database)) { Username = OwnerRoleName, Password = OwnerRolePassword }.ToString();
 
     private string ConnectionStringFor(string database) =>
         new NpgsqlConnectionStringBuilder(_adminConnectionString) { Database = database }.ToString();
@@ -143,7 +175,7 @@ public sealed class PostgresServer : IDatabaseProvider, IAsyncLifetime
         var services = new ServiceCollection();
         services.AddScoped<ICurrentUser>(_ => new FixedCurrentUser(Guid.Empty));
         services.AddSingleton<ReunionLiterary.Core.Text.IHtmlCleaner, ReunionLiterary.Core.Text.PassThroughHtmlCleaner>();
-        services.AddReunionPostgres(ConnectionStringFor(TemplateDatabase));
+        services.AddReunionPostgres(OwnerConnectionStringFor(TemplateDatabase)); // migrated by the owner role, as on a real server
         await using (var provider = services.BuildServiceProvider())
         await using (var scope = provider.CreateAsyncScope())
         {
@@ -154,9 +186,18 @@ public sealed class PostgresServer : IDatabaseProvider, IAsyncLifetime
         NpgsqlConnection.ClearAllPools();
     }
 
-    private sealed class PostgresTestDatabase(PostgresServer server, string connectionString, string name) : TestDatabase
+    private sealed class AppRoleProvider(PostgresServer server) : IDatabaseProvider
     {
-        public override void AddTo(IServiceCollection services) => services.AddReunionPostgres(connectionString);
+        public Task<TestDatabase> CreateDatabaseAsync() => server.CreateDatabaseAsync(useAppRole: true);
+    }
+
+    private sealed class PostgresTestDatabase(PostgresServer server, string connectionString, string adminConnectionString, string name, bool enforceRowSecurity) : TestDatabase
+    {
+        public override string? AdminConnectionString => adminConnectionString;
+
+        public override string? AppConnectionString => connectionString;
+
+        public override void AddTo(IServiceCollection services) => services.AddReunionPostgres(connectionString, enforceRowSecurity);
 
         public override async ValueTask DisposeAsync()
         {

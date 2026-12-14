@@ -41,11 +41,14 @@ public static class ReunionUiServiceCollectionExtensions
 
         services.TryAddSingleton<AppStartup>();
         services.TryAddSingleton<ImportJobs>();
+        services.TryAddSingleton<PresenceService>();
         services.TryAddSingleton(new ImportOptions());
         services.TryAddScoped<UniverseLoader>();
         services.TryAddScoped<SessionState>();
         services.TryAddScoped<UiWrites>();
         services.TryAddSingleton(new DatabaseLocation("Database", "(not known)"));
+        services.TryAddSingleton(InstanceInfo.ForThisBuild());
+        services.TryAddScoped<IHostAccount, LocalHostAccount>(); // the web host with accounts registers its own first
 
         // Uploads left behind by an app that was closed or crashed mid-upload or mid-import (W-07.8).
         services.AddSingleton(new StartupStep((sp, _) =>
