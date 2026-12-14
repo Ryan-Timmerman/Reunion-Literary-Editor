@@ -11,7 +11,7 @@ Decisions so far:
 - Documents use **browser-supported rich-text editing** (no WPF editor port).
 - WPF-era debugging tools are excluded from the list.
 - **Importing existing `.trw3` files is required** (for testing at minimum), see W-07.
-- **The entire UI is rebuilt from scratch** in **Blazor** (see [Tech Stack](#tech-stack-decided)); UI layout will be planned in a future session. Portability flags describe the *behavior* to rebuild, not code to port.
+- **The entire UI is rebuilt from scratch** in **Blazor** (see [Tech Stack](#tech-stack-decided)); UI layout is decided (see the [UI layout decisions](#phase-details) before Phase 4). Portability flags describe the *behavior* to rebuild, not code to port.
 - **Two deployment modes:** a hosted multi-user server and local single-user apps, from one data model (R-14).
 - **Schema direction decided:** single `Nodes` table with global IDs, links to node identities, and time-resolved snapshots (see the target temporal model under [Schema Analysis](#schema-analysis--recommendations-r-xx) and the full spec in [Appendix A](#appendix-a--target-schema-specification)).
 - **Accounts, groups, and sharing decided (R-03, W-01–W-03):** one install serves one household (single shared database, no tenants). Universes have one owner and are shared with users, groups, or everyone on the server; sign-in is ASP.NET Core Identity (invite-only) with optional OIDC; PostgreSQL row-level security backs up the app's checks. See [W-01–W-03](#w-01w-03-accounts-groups-and-sharing-decided).
@@ -27,7 +27,7 @@ Decisions so far:
 > - **Importer:** [Appendix B](#appendix-b--importing-trwedit3-trw3-files), with the TRWEdit repo's `TRWEdit.Database` project as reference code.
 > - **Tech stack:** [Tech Stack](#tech-stack-decided) is authoritative, including the Phase 0 spike to run first.
 > - **Order of work:** follow [Implementation Phases](#implementation-phases).
-> - **Still undecided (don't guess; plan first):** UI layout, offline merge rules (W-13.4), and the open items listed at the end of [Tech Stack](#tech-stack-decided).
+> - **Still undecided (don't guess; plan first):** offline merge rules (W-13.4), and the open items listed at the end of [Tech Stack](#tech-stack-decided).
 
 Items marked *(test)* are behaviors confirmed by the unit tests in `TRWEdit3.Tests` / `TRWEdit.Database.Tests`.
 
@@ -135,7 +135,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 
 ### F-03 Reopen last universe on startup — 🟢
 - F-03.1 The last path is stored in local user settings and reopened automatically.
-- **Web:** store "last universe" as a server-side per-user preference.
+- **Web:** store "last universe" as a server-side per-user preference. **Decided (UI layout session):** the app starts on the dashboard, whose **Continue** button returns to the last universe, view and selection.
 
 ### F-04 ~~Password-encrypted universes~~ — ❌ Dropped
 - ~~F-04.1 Password prompt on every open/create; SQLCipher encryption.~~
@@ -635,7 +635,7 @@ Spike code: branch `spike/phase0`, folder `spike/` (throwaway; not merged). Vers
 - **MAUI page setup:** without the Blazor template's stylesheet, `#blazor-error-ui` needs `display: none`, or the error banner always shows. On Android the page needs top padding for the status bar.
 
 ### Still open for the stack
-- Android form factor: phone, tablet, or both (decides how much responsive layout, W-12, is needed).
+- ✅ Android form factor: **phones and tablets**, with three responsive layouts (UI layout decisions, 2026-12-13).
 - Confirm `IDocumentOpener` behavior per host (F-42).
 
 ## Implementation Phases
@@ -701,7 +701,7 @@ The order of work, decided in the planning session (2026-12). Principles:
   - The universe root's `NodeTypes.ColorHex` is an empty string.
 - **Decisions made while building:**
   - **Undelete** restores the node and the descendants that were deleted *in the same action*, which share the tombstone's timestamp. Children that had been deleted earlier stay deleted.
-  - A node placed next to **equal sort keys** gets a key after all of them.
+  - A node placed next to **equal sort keys** gets a key after all of them. *(Superseded in the UI layout session: the tied group is re-keyed, A.6.)*
   - A **move** to another parent checks `MaxChildren` at the new parent and `MinChildren` at the old one.
 - **Not built yet, by plan:**
   - Phase 6: the access-control tables (A.2 "server only"), sharing, ownership transfer and membership, and RLS.
@@ -759,10 +759,38 @@ The order of work, decided in the planning session (2026-12). Principles:
 
 **UI layout session.** A planning conversation before Phase 4: page layout for the views, the side panel, navigation between universes and views, Android form factor and responsive rules (W-12).
 
+*UI layout decisions (2026-12-13):*
+- **Form factor (W-12):** Android **phones and tablets** both. One responsive UI in the shared library serves every host; no per-host layouts.
+- **Breakpoints: three layouts**, chosen by CSS media queries on width (no JavaScript):
+  - **Wide (≥ 1024px):** desktop, landscape tablets. Two panes: tree or grid on the left (about 40%), the side panel on the right, with a resizable splitter (width kept for the session).
+  - **Medium (600–1023px):** portrait tablets, small windows. The tree or grid takes the full width; the side panel opens as a **drawer** sliding over it from the right when an item is selected, and closes with ✕ or Back.
+  - **Narrow (< 600px):** phones in portrait. **One pane at a time:** the list, then the selected item's detail full screen with a ← arrow. View tabs move to a **bottom tab bar** (icon and short label per view; a "More" menu past 5 views); the universe name and Tools stay in a slim top bar.
+- **Universe shell:** one **top bar**: the universe name with a ▾ menu (All universes, Universe settings), a **tab per view** in the structure's order (F-110.6), then Search and a Tools menu (F-103). Everything below it is the view.
+- **Startup (F-03): always the dashboard.** Its top has a **Continue** button ("Continue: My Saga › Text Library › Scene 2") that returns to the last universe, view and selected item. It's hidden on first run and when that universe is gone or archived.
+- **Dashboard (F-02, F-06):** a **card** per universe: name, word count, last edited, and owner and role (from Phase 6). Most recently edited first; it wraps to one column on phones. Above the cards: **New universe** and **Import .trw3**; archived universes behind a "Show archived" toggle (Q-13).
+- **Views (F-110.6) share one layout:** the tree or grid, then the side panel for the selected node.
+  - **Tree:** the view's top-level create buttons (e.g. "+ Series") sit under the tree. A node whose child rule is `EditButton` (a Scene's Story Text, F-10.4) gets a small ✏ on its **tree row** and a "Write story text" button at the top of the side panel.
+  - **TabbedLists:** **horizontal sub-tabs**, one per node type, above the grid (scrolling sideways on phones), with the reference filter (F-23, "Filter: 2 books ▾", a multi-select) at the right end of that row, highlighted while active.
+  - **List:** one grid, plus a type column when the view has several types.
+- **Side panel:** a header (tag icon, type and name, ⋯ menu), the **Name / Description / Tag** editor with Apply (F-12, F-101), the `EditButton` documents, the `DocumentsPanel` children (F-40: name, ✏ Write, two-click ⌦), and "+ <child type>" buttons for `Nested` children. The ⋯ menu holds the context actions (F-16, F-22) and Delete (two-click, F-100).
+- **Empty panel:** a view opens with its **last selected item** selected again (persisted per view, below). With none, or once it's deleted, the panel shows a short "Select an item" hint and the view's create buttons.
+- **Unapplied edits:** selecting another node, switching view, or navigating elsewhere in the app **applies** the pending name/description/tag edit automatically, with the usual optimistic check (W-04.6). A conflict keeps the edit in the panel and shows who changed the node. Closing the tab or window with an unapplied edit shows the browser's generic warning (the same `beforeunload` interop as F-43).
+- **Moving nodes (F-13):** mouse users drag with pointer events (Phase 0). **Touch devices** get the move buttons (Up, Down, Indent, Outdent, Move into…) as a button row in the side panel, shown by a `(pointer: coarse)` media query; desktop has drag-drop only. Targets that break the structure's child rules are refused while dragging and left out of "Move into…".
+- **Routes and URLs** (F-103; the view route was already fixed in A.2):
+  - `/` the dashboard; `/universe/{id}` opens the universe's last view (else its first); `/universe/{id}/view/{key}?type={typeKey}&node={nodeId}`, where `type` is the TabbedLists sub-tab and `node` the selection; `/universe/{id}/settings` (Q-14); tools at `/universe/{id}/{tool}` (e.g. `search?q=…`); documents at their own URL (Phase 5, F-42).
+  - A refresh or a pasted link restores the view, sub-tab and selection.
+- **Back:** selecting a node **replaces** the URL (no history entry), so Back leaves the view rather than stepping through clicks. Switching view, universe or tool **adds** an entry. In the narrow and medium layouts, opening the detail pane or drawer adds an entry, so Android Back returns to the list.
+- **State when switching:**
+  - **Persisted** in `UserPreferences` (survives restarts, follows the user on the server): `LastUniverseId`, `LastView:{UniverseId}` (view key), `LastSelection:{UniverseId}:{ViewKey}` (node ID), and `BookFilter:{UniverseId}` (F-23).
+  - **Session only** (a scoped C# state service, lost on restart): tree expansion, scroll position, the open sub-tab, and the splitter width.
+- **Tools** (search, stats, history, time travel, delete log) open in the **same tab or window**, and Back returns to the view; on the web a middle-click still opens a new tab. **Documents** keep F-42: a new tab on the web, a new window in desktop apps, in place on Android (`IDocumentOpener`, confirmed in Phase 5).
+- **Document page (Phase 5):** a top row with the title, an owner breadcrumb ("Book WoK › Ch 1 › Scene 2"), Save and History; the formatting toolbar; the editor in a page-width column; a status bar with words (+delta), pages, read time and "Draft saved 14:02" (F-44, F-45). **References and backlinks** (F-50–F-52) sit in a **collapsible right panel** that shrinks to an icon strip; in the medium layout it's a drawer, and on phones a "References" tab next to "Text".
+- **Universe settings page (Q-14):** `/universe/{id}/settings`, from the universe name ▾ menu: name and description, tag palette (F-72), `IsProtected` (F-05.4), and Archive (Owner, Q-13); Sharing joins it in Phase 6. Local apps show all of it to the local user.
+
 **Phase 4 — App shell & views.**
 - `Host.Web` (temporary single dev user) and `Host.Maui` (Windows, Android, Linux GTK4; or the PhotinoX fallback if the spike chose it).
 - Universe dashboard and picker (F-02, F-03, F-06), create universe from a template or another universe's structure without Advanced settings yet (F-01, F-110).
-- The three view kinds built generically from the structure (F-110.6), with create, edit + Apply, two-click delete, drag-drop and "Move to…" (F-10–F-13, F-20–F-24, F-30, F-100, F-101); tags as inline SVG (F-70, F-71); "⋯" action menus (F-16, F-22).
+- The three view kinds built generically from the structure (F-110.6), with create, edit + Apply, two-click delete, drag-drop and touch move buttons (F-10–F-13, F-20–F-24, F-30, F-100, F-101); tags as inline SVG (F-70, F-71); "⋯" action menus (F-16, F-22).
 
 **Phase 5 — Documents.**
 - Each document at its own URL, opened through `IDocumentOpener` (decide its behavior per host here, F-42).
@@ -871,7 +899,7 @@ Every versioned row carries `ValidFrom` / `ValidTo` (`ValidTo = NULL` means curr
 | `DocumentAutoSaves` | `Id`, `NodeId` → `Nodes`, `UserId` → `Users`, `BaseDocumentRevisionId`, `Contents`, `WordCount`, `SavedAt` | no (scratch data) | F-44, F-90 | **One draft per user per document** (unique `NodeId, UserId`). `BaseDocumentRevisionId` records which saved revision the draft started from, so the UI can warn "someone saved a newer version since your draft." Deleted when that user saves. |
 | `UniverseSettings` | `Id`, `UniverseId`, `Key`, `Value`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-05, F-17, F-45, F-80 | Key/value with known keys defined in code: `IsProtected` (false; replaces `BeCarefulWithData`, F-05), `ManuscriptAuthorName`, `WordsPerPage` (350), `WordsPerMinute` (357), `TypicalBookLength` (100,000). Versioned so historical statistics can use the assumptions in force at the time. |
 | `TagPalette` | `Id`, `UniverseId`, `Slot` (0–9), `ColorHex`, `Label`, `ValidFrom`, `ValidTo`, `EditedBy` | yes | F-70, F-72 | Shared per universe so tag colors mean the same thing for every collaborator. `Label` is new and optional (e.g. "red = needs revision"). Defaults are the TRWEdit3 palette. |
-| `UserPreferences` | `Id`, `UserId`, `Key`, `Value`, `UpdatedAt` | no | F-03, F-23, theme | Known keys: `LastUniverseId`, `TimeZone`, `UiTheme` / color overrides, per-universe book-filter selection (F-23.2). Not part of a universe, so it isn't included in a universe download. |
+| `UserPreferences` | `Id`, `UserId`, `Key`, `Value`, `UpdatedAt` | no | F-03, F-23, theme | Known keys: `LastUniverseId`, `TimeZone`, `UiTheme` / color overrides, per-universe book-filter selection (F-23.2), and the last view and selection per universe (UI layout decisions). Not part of a universe, so it isn't included in a universe download. |
 
 Where the remaining TRWEdit3 colors go: concept-type and plot-level colors become `NodeTypes.ColorHex`; reference-category accent/background colors become `ReferenceTypes` appearance (R-07, R-05). Only UI chrome colors are a per-user preference.
 
@@ -935,11 +963,11 @@ The local single-user app is effectively T3 with one user.
 | Q-11 | Row-level security in PostgreSQL? | R-03, W-03 | **Yes** (A.11): a backstop against app bugs such as a missed filter or raw SQL, not against a compromised app server |
 | Q-12 | How do admins see a universe's **name** (W-03.6, Q-10) when the name lives on the root node's `NodeRevisions`, a content table that RLS hides from admins (A.11) and that F-112 would encrypt? | Q-10, A.11, A.13 | ⏳ Open (Phase 6). Options: admins see only ID, owner, sharing and dates until they self-grant; or a separate, non-content display label on `Universes` that the owner agrees is visible to admins (and that encrypted universes leave blank) |
 | Q-13 | Can a universe be **deleted** or archived? | F-01, F-02, F-107, W-07 | **Both** (decided 2026-12-13). The owner can **archive** a universe and unarchive it (`Universes.ArchivedAt`). **Server admins** can **delete** a universe entirely, the one exception to "never hard-delete" (A.4). PostgreSQL has no secure-delete feature, so deletion isn't a forensic guarantee on either provider |
-| Q-14 | Who may **rename** a universe? The name is the root node's name, so renaming edits the root, which F-11.3 says can't be edited. Phase 2 lets any Editor do it through the normal edit. | F-11.3, W-03 | ⏳ Open (Phase 4). Likely Manager or Owner, through a universe settings page rather than the tree |
+| Q-14 | Who may **rename** a universe? The name is the root node's name, so renaming edits the root, which F-11.3 says can't be edited. Phase 2 lets any Editor do it through the normal edit. | F-11.3, W-03 | **Manager or Owner**, through the universe settings page (`/universe/{id}/settings`), never from the tree (decided 2026-12-13, UI layout session). The node service refuses edits to the root node; a separate universe rename checks `Manager`. Local apps allow it to the local user |
 
 ### Feature ↔ schema notes
 - **Covered by the target model:** the plot tree, concept lists, topics, planning documents, story text, revision history, soft delete and delete log (tombstone revisions), the historical library, point-in-time statistics (F-108), concept↔book links and cross-references (R-05).
-- **Deferred to future sessions:** offline merge behavior (W-13.4) and UI planning. Tenancy (R-03), access control (W-01–W-03) and concurrent editing (W-04 / Q-08) are decided. All other R-xx and Q-xx items are decided.
+- **Deferred to future sessions:** offline merge behavior (W-13.4). UI layout was decided before Phase 4 (UI layout decisions). Tenancy (R-03), access control (W-01–W-03) and concurrent editing (W-04 / Q-08) are decided. All other R-xx and Q-xx items are decided.
 - **Node types of the TRWEdit3 Classic template** (one of the built-in templates, F-110; full definition in A.9; system types are marked `IsSystem`):
 
   | Node type | Allowed under | Min/Max | Document? |
@@ -973,7 +1001,7 @@ These don't exist in the desktop app; they're listed so they can be curated alon
 | W-09 | Server administration | Users, groups, universe access, audit (see W-02.6, W-03.7); quotas and usage reporting are optional extras | ✅ |
 | W-10 | Restore version / undelete | Fills the gaps in F-47.5 and F-91.2 | ✅ |
 | W-11 | Comments / review notes | A common collaborative-writing need; optional | ⏳ |
-| W-12 | Responsive / mobile layout | Desktop app assumes a ≥1000px window | ✅ |
+| W-12 | Responsive / mobile layout | Desktop app assumes a ≥1000px window. **Decided:** phones and tablets; three layouts at 600px and 1024px (UI layout decisions) | ✅ |
 | W-13 | Offline round trip | Download a universe, edit it in the local app, re-upload. **Wanted.** See details below | ✅ |
 
 ### W-01–W-03 Accounts, groups, and sharing (decided)
@@ -1314,7 +1342,7 @@ These tables hold the universe's **structure** (F-110.1). They're created from a
 |---|---|---|
 | `Id` | uuid PK | |
 | `UserId` | uuid FK → `Users` | Unique together with `Key`. |
-| `Key` | text | `LastUniverseId`, `TimeZone` (IANA), `UiTheme`, `BookFilter:{UniverseId}`, … Universe IDs in keys and values use the Guid `D` format (lowercase, with hyphens), so deleting a universe can find them. |
+| `Key` | text | `LastUniverseId`, `TimeZone` (IANA), `UiTheme`, `BookFilter:{UniverseId}`, `LastView:{UniverseId}`, `LastSelection:{UniverseId}:{ViewKey}`, … Universe IDs in keys and values use the Guid `D` format (lowercase, with hyphens), so deleting a universe can find them. |
 | `Value` | text | |
 | `UpdatedAt` | ts | |
 
@@ -1453,7 +1481,7 @@ Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Ser
 | **Save structure as template** *(admin)* | Serialize the universe's configuration into a `UniverseStructure` and insert a `UniverseTemplates` row (`SourceUniverseId` set). Template-local keys come from `SystemKey`/`Key` where present, otherwise are generated. |
 | **Transfer ownership** *(server)* | Owner or server admin. Update `Universes.OwnerUserId`; recompute `UniverseAccess`. |
 | **Archive / unarchive universe** | Owner only. Set (or clear) `Universes.ArchivedAt` / `ArchivedBy`. Nothing else changes: an archived universe keeps its content, can still be opened, edited and downloaded, and is only left out of the universe list unless the user asks to see archived ones. |
-| **Delete universe** | Server admins only; local apps treat their one local user as the admin of their own database. The one hard delete (Q-13): in one transaction, under the universe's write lock, delete every row with that `UniverseId` (children before parents, since every foreign key is `Restrict`), the `UserPreferences` rows that name it (`LastUniverseId`, `BookFilter:{id}`), then the `Universes` row. On the server also its `UniverseGrants` and `UniverseAccess` rows (Phase 6). **Not a secure erase:** PostgreSQL has no secure-delete feature; deleted rows stay in the data files until vacuum reuses the space, and in the WAL, replicas and backups. SQLite makes no promise either. Real erasure would come from F-112 (delete the universe's keys, "crypto-shredding"). |
+| **Delete universe** | Server admins only; local apps treat their one local user as the admin of their own database. The one hard delete (Q-13): in one transaction, under the universe's write lock, delete every row with that `UniverseId` (children before parents, since every foreign key is `Restrict`), the `UserPreferences` rows that name it (`LastUniverseId`, `BookFilter:{id}`, `LastView:{id}`, `LastSelection:{id}:…`), then the `Universes` row. On the server also its `UniverseGrants` and `UniverseAccess` rows (Phase 6). **Not a secure erase:** PostgreSQL has no secure-delete feature; deleted rows stay in the data files until vacuum reuses the space, and in the WAL, replicas and backups. SQLite makes no promise either. Real erasure would come from F-112 (delete the universe's keys, "crypto-shredding"). |
 | **Change group membership / add or disable a user** *(server)* | Close + insert `GroupMemberships` rows as needed; recompute `UniverseAccess` for that user. |
 
 Derived data, not stored: the **delete log** (F-91) is every tombstone revision (time, node, type, `EditedBy`). The **historical library** (F-92) is every document-bearing node with its `DocumentRevisions` and `NodeRevisions`.
@@ -1498,7 +1526,7 @@ SELECT * FROM tree ORDER BY Depth, Sort, NodeId;
 - Use the published "fractional indexing" algorithm (David Greenspan, *Implementing Fractional Indexing*; reference implementation: the `fractional-indexing` npm package; .NET ports exist). It provides `KeyBetween(a, b)`, where `a`/`b` may be null (start/end), plus `NKeysBetween` for bulk inserts.
 - Insert at the end: `KeyBetween(lastSibling, null)`. Insert at the start: `KeyBetween(null, firstSibling)`. Move between X and Y: `KeyBetween(X.Sort, Y.Sort)`.
 - Equal keys (possible with offline edits and imports; on the server only if writes aren't serialized, A.1) are allowed; `NodeId` breaks ties.
-- No key fits strictly inside a group of equal keys. Phase 2 places a node next to such a group *after all of it*, so "before X" can land after X when X ties with its previous sibling. ⏳ Decide (Phase 4, with drag-drop): give the neighbour a new key too (one extra revision, but the order the user asked for), or keep the Phase 2 behavior.
+- No key fits strictly inside a group of equal keys. **Decided (2026-12-13, UI layout session): re-key the tied group.** When a place or move lands inside a group of equal keys, the tied siblings get fresh keys around the drop point (`NKeysBetween`) in the same transaction, each as a new revision, so the node lands exactly where the user asked. Ties come only from imports and offline edits, so this is rare. (Phase 2 placed the node after the whole group, so "before X" could land after X; Phase 4 changes that.)
 - Rebalancing (rewriting long keys for all siblings) is an explicit maintenance action only.
 - The same key generation must exist in the server and the local app (and in the browser client if it computes keys optimistically).
 
