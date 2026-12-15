@@ -73,10 +73,13 @@ public sealed class NodeEditor
         Problem = problem;
     }
 
-    /// <summary>The edit to send: the name trimmed, the rest as typed.</summary>
+    /// <summary>
+    /// The edit to send: the name trimmed, the rest as typed. A type with no dates, or a single date, names no end, so a node
+    /// that had one (its type was changed from "start and end") keeps it hidden instead of losing it on the next rename.
+    /// </summary>
     public NodeEdit ToEdit() => DateMode == NodeDateMode.None
         ? new(Name.Trim(), Description, Tag)
-        : new(Name.Trim(), Description, Tag, Start, DateMode == NodeDateMode.Period ? End : "");
+        : new(Name.Trim(), Description, Tag, Start, DateMode == NodeDateMode.Period ? End : null);
 
     /// <summary>A name is required.</summary>
     public bool IsValid => !string.IsNullOrWhiteSpace(Name);

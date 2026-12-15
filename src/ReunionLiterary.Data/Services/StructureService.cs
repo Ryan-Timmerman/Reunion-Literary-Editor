@@ -25,11 +25,18 @@ public sealed record ArchivedItem(string Key, string Name, int Count);
 public sealed record StructurePlan(
     IReadOnlyList<ArchivedItem> Views,
     IReadOnlyList<ArchivedItem> NodeTypes,
-    IReadOnlyList<ArchivedItem> ReferenceTypes)
+    IReadOnlyList<ArchivedItem> ReferenceTypes,
+    IReadOnlyList<ArchivedItem>? Unreached = null)
 {
-    public bool ArchivesAnything => Views.Count + NodeTypes.Count + ReferenceTypes.Count > 0;
+    /// <summary>
+    /// Types that stay, but that no view would show any more, with how many of their nodes sit directly under the universe and so can
+    /// only be reached through a view. Nothing is archived for them, but those nodes would be in no list at all.
+    /// </summary>
+    public IReadOnlyList<ArchivedItem> Unreached { get; } = Unreached ?? [];
 
-    public bool TouchesContent => Views.Any(v => v.Count > 0) || NodeTypes.Any(t => t.Count > 0) || ReferenceTypes.Any(t => t.Count > 0);
+    public bool ArchivesAnything => Views.Count + NodeTypes.Count + ReferenceTypes.Count + Unreached.Count > 0;
+
+    public bool TouchesContent => Views.Any(v => v.Count > 0) || NodeTypes.Any(t => t.Count > 0) || ReferenceTypes.Any(t => t.Count > 0) || Unreached.Any(t => t.Count > 0);
 }
 
 /// <summary>
@@ -196,28 +203,38 @@ public sealed class StructureService(DataServiceDependencies deps) : DataService
         var removedViews = rows.Views.Where(v => !v.IsArchived && !desiredViews.Contains(v.Key)).ToList();
         var removedTypes = rows.NodeTypes.Where(t => !t.IsArchived && !desiredTypes.Contains(t.Key)).ToList();
         var removedReferenceTypes = rows.ReferenceTypes.Where(t => !t.IsArchived && !desiredReferenceTypes.Contains(t.Key)).ToList();
-        if (removedViews.Count + removedTypes.Count + removedReferenceTypes.Count == 0)
+
+        // Counts come from IDs only, never from content columns (A.13 rule 3), and from a function an administrator can call without access.
+        var usage = await db.ReadStructureUsageAsync(universeId, ct).ConfigureAwait(false);
+        var liveNodes = usage.LiveNodes;
+        var liveReferences = usage.LiveLinks;
+
+        // A kept type that was in a view and no longer is: its top-level nodes would be in no list.
+        var desiredViewKeys = desired.Views.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
+        var liveViewIds = rows.Views.Where(v => !v.IsArchived).Select(v => v.Id).ToHashSet();
+        var unreached = new List<ArchivedItem>();
+        foreach (var type in rows.NodeTypes.Where(t => !t.IsArchived && desiredTypes.Contains(t.Key)))
+        {
+            var wanted = desired.NodeTypes.Single(t => t.Key == type.Key);
+            var wasShown = type.ViewId is { } v && liveViewIds.Contains(v);
+            var isShown = wanted.ViewKey is { } k && desiredViewKeys.Contains(k);
+            if (wasShown && !isShown && usage.TopLevelNodes.GetValueOrDefault(type.Id) is > 0 and var count)
+            {
+                unreached.Add(new ArchivedItem(type.Key, type.Name, count));
+            }
+        }
+
+        if (removedViews.Count + removedTypes.Count + removedReferenceTypes.Count + unreached.Count == 0)
         {
             return new StructurePlan([], [], []);
         }
-
-        // Counts come from IDs only, never from content columns (A.13 rule 3).
-        var liveNodes = await (
-                from n in db.Nodes.AsNoTracking()
-                join r in db.NodeRevisions.AsNoTracking().Current() on n.Id equals r.NodeId
-                where n.UniverseId == universeId && !r.IsDeleted
-                group n by n.NodeTypeId into g
-                select new { TypeId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.TypeId, x => x.Count, ct).ConfigureAwait(false);
-        var liveReferences = await db.NodeReferences.AsNoTracking().Current().Where(r => r.UniverseId == universeId)
-            .GroupBy(r => r.ReferenceTypeId).Select(g => new { TypeId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.TypeId, x => x.Count, ct).ConfigureAwait(false);
 
         return new StructurePlan(
             [.. removedViews.OrderBy(v => v.SortOrder).Select(v => new ArchivedItem(
                 v.Key, v.Name, rows.NodeTypes.Where(t => t.ViewId == v.Id).Sum(t => liveNodes.GetValueOrDefault(t.Id))))],
             [.. removedTypes.OrderBy(t => t.SortOrder).Select(t => new ArchivedItem(t.Key, t.Name, liveNodes.GetValueOrDefault(t.Id)))],
-            [.. removedReferenceTypes.OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => new ArchivedItem(t.Key, t.Name, liveReferences.GetValueOrDefault(t.Id)))]);
+            [.. removedReferenceTypes.OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => new ArchivedItem(t.Key, t.Name, liveReferences.GetValueOrDefault(t.Id)))],
+            unreached);
     }
 
     /// <summary>The edits that would break rows already written; each is refused with a message that names the type.</summary>
@@ -225,8 +242,8 @@ public sealed class StructureService(DataServiceDependencies deps) : DataService
         ReunionDbContext db, Guid universeId, StructureRows.Rows rows, UniverseStructure desired, CancellationToken ct)
     {
         var desiredTypes = desired.NodeTypes.ToDictionary(t => t.Key, StringComparer.Ordinal);
-        var withNodes = await db.Nodes.AsNoTracking().Where(n => n.UniverseId == universeId).Select(n => n.NodeTypeId).Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
+        var usage = await db.ReadStructureUsageAsync(universeId, ct).ConfigureAwait(false);
+        var withNodes = usage.AnyNodes.Keys.ToHashSet();
         foreach (var type in rows.NodeTypes)
         {
             desiredTypes.TryGetValue(type.Key, out var wanted);
@@ -255,10 +272,8 @@ public sealed class StructureService(DataServiceDependencies deps) : DataService
 
         // Links are stored for the way a type reads (one row with the lower node ID first, or one per direction) and, for a timed
         // type, with dates; changing either under live links would reinterpret them.
-        var linked = await db.NodeReferences.AsNoTracking().Where(r => r.UniverseId == universeId).Select(r => r.ReferenceTypeId).Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
-        var linkedLive = await db.NodeReferences.AsNoTracking().Current().Where(r => r.UniverseId == universeId).Select(r => r.ReferenceTypeId).Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
+        var linked = usage.AnyLinks.Keys.ToHashSet();
+        var linkedLive = usage.LiveLinks.Keys.ToHashSet();
         var desiredReferenceTypes = desired.ReferenceTypes.ToDictionary(t => t.Key, StringComparer.Ordinal);
         foreach (var type in rows.ReferenceTypes)
         {

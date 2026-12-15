@@ -32,6 +32,13 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
             throw new DataException(DataErrorCode.ReferenceNotAllowed, "A node can't be linked to itself.");
         }
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await LockAsync(db, source.UniverseId, ct).ConfigureAwait(false);
+
+        // Read after the lock: a node's type and a reference type's direction can change (an administrator's edit, a change of type),
+        // and a check made on what was read before waiting would pass a link the change has since made wrong.
+        source = await FindNodeAsync(db, sourceNodeId, ct).ConfigureAwait(false);
+        target = await FindNodeAsync(db, targetNodeId, ct).ConfigureAwait(false);
         var type = await db.ReferenceTypes.AsNoTracking().SingleOrDefaultAsync(t => t.Id == referenceTypeId && t.UniverseId == source.UniverseId, ct).ConfigureAwait(false)
             ?? throw NotFound("reference type", referenceTypeId);
         if (type.IsArchived)
@@ -41,7 +48,7 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
 
         var (startText, endText) = CheckPeriod(type, start, end);
         var rules = await db.ReferenceTypeRules.AsNoTracking().Where(r => r.ReferenceTypeId == referenceTypeId && !r.IsArchived).ToListAsync(ct).ConfigureAwait(false);
-        if (rules.Count > 0 && !rules.Any(r => Allows(r, source.NodeTypeId, target.NodeTypeId) || (!type.IsDirectional && Allows(r, target.NodeTypeId, source.NodeTypeId))))
+        if (!PairAllowed(rules, type, source.NodeTypeId, target.NodeTypeId))
         {
             throw new DataException(DataErrorCode.ReferenceNotAllowed, $"A {type.Name} reference isn't allowed between these types.");
         }
@@ -51,8 +58,6 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
             (sourceNodeId, targetNodeId) = (targetNodeId, sourceNodeId);
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        await LockAsync(db, source.UniverseId, ct).ConfigureAwait(false);
         foreach (var nodeId in new[] { sourceNodeId, targetNodeId })
         {
             if ((await CurrentRevisionAsync(db, nodeId, ct).ConfigureAwait(false)).IsDeleted)
@@ -91,6 +96,8 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
         var current = await db.NodeReferences.AsNoTracking().SingleOrDefaultAsync(r => r.Id == referenceId, ct).ConfigureAwait(false)
             ?? throw NotFound("reference", referenceId);
         await EnsureAsync(current.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await LockAsync(db, current.UniverseId, ct).ConfigureAwait(false);
         var type = await db.ReferenceTypes.AsNoTracking().SingleAsync(t => t.Id == current.ReferenceTypeId, ct).ConfigureAwait(false);
         if (!type.IsTimed)
         {
@@ -98,8 +105,6 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
         }
 
         var (startText, endText) = CheckPeriod(type, start, end);
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        await LockAsync(db, current.UniverseId, ct).ConfigureAwait(false);
         await EnsureNoDuplicateAsync(db, type, current.SourceNodeId, current.TargetNodeId, startText, except: referenceId, ct).ConfigureAwait(false);
 
         var now = WriteTime(current.ValidFrom);
@@ -128,6 +133,13 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return ToSnapshot(next);
     }
+
+    /// <summary>
+    /// Whether a type's live rules allow a link between two node types: a type with no live rules allows any pair, and one that reads the
+    /// same from both ends matches either way round. One definition, so adding a link and changing a node's type can't disagree.
+    /// </summary>
+    internal static bool PairAllowed(IReadOnlyList<ReferenceTypeRule> liveRules, ReferenceType type, Guid sourceTypeId, Guid targetTypeId) =>
+        liveRules.Count == 0 || liveRules.Any(r => Allows(r, sourceTypeId, targetTypeId) || (!type.IsDirectional && Allows(r, targetTypeId, sourceTypeId)));
 
     private static bool Allows(ReferenceTypeRule rule, Guid sourceTypeId, Guid targetTypeId) =>
         (rule.SourceNodeTypeId is null || rule.SourceNodeTypeId == sourceTypeId) && (rule.TargetNodeTypeId is null || rule.TargetNodeTypeId == targetTypeId);

@@ -38,7 +38,8 @@
             </div>
         </section>
 
-        <StructureEditor Draft="_draft!" ReadOnly="_template.IsBuiltIn" OnChanged="() => { _dirty = true; _saved = false; }" />
+        <NavigationLock ConfirmExternalNavigation="_dirty" OnBeforeInternalNavigation="BeforeNavigate" />
+        <StructureEditor Draft="_draft!" ReadOnly="_template.IsBuiltIn || _busy" OnChanged="() => { _dirty = true; _saved = false; }" />
 
         @if (_problem is not null)
         {
@@ -52,7 +53,7 @@
         @if (!_template.IsBuiltIn)
         {
             <div class="rl-actions">
-                <RadzenButton Text="Save" Icon="check" Click="SaveAsync" Disabled="!CanSave" ButtonStyle="@(_dirty ? ButtonStyle.Warning : ButtonStyle.Light)" />
+                <RadzenButton Text="Save" Icon="check" Click="SaveAsync" Disabled="!CanSave || _busy" ButtonStyle="@(_dirty ? ButtonStyle.Warning : ButtonStyle.Light)" />
                 <RadzenButton Text="Discard changes" Click="ReloadAsync" Disabled="!_dirty" ButtonStyle="ButtonStyle.Light" />
                 @if (_dirty && _draft!.Validate().IsValid is false)
                 {
@@ -66,6 +67,7 @@
 @code {
     private TemplateDetail? _template;
     private StructureDraft? _draft;
+    private bool _busy;
     private string _name = "";
     private string _description = "";
     private bool _dirty;
@@ -107,15 +109,38 @@
 
     private async Task SaveAsync()
     {
-        _saved = false;
-        TemplateDetail? saved = null;
-        _problem = await Writes.RunAsync(async () =>
-            saved = await Templates.UpdateAsync(TemplateId, _name, _description, _draft!.ToStructure(), _template!.UpdatedAt));
-        if (saved is not null)
+        if (_busy)
         {
-            _template = saved;
-            _dirty = false;
-            _saved = true;
+            return;
+        }
+
+        // The editor is read-only while this runs, so nothing typed is marked as saved when it wasn't.
+        _busy = true;
+        try
+        {
+            _saved = false;
+            TemplateDetail? saved = null;
+            _problem = await Writes.RunAsync(async () =>
+                saved = await Templates.UpdateAsync(TemplateId, _name, _description, _draft!.ToStructure(), _template!.UpdatedAt));
+            if (saved is not null)
+            {
+                _template = saved;
+                _dirty = false;
+                _saved = true;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void BeforeNavigate(LocationChangingContext context)
+    {
+        if (_dirty)
+        {
+            _problem = "You have changes that aren't saved. Save or discard them first.";
+            context.PreventNavigation();
         }
     }
 

@@ -26,12 +26,13 @@
         <h1>Structure of @_universeName</h1>
         <p class="rl-hint">The views, types and links this universe is built from. Changes apply to the universe as it is: nothing is deleted. A removed part is archived, so what it held stays reachable.</p>
 
-        <StructureEditor Draft="_draft" OnChanged="() => { _dirty = true; _saved = false; _plan = null; }" />
+        <NavigationLock ConfirmExternalNavigation="_dirty" OnBeforeInternalNavigation="BeforeNavigate" />
+        <StructureEditor Draft="_draft" ReadOnly="_busy" OnChanged="() => { _dirty = true; _saved = false; _plan = null; }" />
 
         @if (_plan is not null)
         {
             <section class="rl-panel rl-confirm-plan" role="alert">
-                <h2>These will be archived</h2>
+                <h2>This edit needs your confirmation</h2>
                 <ul class="rl-struct-list">
                     @foreach (var item in _plan.Views)
                     {
@@ -46,7 +47,17 @@
                         <li data-archived-reference="@item.Key">Reference type <strong>@item.Name</strong>@Holds(item.Count, "link")</li>
                     }
                 </ul>
-                <p class="rl-hint">Archived parts stay in the universe with everything they hold, and can be brought back by adding them again.</p>
+                @if (_plan.Unreached.Count > 0)
+                {
+                    <h3>These would be in no list any more</h3>
+                    <ul class="rl-struct-list">
+                        @foreach (var item in _plan.Unreached)
+                        {
+                            <li data-unreached-type="@item.Key"><strong>@item.Name</strong>@Holds(item.Count, "top-level node") that only a view can show</li>
+                        }
+                    </ul>
+                }
+                <p class="rl-hint">Archived parts stay in the universe with everything they hold. The nodes of removed types are read, and moved to another type, on the Removed types page.</p>
                 <div class="rl-actions">
                     <RadzenButton Text="Archive and save" Icon="check" Click="() => ApplyAsync()" ButtonStyle="ButtonStyle.Danger" />
                     <RadzenButton Text="Cancel" Click="() => _plan = null" ButtonStyle="ButtonStyle.Light" />
@@ -64,7 +75,7 @@
         }
 
         <div class="rl-actions">
-            <RadzenButton Text="Save" Icon="check" Click="SaveAsync" Disabled="!CanSave" ButtonStyle="@(_dirty ? ButtonStyle.Warning : ButtonStyle.Light)" />
+            <RadzenButton Text="Save" Icon="check" Click="SaveAsync" Disabled="!CanSave || _busy" ButtonStyle="@(_dirty ? ButtonStyle.Warning : ButtonStyle.Light)" />
             <RadzenButton Text="Discard changes" Click="ReloadAsync" Disabled="!_dirty" ButtonStyle="ButtonStyle.Light" />
             @if (_dirty && !_draft.Validate().IsValid)
             {
@@ -82,6 +93,7 @@
     private bool _dirty;
     private bool _saved;
     private bool _missing;
+    private bool _busy;
     private string? _problem;
 
     [Parameter] public Guid UniverseId { get; set; }
@@ -137,24 +149,56 @@
     /// <summary>Asks what the edit would archive; if nothing, saves at once, otherwise waits for the administrator to confirm.</summary>
     private async Task SaveAsync()
     {
-        _saved = false;
-        StructurePlan? plan = null;
-        _problem = await Writes.RunAsync(async () => plan = await Structures.PlanAsync(UniverseId, _draft!.ToStructure()));
-        if (plan is null)
+        if (_busy)
         {
             return;
         }
 
-        if (plan.ArchivesAnything)
+        _busy = true;
+        try
         {
-            _plan = plan;
-            return;
-        }
+            _saved = false;
+            StructurePlan? plan = null;
+            _problem = await Writes.RunAsync(async () => plan = await Structures.PlanAsync(UniverseId, _draft!.ToStructure()));
+            if (plan is null)
+            {
+                return;
+            }
 
-        await ApplyAsync();
+            if (plan.ArchivesAnything)
+            {
+                _plan = plan;
+                return;
+            }
+
+            await ApplyCoreAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private async Task ApplyAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await ApplyCoreAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // The editor is read-only while this runs, so nothing typed is lost by the reload that follows.
+    private async Task ApplyCoreAsync()
     {
         _plan = null;
         (int Version, StructurePlan Archived)? result = null;
@@ -163,6 +207,15 @@
         {
             await ReloadAsync();
             _saved = true;
+        }
+    }
+
+    private void BeforeNavigate(LocationChangingContext context)
+    {
+        if (_dirty)
+        {
+            _problem = "You have changes that aren't saved. Save or discard them first.";
+            context.PreventNavigation();
         }
     }
 

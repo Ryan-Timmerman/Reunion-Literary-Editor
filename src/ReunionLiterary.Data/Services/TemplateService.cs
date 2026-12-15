@@ -115,6 +115,12 @@ public sealed class TemplateService(DataServiceDependencies deps) : DataServiceB
             }
 
             structure = await StructureService.ReadStructureAsync(db, universeId, ct).ConfigureAwait(false);
+
+            // The author's name is a person's, not a default for whoever uses the template.
+            structure = structure with
+            {
+                Settings = structure.Settings.Where(p => p.Key != UniverseSettingKeys.ManuscriptAuthorName).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
+            };
         }
 
         return await AddAsync(name, description, structure, universeId, ct).ConfigureAwait(false);
@@ -147,14 +153,26 @@ public sealed class TemplateService(DataServiceDependencies deps) : DataServiceB
             throw new DataException(DataErrorCode.Conflict, "Someone else changed this template. Reload it and make your changes again.");
         }
 
-        row.Name = name.Trim();
-        row.Description = description;
-        row.Definition = StructureJson.Serialize(structure);
-        row.DefinitionVersion = structure.DefinitionVersion;
-        row.UpdatedAt = WriteTime(row.UpdatedAt);
-        await SaveAsync(db, ct).ConfigureAwait(false);
+        // A conditional update, not a read-then-write: two saves that both read the same UpdatedAt would each pass the check above, and
+        // the second would silently replace the first. Only one of them matches the row as it is now.
+        var now = WriteTime(row.UpdatedAt);
+        var trimmed = name.Trim();
+        var definition = StructureJson.Serialize(structure);
+        var version = structure.DefinitionVersion;
+        var changed = await db.UniverseTemplates.Where(t => t.Id == templateId && t.UpdatedAt == expectedUpdatedAt)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.Name, trimmed)
+                .SetProperty(t => t.Description, description)
+                .SetProperty(t => t.Definition, definition)
+                .SetProperty(t => t.DefinitionVersion, version)
+                .SetProperty(t => t.UpdatedAt, now), ct).ConfigureAwait(false);
+        if (changed != 1)
+        {
+            throw new DataException(DataErrorCode.Conflict, "Someone else changed this template. Reload it and make your changes again.");
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
-        return ToDetail(row);
+        return new TemplateDetail(row.Id, row.Key, trimmed, description, row.IsBuiltIn, row.IsArchived, now, row.SourceUniverseId, structure);
     }
 
     /// <summary>Hides a template from the create-universe list, or shows it again. Built-ins can't be archived (F-111.4).</summary>

@@ -68,6 +68,10 @@ else
                                 <text> · was under @string.Join(" › ", _model.Ancestors(node).Select(a => a.Name))</text>
                             }
                         </p>
+                        @if (PartialDate.Describe(node.Start, node.End) is { Length: > 0 } when)
+                        {
+                            <p class="rl-hint" data-node-dates>@when</p>
+                        }
                         @if (node.Description.Length > 0)
                         {
                             <p class="rl-removed-description">@node.Description</p>
@@ -76,7 +80,11 @@ else
                         @{
                             var choices = _model.TypesItCanBecome(node);
                         }
-                        @if (choices.Count > 0)
+                        @{
+                            var elsewhere = _model.TypesItCanBecomeElsewhere(node);
+                            var chosenElsewhere = elsewhere.FirstOrDefault(t => t.Id.ToString() == _newType);
+                        }
+                        @if (choices.Count > 0 || elsewhere.Count > 0)
                         {
                             <div class="rl-change-type">
                                 <label>
@@ -87,10 +95,27 @@ else
                                         {
                                             <option value="@choice.Id">@choice.Name</option>
                                         }
+                                        @foreach (var choice in elsewhere)
+                                        {
+                                            <option value="@choice.Id">@choice.Name (under another parent)</option>
+                                        }
                                     </select>
                                 </label>
+                                @if (chosenElsewhere is not null)
+                                {
+                                    <label>
+                                        Move it under
+                                        <select aria-label="New parent" @bind="_newParent">
+                                            <option value="">Choose where…</option>
+                                            @foreach (var parent in _model.ParentsFor(node, chosenElsewhere))
+                                            {
+                                                <option value="@parent.NodeId">@parent.Name (@_model.TypeOf(parent).Name)</option>
+                                            }
+                                        </select>
+                                    </label>
+                                }
                                 <RadzenButton Text="Change type" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
-                                              Disabled="@(_busy || _newType.Length == 0)" Click="ChangeTypeAsync" />
+                                              Disabled="@(_busy || _newType.Length == 0 || (chosenElsewhere is not null && _newParent.Length == 0))" Click="ChangeTypeAsync" />
                             </div>
                         }
                         @if (_notice is not null)
@@ -153,6 +178,7 @@ else
     private string? _notice;
     private string? _done;
     private string _newType = "";
+    private string _newParent = "";
     private bool _busy;
 
     [Parameter] public Guid UniverseId { get; set; }
@@ -181,11 +207,12 @@ else
         _done = null;
         try
         {
-            _notice = await Writes.RunAsync(() => Nodes.ChangeTypeAsync(node.RevisionId, typeId));
+            _notice = await Writes.RunAsync(() => Nodes.ChangeTypeAsync(node.RevisionId, typeId, Guid.TryParse(_newParent, out var parentId) && _model.TypesItCanBecomeElsewhere(node).Any(t => t.Id == typeId) ? parentId : null));
             if (_notice is null)
             {
                 _done = $"“{node.Name}” is now a {type.Name}.";
                 _newType = "";
+                _newParent = "";
                 _model = await Loader.LoadAsync(UniverseId);
                 _selected = _model.Node(node.NodeId);
                 if (_selected is not null)
@@ -207,6 +234,7 @@ else
             _notice = null;
             _done = null;
             _newType = "";
+            _newParent = "";
         }
 
         _selected = node;
@@ -221,7 +249,10 @@ else
             AddLink(links, reference, reference.SourceNodeId, forward: false);
         }
 
-        _links = links;
+        if (_selected?.NodeId == node.NodeId)
+        {
+            _links = links; // a click on another node while this one's links loaded has already replaced the selection
+        }
     }
 
     private void AddLink(List<LinkRow> links, ReferenceSnapshot reference, Guid otherId, bool forward)

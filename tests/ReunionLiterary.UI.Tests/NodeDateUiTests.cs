@@ -78,7 +78,7 @@ public sealed class NodeDateUiTests : BunitContext, IAsyncLifetime
         editor.Start = "1300";
         editor.End = "1310";
         Assert.True(editor.IsDirty);
-        Assert.Equal(("1300", ""), (editor.ToEdit().Start, editor.ToEdit().End)); // a point has no end
+        Assert.Equal(("1300", (string?)null), (editor.ToEdit().Start, editor.ToEdit().End)); // a point names no end: one it had stays, hidden
 
         editor.DateMode = NodeDateMode.Period;
         Assert.Equal(("1300", "1310"), (editor.ToEdit().Start, editor.ToEdit().End));

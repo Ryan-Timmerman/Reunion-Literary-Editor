@@ -450,8 +450,9 @@ public sealed class UniverseModel
     }
 
     /// <summary>
-    /// The live types <paramref name="node"/> can change to (A.4 "Change type"): allowed under its parent with room, able to hold each
-    /// child it has, and with a document exactly when its own type has one. The write checks again, and also its links. Empty when read-only.
+    /// The live types <paramref name="node"/> can change to where it is (A.4 "Change type"): allowed under its parent with room, able to
+    /// hold each child it has (within each rule's maximum, with each minimum already met), and with a document exactly when its own type
+    /// has one. The write checks again, and also its links. Empty when read-only.
     /// </summary>
     public IReadOnlyList<NodeTypeInfo> TypesItCanBecome(NodeSnapshot node)
     {
@@ -460,14 +461,71 @@ public sealed class UniverseModel
             return [];
         }
 
+        return [.. BecomeCandidates(node).Where(t => CanBecomeUnder(node, t, parent))];
+    }
+
+    /// <summary>
+    /// The live types <paramref name="node"/> can only become by moving to another parent in the same step: what an administrator's
+    /// removal of a type together with the type it sat under leaves behind. Empty when read-only.
+    /// </summary>
+    public IReadOnlyList<NodeTypeInfo> TypesItCanBecomeElsewhere(NodeSnapshot node)
+    {
+        if (!CanWrite || node.ParentNodeId is null)
+        {
+            return [];
+        }
+
+        var inPlace = TypesItCanBecome(node).Select(t => t.Id).ToHashSet();
+        return [.. BecomeCandidates(node).Where(t => !inPlace.Contains(t.Id) && ParentsFor(node, t).Count > 0)];
+    }
+
+    /// <summary>The live nodes <paramref name="node"/> could be moved under as it becomes <paramref name="type"/>.</summary>
+    public IReadOnlyList<NodeSnapshot> ParentsFor(NodeSnapshot node, NodeTypeInfo type)
+    {
+        var below = TreeOrderFrom(node).Select(n => n.NodeId).ToHashSet();
+        return [.. TreeOrder().Where(p => !below.Contains(p.NodeId) && !TypeOf(p).IsArchived && !IsInRemoved(p) && CanBecomeUnder(node, type, p))];
+    }
+
+    private IEnumerable<NodeTypeInfo> BecomeCandidates(NodeSnapshot node)
+    {
         var own = TypeOf(node);
+        return Structure.NodeTypes
+            .Where(t => !t.IsArchived && t.Id != own.Id && t.Id != Root.NodeTypeId && t.HasDocument == own.HasDocument)
+            .OrderBy(t => t.SortOrder).ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase);
+    }
+
+    private bool CanBecomeUnder(NodeSnapshot node, NodeTypeInfo type, NodeSnapshot parent)
+    {
+        if (Rule(parent.NodeTypeId, type.Id) is not { IsArchived: false } rule
+            || (rule.MaxChildren is { } max && Children(parent.NodeId).Count(c => c.NodeTypeId == type.Id && c.NodeId != node.NodeId) >= max))
+        {
+            return false;
+        }
+
         var children = Children(node.NodeId).ToList();
-        return [.. Structure.NodeTypes
-            .Where(t => !t.IsArchived && t.Id != own.Id && t.Id != Root.NodeTypeId && t.HasDocument == own.HasDocument
-                && Rule(parent.NodeTypeId, t.Id) is { IsArchived: false } rule
-                && (rule.MaxChildren is not { } max || Children(parent.NodeId).Count(c => c.NodeTypeId == t.Id) < max)
-                && children.All(c => Rule(t.Id, c.NodeTypeId) is { IsArchived: false }))
-            .OrderBy(t => t.SortOrder).ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)];
+        foreach (var kind in children.GroupBy(c => c.NodeTypeId))
+        {
+            if (Rule(type.Id, kind.Key) is not { IsArchived: false } childRule || (childRule.MaxChildren is { } most && kind.Count() > most))
+            {
+                return false;
+            }
+        }
+
+        return Structure.ChildRules.Where(r => r.ParentNodeTypeId == type.Id && !r.IsArchived && r.MinChildren > 0)
+            .All(r => children.Count(c => c.NodeTypeId == r.ChildNodeTypeId) >= r.MinChildren);
+    }
+
+    private IEnumerable<NodeSnapshot> TreeOrderFrom(NodeSnapshot start)
+    {
+        var stack = new Stack<NodeSnapshot>([start]);
+        while (stack.TryPop(out var node))
+        {
+            yield return node;
+            foreach (var child in Children(node.NodeId))
+            {
+                stack.Push(child);
+            }
+        }
     }
 
     /// <summary>Whether <paramref name="node"/> or one of its ancestors is of a removed type, so no view shows it (it is on the removed-types page).</summary>

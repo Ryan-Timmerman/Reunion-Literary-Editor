@@ -40,6 +40,9 @@ internal sealed class UniverseRules
             DataErrorCode.ChildNotAllowed,
             $"A {Type(childTypeId).Name} can't be placed under a {Type(parentTypeId).Name}.");
 
+    /// <summary>The live rules of what a node of this type may hold.</summary>
+    public IEnumerable<NodeTypeChildRule> RulesOf(Guid parentTypeId) => _rules.Values.Where(r => !r.IsArchived && r.ParentNodeTypeId == parentTypeId);
+
     /// <summary>Rules that create children automatically under a new node of this type (A.4 "Create node").</summary>
     public IEnumerable<NodeTypeChildRule> AutoCreateRules(Guid parentTypeId) =>
         _rules.Values.Where(r => !r.IsArchived && r.ParentNodeTypeId == parentTypeId && r.AutoCreate && r.MinChildren > 0)

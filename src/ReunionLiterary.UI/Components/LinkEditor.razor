@@ -114,6 +114,8 @@
         {
             _loadedFor = Node.NodeId;
             _edits.Clear();
+            _newStart = ""; // dates typed for one node's new link aren't for the next node's
+            _newEnd = "";
             await LoadAsync();
         }
     }

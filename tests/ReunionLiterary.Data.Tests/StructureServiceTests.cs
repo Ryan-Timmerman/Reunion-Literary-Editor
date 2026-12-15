@@ -199,7 +199,10 @@ public abstract class StructureServiceTests(IDatabaseProvider provider) : DataTe
 
         Assert.False(template.IsBuiltIn);
         Assert.Equal(u.Id, template.SourceUniverseId);
-        Assert.Equal(StructureComparison.Normalize(await H.Universes.GetStructureAsync(u.Id)), StructureComparison.Normalize(template.Structure));
+        var source = await H.Universes.GetStructureAsync(u.Id);
+        // Everything but the manuscript author's name, which is a person's and not a default for whoever uses the template.
+        var expected = source with { Settings = source.Settings.Where(p => p.Key != ReunionLiterary.Core.Structures.UniverseSettingKeys.ManuscriptAuthorName).ToDictionary(p => p.Key, p => p.Value) };
+        Assert.Equal(StructureComparison.Normalize(expected), StructureComparison.Normalize(template.Structure));
         var created = await H.Universes.CreateFromTemplateAsync(template.Id, "From it");
         Assert.Empty(await H.Snapshots.GetChildrenAsync(created.RootNodeId));
     }
@@ -297,6 +300,37 @@ public sealed class StructureAdminAccessTests(PostgresServer server) : DataTestB
         Assert.Equal(0, await db.Nodes.CountAsync());
         Assert.Equal(0, await db.NodeRevisions.CountAsync());
         Assert.Equal(0, await db.DocumentRevisions.CountAsync());
+    }
+
+    [Fact]
+    public async Task An_administrator_without_access_still_sees_what_each_type_holds_A11()
+    {
+        var u = await H.CreateClassicAsync("Private saga");
+        var kaladin = await H.Nodes.CreateAsync(u.Root, u.Types["person"], "Kaladin");
+        await H.Nodes.CreateAsync(u.Root, u.Types["person"], "Dalinar");
+        var adminId = await H.NewUserAsync("Admin");
+        await using var admin = H.As(adminId, isServerAdmin: true);
+        var structures = admin.Get<StructureService>();
+        var state = await structures.GetAsync(u.Id);
+
+        // Removing Person must say it holds 2 nodes, though the administrator can't see them.
+        var removal = state.Structure with
+        {
+            NodeTypes = [.. state.Structure.NodeTypes.Where(t => t.Key != "person")],
+            ChildRules = [.. state.Structure.ChildRules.Where(r => r.ParentKey != "person" && r.ChildKey != "person")],
+            ReferenceRules = [.. state.Structure.ReferenceRules.Where(r => r.SourceTypeKey != "person" && r.TargetTypeKey != "person")],
+        };
+        var plan = await structures.PlanAsync(u.Id, removal);
+        Assert.Equal(("person", 2), plan.NodeTypes.Select(t => (t.Key, t.Count)).Single(t => t.Key == "person"));
+
+        // And turning documents on under existing people is refused, not silently allowed.
+        var withDocument = state.Structure with
+        {
+            NodeTypes = [.. state.Structure.NodeTypes.Select(t => t.Key == "person" ? t with { HasDocument = !t.HasDocument } : t)],
+        };
+        var refused = await Assert.ThrowsAsync<DataException>(() => structures.ApplyAsync(u.Id, withDocument, state.Version));
+        Assert.Equal(DataErrorCode.InvalidStructure, refused.Code);
+        Assert.NotEqual(Guid.Empty, kaladin.NodeId);
     }
 
     [Fact]

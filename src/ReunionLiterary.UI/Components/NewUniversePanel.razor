@@ -72,7 +72,7 @@
         <p class="rl-error">@_error</p>
     }
     <div class="rl-actions">
-        <RadzenButton Text="Create" Icon="check" Click="CreateAsync" Disabled="_busy || string.IsNullOrWhiteSpace(_name) || _source is null || (_advanced && (_draft is null || !_draft.Validate().IsValid))" ButtonStyle="ButtonStyle.Primary" />
+        <RadzenButton Text="Create" Icon="check" Click="CreateAsync" Disabled="_busy || string.IsNullOrWhiteSpace(_name) || _source is null || (_advanced && (_draft is null || _draftSource != _source || !_draft.Validate().IsValid))" ButtonStyle="ButtonStyle.Primary" />
         <RadzenButton Text="Cancel" Click="OnCancel" ButtonStyle="ButtonStyle.Light" />
     </div>
 </section>
@@ -135,6 +135,8 @@
 
         var id = Guid.Parse(_source[2..]);
         var source = _source;
+        _draft = null; // never keep the structure of a source that is no longer chosen
+        _draftSource = null;
         _error = await Writes.RunAsync(async () =>
         {
             var structure = source.StartsWith("t:", StringComparison.Ordinal)
@@ -151,7 +153,7 @@
         UniverseSummary? created = null;
         var id = Guid.Parse(_source![2..]);
         var fromTemplate = _source.StartsWith("t:", StringComparison.Ordinal);
-        _error = await Writes.RunAsync(async () => created = (_advanced && _draft is not null)
+        _error = await Writes.RunAsync(async () => created = (_advanced && _draft is not null && _draftSource == _source)
             ? await UniverseService.CreateAsync(_name.Trim(), _draft.ToStructure(), _description,
                 fromTemplate ? id : null, fromTemplate ? null : id)
             : fromTemplate

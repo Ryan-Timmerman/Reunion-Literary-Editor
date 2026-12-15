@@ -23,6 +23,7 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         await LockAsync(db, parent.UniverseId, ct).ConfigureAwait(false);
+        parent = await FindNodeAsync(db, parentNodeId, ct).ConfigureAwait(false); // its type can change (ChangeTypeAsync): read it after waiting
         var parentRevision = await CurrentRevisionAsync(db, parentNodeId, ct).ConfigureAwait(false);
         if (parentRevision.IsDeleted)
         {
@@ -135,17 +136,19 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
             throw new DataException(DataErrorCode.Invalid, $"{type.PluralName} don't have dates.");
         }
 
-        if (!PartialDate.IsValid(start) || !PartialDate.IsValid(end))
+        // A single date names no end; a hidden one left from when the type had periods stays as it is, and isn't checked.
+        var checkedEnd = type.DateMode == NodeDateMode.Point && edit.End is null ? "" : end;
+        if (!PartialDate.IsValid(start) || !PartialDate.IsValid(checkedEnd))
         {
             throw new DataException(DataErrorCode.Invalid, "Dates are written as a year (1955), a month (1955-06) or a day (1955-06-12), with an optional time.");
         }
 
-        if (end.Length > 0 && (type.DateMode == NodeDateMode.Point || start.Length == 0))
+        if (checkedEnd.Length > 0 && (type.DateMode == NodeDateMode.Point || start.Length == 0))
         {
             throw new DataException(DataErrorCode.Invalid, type.DateMode == NodeDateMode.Point ? $"A {type.Name} has one date, no end." : "A period needs a start before it has an end.");
         }
 
-        return PartialDate.IsAfter(start, end) ? throw new DataException(DataErrorCode.Invalid, "A period can't start after it ends.") : (start, end);
+        return PartialDate.IsAfter(start, checkedEnd) ? throw new DataException(DataErrorCode.Invalid, "A period can't start after it ends.") : (start, end);
     }
 
     /// <summary>
@@ -174,6 +177,8 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         await LockAsync(db, node.UniverseId, ct).ConfigureAwait(false);
+        node = await FindNodeAsync(db, node.Id, ct).ConfigureAwait(false); // types can change (ChangeTypeAsync): read them after waiting
+        newParent = await FindNodeAsync(db, newParentNodeId, ct).ConfigureAwait(false);
         if ((await CurrentRevisionAsync(db, newParentNodeId, ct).ConfigureAwait(false)).IsDeleted)
         {
             throw new DataException(DataErrorCode.Deleted, "Can't move into a deleted node.");
@@ -181,7 +186,12 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
 
         var rules = await UniverseRules.LoadAsync(db, node.UniverseId, ct).ConfigureAwait(false);
         var type = rules.Type(node.NodeTypeId);
-        var rule = rules.RequireRule(newParent.NodeTypeId, type.Id);
+
+        // Putting a node in another place needs a live rule. Reordering where it already is does not: a rule an administrator
+        // archived since stops new placements, but doesn't make the nodes already there impossible to arrange.
+        var rule = oldParentId == newParentNodeId
+            ? rules.Rule(newParent.NodeTypeId, type.Id) ?? new NodeTypeChildRule { UniverseId = node.UniverseId, ParentNodeTypeId = newParent.NodeTypeId, ChildNodeTypeId = type.Id }
+            : rules.RequireRule(newParent.NodeTypeId, type.Id);
         await EnsureNotAncestorAsync(db, node.Id, newParentNodeId, ct).ConfigureAwait(false);
 
         var siblings = await TreeQuery.LiveChildrenAsync(db, newParentNodeId, ct).ConfigureAwait(false);
@@ -208,16 +218,23 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
 
     /// <summary>
     /// Changes a node's type (A.4 "Change type"), for restructuring a universe: events moved to a new "timeline" type, say. The node keeps
-    /// its ID, place, documents, history and links. The new type must be live, allowed under the node's parent (with room), allowed
-    /// to hold every child the node has, have a document exactly when the old one did, and keep every live link allowed by some
-    /// reference rule. Only the node's type changes: the type is on the node itself, not on a revision, so older views of the
-    /// node show the new type too. A new revision (same name, text and place) marks when it happened.
+    /// its ID, documents, history and links. The new type must be live, allowed under the node's parent (with room), allowed to hold every
+    /// child the node has (within each rule's maximum, and with each rule's minimum already met), have a document exactly when the old one
+    /// did, and keep every live link allowed by the link type's rules. Only the node's type changes: the type is on the node itself, not on
+    /// a revision, so older views of the node show the new type too. A new revision (same name, text and place) marks when it happened.
     /// </summary>
-    public async Task<NodeSnapshot> ChangeTypeAsync(Guid expectedRevisionId, Guid newNodeTypeId, CancellationToken ct = default)
+    /// <param name="expectedRevisionId">The revision the user was looking at; if it is no longer current this fails with a conflict.</param>
+    /// <param name="newNodeTypeId">The type it becomes.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="newParentNodeId">
+    /// Moves the node under another parent (at the end) in the same step. When an administrator removed a type together with the type it
+    /// sat under, neither a type change nor a move alone is allowed, because each would leave the node in a place no live rule allows.
+    /// </param>
+    public async Task<NodeSnapshot> ChangeTypeAsync(Guid expectedRevisionId, Guid newNodeTypeId, Guid? newParentNodeId = null, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         var current = await ExpectedRevisionAsync(db, expectedRevisionId, UniverseRole.Editor, universeId: null, ct).ConfigureAwait(false);
-        if (current.ParentNodeId is not { } parentId)
+        if (current.ParentNodeId is not { } oldParentId)
         {
             throw new DataException(DataErrorCode.Invalid, "The universe itself has no type to change.");
         }
@@ -225,6 +242,7 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         var node = await FindNodeAsync(db, current.NodeId, ct).ConfigureAwait(false);
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         await LockAsync(db, node.UniverseId, ct).ConfigureAwait(false);
+        node = await FindNodeAsync(db, node.Id, ct).ConfigureAwait(false);
         var rules = await UniverseRules.LoadAsync(db, node.UniverseId, ct).ConfigureAwait(false);
         var oldType = rules.Type(node.NodeTypeId);
         var newType = rules.Type(newNodeTypeId);
@@ -243,23 +261,77 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
             throw new DataException(DataErrorCode.Invalid, $"A {oldType.Name} can't become a {newType.Name}: only one of them has a document.");
         }
 
+        var parentId = newParentNodeId ?? oldParentId;
+        var moving = parentId != oldParentId;
         var parent = await FindNodeAsync(db, parentId, ct).ConfigureAwait(false);
+        if (parent.UniverseId != node.UniverseId)
+        {
+            throw new DataException(DataErrorCode.Invalid, "Nodes can't move to another universe.");
+        }
+
+        if (moving)
+        {
+            if ((await CurrentRevisionAsync(db, parentId, ct).ConfigureAwait(false)).IsDeleted)
+            {
+                throw new DataException(DataErrorCode.Deleted, "Can't move into a deleted node.");
+            }
+
+            await EnsureNotAncestorAsync(db, node.Id, parentId, ct).ConfigureAwait(false);
+        }
+
         var rule = rules.RequireRule(parent.NodeTypeId, newType.Id);
         var siblings = await TreeQuery.LiveChildrenAsync(db, parentId, ct).ConfigureAwait(false);
         siblings.RemoveAll(s => s.NodeId == node.Id);
         EnsureRoomFor(rule, newType, siblings);
-        await EnsureMinimumKeptAsync(db, rules, parentId, oldType, ct).ConfigureAwait(false);
+        await EnsureMinimumKeptAsync(db, rules, oldParentId, oldType, ct).ConfigureAwait(false);
 
-        foreach (var child in await TreeQuery.LiveChildrenAsync(db, node.Id, ct).ConfigureAwait(false))
+        // What it holds must fit the new type: each child allowed, no more of a kind than the rule's maximum, and the minimums already met.
+        var children = await TreeQuery.LiveChildrenAsync(db, node.Id, ct).ConfigureAwait(false);
+        foreach (var kind in children.GroupBy(c => c.NodeTypeId))
         {
-            rules.RequireRule(newType.Id, child.NodeTypeId);
+            var childRule = rules.RequireRule(newType.Id, kind.Key);
+            if (childRule.MaxChildren is { } max && kind.Count() > max)
+            {
+                var childType = rules.Type(kind.Key);
+                throw new DataException(DataErrorCode.TooManyChildren,
+                    $"A {newType.Name} can have at most {max} {(max == 1 ? childType.Name : childType.PluralName)}, and this has {kind.Count()}.");
+            }
+        }
+
+        foreach (var childRule in rules.RulesOf(newType.Id).Where(r => r.MinChildren > 0))
+        {
+            if (children.Count(c => c.NodeTypeId == childRule.ChildNodeTypeId) < childRule.MinChildren)
+            {
+                var childType = rules.Type(childRule.ChildNodeTypeId);
+                throw new DataException(DataErrorCode.TooFewChildren,
+                    $"A {newType.Name} needs at least {childRule.MinChildren} {(childRule.MinChildren == 1 ? childType.Name : childType.PluralName)}, and this has none of them to give.");
+            }
         }
 
         await EnsureLinksStillAllowedAsync(db, node, oldType, newType, ct).ConfigureAwait(false);
 
-        var now = WriteTime(current.ValidFrom);
+        TreeQuery.Placement? placement = null;
+        List<NodeRevision> rekeyed = [];
+        if (moving)
+        {
+            placement = TreeQuery.Place(siblings, default);
+            rekeyed = await LoadRekeyedAsync(db, placement, ct).ConfigureAwait(false);
+        }
+
+        var now = WriteTime(rekeyed.Select(r => r.ValidFrom).Append(current.ValidFrom));
         await CloseAsync(db.NodeRevisions, current.Id, now, ct).ConfigureAwait(false);
+        if (placement is { } place)
+        {
+            await RekeyAsync(db, rekeyed, place, now, ct).ConfigureAwait(false);
+        }
+
         var next = current.CopyAsNext(NewId(), now, UserId);
+        if (placement is { } placed)
+        {
+            next.ParentNodeId = parentId;
+            next.Sort = placed.Sort;
+        }
+
         db.NodeRevisions.Add(next);
         var newId = newType.Id;
         await db.Nodes.Where(n => n.Id == node.Id).ExecuteUpdateAsync(s => s.SetProperty(n => n.NodeTypeId, newId), ct).ConfigureAwait(false);
@@ -288,17 +360,18 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
             db.Nodes.AsNoTracking().Where(n => chunk.Contains(n.Id)).Select(n => new { n.Id, n.NodeTypeId }).ToListAsync(ct)).ConfigureAwait(false);
         var otherTypes = others.ToDictionary(o => o.Id, o => o.NodeTypeId);
 
-        static bool Allows(ReferenceTypeRule rule, Guid sourceType, Guid targetType) =>
-            (rule.SourceNodeTypeId is null || rule.SourceNodeTypeId == sourceType) && (rule.TargetNodeTypeId is null || rule.TargetNodeTypeId == targetType);
-
         foreach (var link in links)
         {
+            var referenceType = referenceTypes[link.ReferenceTypeId];
+            if (referenceType.IsArchived)
+            {
+                continue; // a removed link type allows nothing new, and its links don't stop a node changing type
+            }
+
             var sourceType = link.SourceNodeId == node.Id ? newType.Id : otherTypes[link.SourceNodeId];
             var targetType = link.TargetNodeId == node.Id ? newType.Id : otherTypes[link.TargetNodeId];
-            var referenceType = referenceTypes[link.ReferenceTypeId];
-            var allowed = referenceRules.Any(r => r.ReferenceTypeId == link.ReferenceTypeId
-                && (Allows(r, sourceType, targetType) || (!referenceType.IsDirectional && Allows(r, targetType, sourceType))));
-            if (!allowed)
+            var rulesOfType = referenceRules.Where(r => r.ReferenceTypeId == link.ReferenceTypeId).ToList();
+            if (!ReferenceService.PairAllowed(rulesOfType, referenceType, sourceType, targetType))
             {
                 throw new DataException(
                     DataErrorCode.Invalid,
