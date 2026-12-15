@@ -1,0 +1,118 @@
+@* The links of one kind as a plain list (F-24), with nothing to expand: the other end's name, its type when the kind reaches
+   several, and the dates of a timed link. Changing links is LinkEditor's job, which the side panel opens on request. *@
+@inject ReferenceService References
+
+@if (_rows is null)
+{
+    <p class="rl-hint">Loading…</p>
+}
+else if (Open)
+{
+    if (_rows.Count == 0)
+    {
+        <p class="rl-hint">None.</p>
+    }
+    else
+    {
+        <ul class="rl-link-list rl-scroll-list">
+            @foreach (var row in _rows)
+            {
+                <li class="rl-link-item" data-link="@row.Other.Name">
+                    <TagIcon Tag="row.Other.Tag" Model="Model" />
+                    <span class="rl-name">@row.Other.Name</span>
+                    @if (Kind.OtherTypes.Count > 1)
+                    {
+                        <span class="rl-ref-badge @(CssColors.IsLight(Model.TypeOf(row.Other).ColorHex) ? "" : "on-dark")" style="background:@CssColors.ToCss(Model.TypeOf(row.Other).ColorHex)">@Model.TypeOf(row.Other).Name</span>
+                    }
+                    @if (HasOwnPeriod(row))
+                    {
+                        <span class="rl-link-dates rl-link-period" title="How long this relationship lasted">@Period(row.Link)</span>
+                    }
+                    else if (NodeDates(row.Other) is { Length: > 0 } dates)
+                    {
+                        <span class="rl-link-dates rl-node-dates" title="@($"The dates of {row.Other.Name}")">@dates</span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    private sealed record Row(NodeSnapshot Other, ReferenceSnapshot Link);
+
+    private List<Row>? _rows;
+    private Guid _loadedFor;
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    [Parameter, EditorRequired] public NodeSnapshot Node { get; set; } = default!;
+
+    [Parameter, EditorRequired] public LinkKind Kind { get; set; } = default!;
+
+    /// <summary>False when the section is collapsed: the links still load, for the summary, but are not drawn.</summary>
+    [Parameter] public bool Open { get; set; } = true;
+
+    /// <summary>Raised with "7 People, 3 Factions" (or "None") whenever the links are loaded.</summary>
+    [Parameter] public EventCallback<string> SummaryChanged { get; set; }
+
+    /// <summary>Bumped by the page when links may have changed elsewhere, so the list loads again.</summary>
+    [Parameter] public int Version { get; set; }
+
+    private int _loadedVersion = -1;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor != Node.NodeId || _loadedVersion != Version)
+        {
+            _loadedFor = Node.NodeId;
+            _loadedVersion = Version;
+            await LoadAsync();
+            await SummaryChanged.InvokeAsync(_rows!.Count == 0 ? "None" : Summary(Model, _rows.Select(r => r.Other)));
+        }
+    }
+
+    /// <summary>"7 People, 3 Factions": how many of each node type, for a list that is collapsed.</summary>
+    public static string Summary(UniverseModel model, IEnumerable<NodeSnapshot> nodes) =>
+        string.Join(", ", nodes.GroupBy(n => model.TypeOf(n).Id)
+            .Select(g => (Type: model.TypeOf(g.First()), Count: g.Count()))
+            .OrderByDescending(x => x.Count)
+            .Select(x => $"{x.Count} {(x.Count == 1 ? x.Type.Name : x.Type.PluralName)}"));
+
+    /// <summary>The other end's own dates, for a type that has them (an event's start, a person's lifetime).</summary>
+    private string NodeDates(NodeSnapshot node) => Model.TypeOf(node).DateMode switch
+    {
+        NodeDateMode.None => "",
+        NodeDateMode.Point => node.Start,
+        _ => node.Start.Length == 0 && node.End.Length == 0 ? "" : Period(node.Start, node.End),
+    };
+
+    /// <summary>The link's own period if it has one, otherwise the other end's dates; never both.</summary>
+    private bool HasOwnPeriod(Row row) =>
+        Kind.ReferenceType.IsTimed && (row.Link.Start.Length > 0 || row.Link.End.Length > 0);
+
+    private static string Period(ReferenceSnapshot link) => Period(link.Start, link.End);
+
+    private static string Period(string start, string end) =>
+        start == end ? start : end.Length == 0 ? $"from {start}" : start.Length == 0 ? $"until {end}" : $"{start} – {end}";
+
+
+    private Guid Other(ReferenceSnapshot link) =>
+        !Kind.ReferenceType.IsDirectional ? (link.SourceNodeId == Node.NodeId ? link.TargetNodeId : link.SourceNodeId)
+        : Kind.IsForward ? link.TargetNodeId : link.SourceNodeId;
+
+    private async Task LoadAsync()
+    {
+        IEnumerable<ReferenceSnapshot> all = !Kind.ReferenceType.IsDirectional
+            ? [.. await References.GetOutgoingAsync(Node.NodeId), .. await References.GetIncomingAsync(Node.NodeId)]
+            : Kind.IsForward ? await References.GetOutgoingAsync(Node.NodeId) : await References.GetIncomingAsync(Node.NodeId);
+        var live = all.Where(r => r.ReferenceTypeId == Kind.ReferenceType.Id && r.ValidTo is null).ToList();
+        var nodes = Model.NodesOfTypes(Kind.OtherTypes.Select(t => t.Id)).ToDictionary(n => n.NodeId);
+        var order = nodes.Keys.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+        _rows = [.. live
+            .Where(l => nodes.ContainsKey(Other(l)))
+            .Select(l => new Row(nodes[Other(l)], l))
+            .OrderBy(r => order[r.Other.NodeId])
+            .ThenBy(r => r.Link.Start, StringComparer.Ordinal)];
+    }
+}

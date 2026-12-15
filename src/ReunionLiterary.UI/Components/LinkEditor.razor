@@ -10,7 +10,8 @@
         <div class="rl-subtabs small">
             @foreach (var type in Kind.OtherTypes)
             {
-                <button type="button" class="rl-subtab @(type.Id == _typeId ? "active" : "")" @onclick="() => _typeId = type.Id">@type.PluralName</button>
+                <button type="button" class="rl-subtab @(type.Id == _typeId ? "active" : "")" @onclick="() => PickType(type.Id)"
+                        style="border-bottom: 3px solid @CssColors.ToCss(type.ColorHex)">@type.PluralName</button>
             }
         </div>
     }
@@ -22,9 +23,11 @@
     {
         var others = Model.NodesOfTypes([_typeId]).Where(o => o.NodeId != Node.NodeId).ToList();
         var linked = _links.ToLookup(l => Other(l));
+        var shown = others.Where(o => Matches(o.Name)).ToList();
         <div class="rl-link-lists">
             <div>
                 <h4>Added</h4>
+                <div class="rl-scroll-list">
                 @foreach (var other in others.Where(o => linked.Contains(o.NodeId)))
                 {
                     @foreach (var link in linked[other.NodeId])
@@ -36,6 +39,10 @@
                             {
                                 <PartialDateInput Label="Start" Value="@StartOf(link)" Disabled="ReadOnly" ValueChanged="v => Edit(link, start: v)" />
                                 <PartialDateInput Label="End" Value="@EndOf(link)" Disabled="ReadOnly" ValueChanged="v => Edit(link, end: v)" />
+                                @if (!ReadOnly && StartOf(link).Length > 0 && EndOf(link) != StartOf(link))
+                                {
+                                    <button type="button" class="rl-link-button rl-same-date" title="Make the end the same as the start" @onclick="() => Edit(link, end: StartOf(link))">End = start</button>
+                                }
                                 @if (!ReadOnly && _edits.ContainsKey(link.Id))
                                 {
                                     <RadzenButton Text="Save dates" Size="ButtonSize.ExtraSmall" Click="() => SaveDatesAsync(link)" />
@@ -49,6 +56,7 @@
                         </div>
                     }
                 }
+                </div>
                 @if (_links.Count == 0)
                 {
                     <p class="rl-hint">None.</p>
@@ -58,6 +66,7 @@
             {
                 <div>
                     <h4>@(Timed ? "Add" : "Not added")</h4>
+                    <input type="search" class="rl-select rl-list-filter" placeholder="Search by name" aria-label="Search the list" @bind="_filter" @bind:event="oninput" />
                     @if (Timed)
                     {
                         <div class="rl-link-row">
@@ -65,7 +74,8 @@
                             <PartialDateInput Label="New end" @bind-Value="_newEnd" />
                         </div>
                     }
-                    @foreach (var other in others.Where(o => Timed || !linked.Contains(o.NodeId)))
+                    <div class="rl-scroll-list">
+                    @foreach (var other in shown.Where(o => Timed || !linked.Contains(o.NodeId)))
                     {
                         <div class="rl-link-row" data-add="@other.Name">
                             <TagIcon Tag="other.Tag" Model="Model" />
@@ -73,6 +83,7 @@
                             <RadzenButton Text="+" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" title="Add the link" Click="() => AddAsync(other)" />
                         </div>
                     }
+                    </div>
                 </div>
             }
         </div>
@@ -88,6 +99,7 @@
     private Guid _typeId;
     private string? _error;
     private Guid _loadedFor;
+    private string _filter = "";
     private string _newStart = "";
     private string _newEnd = "";
     private readonly Dictionary<Guid, (string Start, string End)> _edits = [];
@@ -114,11 +126,20 @@
         {
             _loadedFor = Node.NodeId;
             _edits.Clear();
+            _filter = "";
             _newStart = ""; // dates typed for one node's new link aren't for the next node's
             _newEnd = "";
             await LoadAsync();
         }
     }
+
+    private void PickType(Guid id)
+    {
+        _typeId = id;
+        _filter = "";
+    }
+
+    private bool Matches(string name) => _filter.Length == 0 || name.Contains(_filter.Trim(), StringComparison.CurrentCultureIgnoreCase);
 
     private bool Timed => Kind.ReferenceType.IsTimed;
 

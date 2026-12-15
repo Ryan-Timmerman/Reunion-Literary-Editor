@@ -61,6 +61,10 @@
                 @if (period)
                 {
                     <PartialDateInput Label="End" Value="@Editor.End" ValueChanged="v => Editor.End = v" Disabled="!Model.CanWrite" />
+                    @if (Model.CanWrite && Editor.Start.Length > 0 && Editor.End != Editor.Start)
+                    {
+                        <button type="button" class="rl-link-button rl-same-date" title="Make the end the same as the start" @onclick="() => Editor.End = Editor.Start">End = start</button>
+                    }
                 }
             </div>
         }
@@ -116,15 +120,31 @@
 
     @foreach (var kind in Model.LinkKinds(Node))
     {
+        var collapsed = _collapsedLinks.Contains(kind.Key);
         <section class="rl-link-section">
-            <h3>
-                <button type="button" class="rl-section-toggle" @onclick="() => _openLinks = _openLinks == kind.Key ? null : kind.Key">
-                    @(_openLinks == kind.Key ? "▾" : "▸") @kind.Label
+            <h3 class="rl-section-head">
+                <button type="button" class="rl-link-button rl-collapse-toggle" aria-expanded="@(!collapsed)" @onclick="() => ToggleLinks(kind.Key)">
+                    @(collapsed ? "▸" : "▾") @kind.Label
                 </button>
+                @if (!collapsed && Model.CanWrite)
+                {
+                    <button type="button" class="rl-link-button rl-section-toggle" aria-expanded="@(_openLinks == kind.Key)"
+                            @onclick="() => _openLinks = _openLinks == kind.Key ? null : kind.Key">
+                        @(_openLinks == kind.Key ? "Done" : "Edit")
+                    </button>
+                }
+                @if (collapsed)
+                {
+                    <span class="rl-hint rl-collapse-summary">@(_linkSummaries.GetValueOrDefault(kind.Key, ""))</span>
+                }
             </h3>
-            @if (_openLinks == kind.Key)
+            @if (!collapsed && _openLinks == kind.Key && Model.CanWrite)
             {
                 <LinkEditor Model="Model" Node="Node" Kind="kind" OnChanged="OnLinksChanged" />
+            }
+            else
+            {
+                <LinkList Model="Model" Node="Node" Kind="kind" Open="!collapsed" SummaryChanged="s => SetSummary(kind.Key, s)" />
             }
         </section>
     }
@@ -200,6 +220,24 @@
     [Parameter] public EventCallback<NodeMove> OnMove { get; set; }
 
     [Parameter] public EventCallback<CreateRequest> OnCreate { get; set; }
+
+    private readonly HashSet<string> _collapsedLinks = [];
+    private readonly Dictionary<string, string> _linkSummaries = [];
+
+    private void SetSummary(string key, string summary) => _linkSummaries[key] = summary;
+
+    /// <summary>Collapses or expands a relationship section; collapsing it also closes its editor.</summary>
+    private void ToggleLinks(string key)
+    {
+        if (!_collapsedLinks.Remove(key))
+        {
+            _collapsedLinks.Add(key);
+            if (_openLinks == key)
+            {
+                _openLinks = null;
+            }
+        }
+    }
 
     [Parameter] public EventCallback OnLinksChanged { get; set; }
 

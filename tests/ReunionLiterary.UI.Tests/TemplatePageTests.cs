@@ -39,7 +39,7 @@ public sealed class TemplatePageTests : BunitContext, IAsyncLifetime
         var page = Render<TemplatesPage>();
 
         var rows = page.FindAll("tr[data-template]");
-        Assert.Equal(["Blank", "TRWEdit3 Classic"], rows.Select(r => r.GetAttribute("data-template")));
+        Assert.Equal(["Blank", "History and Politics", "TRWEdit3 Classic"], rows.Select(r => r.GetAttribute("data-template")));
         Assert.All(rows, r => Assert.DoesNotContain("Archive", r.TextContent, StringComparison.Ordinal));
         Assert.All(rows, r => Assert.Contains("Duplicate", r.TextContent, StringComparison.Ordinal));
     }

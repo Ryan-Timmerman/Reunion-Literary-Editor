@@ -7,9 +7,9 @@ namespace ReunionLiterary.Core.Tests.Structures;
 public class BuiltInTemplateTests
 {
     [Fact]
-    public void Both_built_ins_load_and_are_valid_without_warnings()
+    public void All_built_ins_load_and_are_valid_without_warnings()
     {
-        Assert.Equal([BuiltInTemplates.TrwEdit3ClassicKey, BuiltInTemplates.BlankKey], BuiltInTemplates.All.Select(t => t.Key));
+        Assert.Equal([BuiltInTemplates.TrwEdit3ClassicKey, BuiltInTemplates.BlankKey, BuiltInTemplates.HistoryKey], BuiltInTemplates.All.Select(t => t.Key));
         foreach (var template in BuiltInTemplates.All)
         {
             var result = template.Structure.Validate();
@@ -24,7 +24,8 @@ public class BuiltInTemplateTests
     {
         Assert.Equal(BuiltInTemplates.TrwEdit3ClassicId, BuiltInTemplates.TrwEdit3Classic.Id);
         Assert.Equal(BuiltInTemplates.BlankId, BuiltInTemplates.Blank.Id);
-        Assert.NotEqual(BuiltInTemplates.TrwEdit3ClassicId, BuiltInTemplates.BlankId);
+        Assert.Equal(BuiltInTemplates.HistoryId, BuiltInTemplates.History.Id);
+        Assert.Equal(3, BuiltInTemplates.All.Select(t => t.Id).Distinct().Count());
     }
 
     [Fact]

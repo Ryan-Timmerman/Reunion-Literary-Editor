@@ -55,6 +55,7 @@ public sealed class PartialDateTests
     [InlineData("1955", "", "1955 –")]
     [InlineData("", "1980", "– 1980")]
     [InlineData("", "", "")]
+    [InlineData("1775-04-19", "1775-04-19", "1775-04-19")] // the same day: one date
     public void A_period_reads_naturally(string start, string end, string text) => Assert.Equal(text, PartialDate.Describe(start, end));
 
     [Fact]

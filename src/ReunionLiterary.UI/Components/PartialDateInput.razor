@@ -1,6 +1,27 @@
 @* A date as far as it is known (F-24 timed links): year, then month, then day, then time, each waiting for the one before.
-   It holds and gives ISO 8601 text (PartialDate); the rules are in DateEntry. *@
+   It holds and gives ISO 8601 text (PartialDate); the rules are in DateEntry. It shows as plain text, with a pencil that
+   opens the controls (the space-consuming part), and Done closes them again. *@
 
+@if (!_open)
+{
+    <span class="rl-date-summary" data-date="@Label">
+        <span class="rl-date-label">@Label</span>
+        @if (Value.Length == 0)
+        {
+            <span class="rl-hint rl-date-text">not set</span>
+        }
+        else
+        {
+            <span class="rl-date-text">@Value</span>
+        }
+        @if (!Disabled)
+        {
+            <button type="button" class="rl-link-button rl-date-edit" aria-label="@("Edit " + Label)" title="@("Edit " + Label)" @onclick="() => _open = true">✎</button>
+        }
+    </span>
+}
+else
+{
 <span class="rl-date-input" role="group" aria-label="@Label">
     <input type="number" class="rl-select rl-date-year" aria-label="@AriaYear" placeholder="Year" min="1" max="9999"
            value="@_entry.Year" disabled="@Disabled" @onchange="e => ChangeAsync(() => _entry.Year = Str(e))" />
@@ -24,10 +45,13 @@
     </select>
     <input type="time" class="rl-select rl-date-time" aria-label="@AriaTime" value="@_entry.Time"
            disabled="@(Disabled || !_entry.CanPickTime)" @onchange="e => ChangeAsync(() => _entry.Time = Str(e))" />
+    <button type="button" class="rl-link-button rl-date-done" aria-label="@("Done with " + Label)" @onclick="() => _open = false">Done</button>
 </span>
+}
 
 @code {
     private DateEntry _entry = new();
+    private bool _open;
 
     /// <summary>Names the controls for assistive technology and tests: "Start" gives "Start year", "Start month", …</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = "";

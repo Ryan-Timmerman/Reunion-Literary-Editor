@@ -140,7 +140,7 @@ public static class PartialDate
         return string.CompareOrdinal(start, 0, end, 0, length) > 0;
     }
 
-    /// <summary>"1955 – 1980", "1955 –" (still going), "– 1980", or "" when neither is known. Dates are shown as their ISO text.</summary>
+    /// <summary>"1955 – 1980", "1955 –" (still going), "– 1980", or "" when neither is known; one date when both are the same. Dates are shown as their ISO text.</summary>
     public static string Describe(string? start, string? end)
     {
         var from = start ?? "";
@@ -148,6 +148,11 @@ public static class PartialDate
         if (from.Length == 0 && to.Length == 0)
         {
             return "";
+        }
+
+        if (from == to)
+        {
+            return from;
         }
 
         return from.Length == 0 ? $"– {to}" : to.Length == 0 ? $"{from} –" : $"{from} – {to}";
