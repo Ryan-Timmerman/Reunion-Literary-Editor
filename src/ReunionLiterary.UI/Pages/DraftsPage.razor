@@ -85,7 +85,7 @@ else
                 <section class="rl-drafts-detail" aria-label="The selected draft">
                     @if (_selected is null)
                     {
-                        <p class="rl-hint">@(NodeId is null ? "Choose a draft to compare it with the saved document." : "That document has no draft.")</p>
+                        <p class="rl-hint">@(_loading ? "Loading the draft…" : NodeId is null ? "Choose a draft to compare it with the saved document." : "That document has no draft.")</p>
                     }
                     else
                     {
@@ -99,7 +99,7 @@ else
                             </p>
                         }
 
-                        <div class="rl-drafts-actions">
+                        <div class="rl-drafts-actions" @key="_selected.Draft.NodeId">
                             @if (_selected.CanOverwrite)
                             {
                                 <ConfirmButton Text="Overwrite the saved text with this draft" ConfirmText="Click again to overwrite" Icon="published_with_changes"
@@ -163,6 +163,8 @@ else
     private string? _notice;
     private string? _done;
     private bool _busy;
+    private bool _loading;
+    private int _selectionRequest;
     private Guid _loadedUniverse;
     private Guid? _loadedNode;
 
@@ -203,49 +205,112 @@ else
         }
     }
 
-    /// <summary>The chosen draft with the saved text and the draft's text, read once per choice (the list reads none).</summary>
-    private async Task SelectAsync()
+    /// <summary>
+    /// The chosen draft with the saved text and the draft's text, read once per choice (the list reads none). Choices can overlap (a slow
+    /// read of one draft still running when another is chosen), so everything is read into locals and only the latest choice may assign
+    /// them; the draft is shown with its actions only once both texts are here, and only if it is still the draft the list described.
+    /// </summary>
+    private async Task SelectAsync(bool retry = true)
     {
+        var request = ++_selectionRequest;
         if (_drafts is null || NodeId is not { } nodeId || _drafts.Find(nodeId) is not { } row)
         {
             _selected = null;
             _current = null;
             _draft = null;
             _loadedNode = null;
+            _loading = false;
             return;
         }
 
-        _selected = row;
-        if (_loadedNode == nodeId)
+        if (_loadedNode == nodeId && _draft is not null)
+        {
+            _selected = row;
+            _loading = false;
+            return;
+        }
+
+        _selected = null;
+        _current = null;
+        _draft = null;
+        _loadedNode = null;
+        _loading = true;
+        DocumentSnapshot current;
+        AutoSaveSnapshot? draft;
+        try
+        {
+            current = await Documents.GetRevisionAsync(row.Draft.CurrentRevisionId);
+            draft = await Documents.GetAutoSaveAsync(nodeId);
+        }
+        catch (DataException ex)
+        {
+            if (request == _selectionRequest)
+            {
+                _loading = false;
+                _notice = ex.Message;
+            }
+
+            return;
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            if (request == _selectionRequest)
+            {
+                _loading = false;
+                _notice = "You don't have access to this universe.";
+            }
+
+            return;
+        }
+
+        if (request != _selectionRequest)
         {
             return;
         }
 
+        _loading = false;
+        if (draft is null || draft.SavedAt.Ticks != row.Draft.SavedAt.Ticks)
+        {
+            // Written or deleted since the list was read: read the list again rather than act on a draft the page didn't describe.
+            if (retry)
+            {
+                await LoadAsync();
+                await SelectAsync(retry: false);
+            }
+            else
+            {
+                _notice = "That draft changed while it was loading. Choose it again.";
+            }
+
+            return;
+        }
+
+        _current = current;
+        _draft = draft;
+        _selected = row;
         _loadedNode = nodeId;
-        _current = await Documents.GetRevisionAsync(row.Draft.CurrentRevisionId);
-        _draft = await Documents.GetAutoSaveAsync(nodeId);
     }
 
     private async Task OverwriteAsync()
     {
-        if (_selected is not { } row)
+        if (_selected is not { } row || _draft is not { } draft)
         {
             return;
         }
 
         await ActAsync(
-            () => Documents.OverwriteWithAutoSaveAsync(row.Draft.NodeId, row.Draft.CurrentRevisionId),
+            () => Documents.OverwriteWithAutoSaveAsync(row.Draft.NodeId, row.Draft.CurrentRevisionId, draft.SavedAt),
             $"“{row.Draft.Name}” now has the text of the draft. The text it replaced is in its history.");
     }
 
     private async Task DiscardAsync()
     {
-        if (_selected is not { } row)
+        if (_selected is not { } row || _draft is not { } draft)
         {
             return;
         }
 
-        await ActAsync(() => Documents.DiscardAutoSaveAsync(row.Draft.NodeId), $"Deleted the draft of “{row.Draft.Name}”.");
+        await ActAsync(() => Documents.DiscardAutoSaveAsync(row.Draft.NodeId, draft.SavedAt), $"Deleted the draft of “{row.Draft.Name}”.");
     }
 
     private async Task ActAsync(Func<Task> write, string done)

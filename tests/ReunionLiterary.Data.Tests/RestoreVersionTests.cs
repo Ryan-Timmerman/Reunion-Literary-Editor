@@ -80,14 +80,20 @@ public abstract class RestoreVersionTests(IDatabaseProvider provider) : DataTest
     }
 
     [Fact]
-    public async Task Restoring_clears_the_users_draft_like_any_save_F475()
+    public async Task Restoring_keeps_the_users_draft_so_text_typed_meanwhile_is_never_lost_F475()
     {
         var (outline, first, second) = await TwoSavesAsync();
         await H.Documents.AutoSaveAsync(second.RevisionId, "<p>Unsent</p>");
+        var before = (await H.Documents.GetAutoSaveAsync(outline.NodeId))!;
 
-        await H.Documents.RestoreRevisionAsync(first.RevisionId, second.RevisionId);
+        var restored = await H.Documents.RestoreRevisionAsync(first.RevisionId, second.RevisionId);
 
-        Assert.Null(await H.Documents.GetAutoSaveAsync(outline.NodeId));
+        var after = await H.Documents.GetAutoSaveAsync(outline.NodeId);
+        Assert.NotNull(after);
+        Assert.Equal(before.ContentHtml, after.ContentHtml);
+        Assert.Equal(before.SavedAt, after.SavedAt);
+        Assert.Equal(second.RevisionId, after.BaseDocumentRevisionId); // it still starts from the old revision, so it shows as out of date
+        Assert.NotEqual(restored.RevisionId, after.BaseDocumentRevisionId);
     }
 
     [Fact]

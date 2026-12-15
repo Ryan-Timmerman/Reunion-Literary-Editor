@@ -42,4 +42,10 @@ public class Universe
     /// It is not content: it is stored as written and never encrypted.
     /// </summary>
     public string? AdminLabel { get; set; }
+
+    /// <summary>
+    /// The version of the search text pipeline (<c>SearchText</c>) this universe's search index was written with; 0 for an index written
+    /// before the pipeline changed, or none. A start-up pass rebuilds the index of every universe below the current version (A.8).
+    /// </summary>
+    public int SearchIndexVersion { get; set; }
 }

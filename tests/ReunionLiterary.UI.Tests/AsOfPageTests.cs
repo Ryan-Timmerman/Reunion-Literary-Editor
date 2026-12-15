@@ -52,6 +52,28 @@ public sealed class AsOfPageTests : BunitContext, IAsyncLifetime
         return last;
     }
 
+    [Fact]
+    public async Task Quick_add_is_neither_offered_nor_answered_on_the_read_only_past_state_F108_4()
+    {
+        var nav = Services.GetRequiredService<NavigationManager>();
+        Get<SessionState>().CurrentUniverse = _universe.Id;
+        var quick = Render<Components.QuickActions>();
+
+        // Control: on an ordinary page of the universe the request opens Quick add.
+        nav.NavigateTo($"universe/{_universe.Id:D}/search");
+        Get<SessionState>().RequestQuickAdd();
+        quick.WaitForElement(".rl-quick");
+        quick.Find(".rl-quick button[aria-label='Close'], .rl-quick .rl-modal-close, .rl-quick button").Click();
+        quick.WaitForAssertion(() => Assert.Empty(quick.FindAll(".rl-quick")));
+
+        var page = Open();
+        Assert.Empty(page.FindAll("button[title^='Quick add']"));
+        Assert.NotEmpty(page.FindAll("button[title^='Quick open']"));
+        Get<SessionState>().RequestQuickAdd(); // Ctrl+Shift+K
+        await Task.Delay(300);
+        Assert.Empty(quick.FindAll(".rl-quick"));
+    }
+
     private IRenderedComponent<AsOfPage> Open(DateTime? at = null, string? view = null, Guid? node = null)
     {
         var form = new AsOfForm(at, view, node);

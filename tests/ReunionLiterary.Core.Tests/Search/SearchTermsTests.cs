@@ -11,7 +11,7 @@ public class SearchTermsTests
     [InlineData("don't stop", new[] { "don", "t", "stop" })]
     [InlineData("a&b|c!d:e*f", new[] { "a", "b", "c", "d", "e", "f" })]
     [InlineData("\"quoted phrase\" (and) 'more'", new[] { "quoted", "phrase", "and", "more" })]
-    [InlineData("café 1984 日本", new[] { "café", "1984", "日本" })]
+    [InlineData("café 1984 日本", new[] { "cafe", "1984", "日本" })]
     [InlineData("--; DROP TABLE x", new[] { "drop", "table", "x" })]
     public void Text_is_split_into_lower_case_words(string text, string[] expected)
     {
@@ -34,7 +34,7 @@ public class SearchTermsTests
     [Fact]
     public void The_FTS5_query_quotes_every_word_and_lets_the_last_one_match_longer_words()
     {
-        Assert.Equal("\"old\" \"drag\"*", SearchTerms.Parse("old drag").ToFts5Query());
+        Assert.Equal("\"old\" AND \"drag\"*", SearchTerms.Parse("old drag").ToFts5Query());
         Assert.Equal("\"dragon\"*", SearchTerms.Parse("dragon").ToFts5Query());
     }
 
@@ -46,13 +46,20 @@ public class SearchTermsTests
     }
 
     [Fact]
+    public void A_word_also_matches_by_its_stem_and_the_last_word_is_a_prefix_of_the_word_as_typed()
+    {
+        Assert.Equal("(\"dragons\" OR \"dragon\") AND (\"walking\"* OR \"walk\")", SearchTerms.Parse("dragons walking").ToFts5Query());
+        Assert.Equal("('dragons' | 'dragon') & ('walking':* | 'walk')", SearchTerms.Parse("dragons walking").ToTsQuery());
+    }
+
+    [Fact]
     public void Words_are_limited_in_number_and_length()
     {
         var many = SearchTerms.Parse(string.Join(' ', Enumerable.Range(0, 50).Select(i => $"w{i}")));
         var long1 = SearchTerms.Parse(new string('a', 500));
 
         Assert.Equal(SearchTerms.MaxWords, many.Words.Count);
-        Assert.Equal(SearchTerms.MaxWordLength, long1.Words.Single().Length);
+        Assert.Equal(SearchText.MaxWordLength, long1.Words.Single().Length);
     }
 
     [Fact]
@@ -60,8 +67,8 @@ public class SearchTermsTests
     {
         var terms = SearchTerms.Parse("'; DROP -- \"x\" * : & | ! ( ) NEAR/3 ^ { }");
 
-        Assert.DoesNotContain(terms.ToFts5Query(), c => "'&|!(){}^:/;-".Contains(c, StringComparison.Ordinal));
-        Assert.DoesNotContain(terms.ToTsQuery().Replace("'", "", StringComparison.Ordinal).Replace(" & ", " ", StringComparison.Ordinal).Replace(":*", "", StringComparison.Ordinal),
-            c => "&|!(){}^:/;-\\".Contains(c, StringComparison.Ordinal));
+        Assert.Equal(["drop", "x", "near", "3"], terms.Words);
+        Assert.Equal("\"drop\" AND \"x\" AND \"near\" AND \"3\"*", terms.ToFts5Query());
+        Assert.Equal("'drop' & 'x' & 'near' & '3':*", terms.ToTsQuery());
     }
 }

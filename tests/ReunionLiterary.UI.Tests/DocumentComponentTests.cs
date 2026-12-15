@@ -328,9 +328,11 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
         var (first, second) = await TwoSavesAsync();
 
         var current = OpenHistory(second);
+        current.WaitForElement(".rl-history-detail .rl-history-label", TimeSpan.FromSeconds(5));
         Assert.Empty(current.FindAll(".rl-history-label .rz-button"));
 
         var older = OpenHistory(first);
+        older.WaitForElement(".rl-history-label .rz-button", TimeSpan.FromSeconds(5)); // the detail loads after the list
         older.FindAll(".rl-history-label .rz-button").Single().Click();
         Assert.Equal("One two three four five", (await Get<DocumentService>().GetAsync(_outline.NodeId))!.PlainText.Trim());
     }
@@ -347,6 +349,7 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
 
         var page = OpenHistory(first.RevisionId);
 
+        page.WaitForElement(".rl-history-detail .rl-hint", TimeSpan.FromSeconds(5)); // the detail loads after the list
         Assert.Empty(page.FindAll(".rl-history-label .rz-button"));
         Assert.Contains("same text as the current one", page.Find(".rl-history-detail .rl-hint").TextContent, StringComparison.Ordinal);
     }
@@ -366,7 +369,7 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_unsent_draft_is_mentioned_because_restoring_discards_it_F47_5()
+    public async Task An_unsent_draft_is_mentioned_because_restoring_keeps_it_F47_5()
     {
         var (first, second) = await TwoSavesAsync();
         await Get<DocumentService>().AutoSaveAsync(second, "<p>Typed but not saved</p>");

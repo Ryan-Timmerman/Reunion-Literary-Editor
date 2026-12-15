@@ -3,8 +3,8 @@ using ReunionLiterary.Data.Services;
 
 namespace ReunionLiterary.Data;
 
-/// <summary>Startup work for every host: apply migrations, then write or refresh the built-in templates (A.12).</summary>
-public sealed class DatabaseInitializer(IDbContextFactory<ReunionDbContext> dbFactory, TemplateService templates)
+/// <summary>Startup work for every host: apply migrations, write or refresh the built-in templates (A.12), then rebuild any search index the text pipeline has outgrown (A.8).</summary>
+public sealed class DatabaseInitializer(IDbContextFactory<ReunionDbContext> dbFactory, TemplateService templates, SearchIndexService searchIndex)
 {
     public async Task InitializeAsync(CancellationToken ct = default)
     {
@@ -15,5 +15,8 @@ public sealed class DatabaseInitializer(IDbContextFactory<ReunionDbContext> dbFa
         }
 
         await templates.RefreshBuiltInsAsync(ct).ConfigureAwait(false);
+
+        // A change to the search text pipeline (SearchText.IndexVersion) leaves old index rows wrong; this rewrites them (A.8).
+        await searchIndex.RebuildStaleAsync(ct).ConfigureAwait(false);
     }
 }

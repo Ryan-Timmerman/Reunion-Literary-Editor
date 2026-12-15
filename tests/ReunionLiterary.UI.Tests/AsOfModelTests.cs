@@ -12,6 +12,19 @@ public sealed class AsOfModelTests
 
     private static EditTimeline Timeline(params DateTime[] times) => new(times, TimeZoneInfo.Utc);
 
+    [Theory]
+    [InlineData("universe/01a2764c-8ce8-7956-bf22-8cc7073e56b9/as-of", true)]
+    [InlineData("universe/01a2764c-8ce8-7956-bf22-8cc7073e56b9/as-of?at=2026-12-14T20:29:39Z&node=x", true)]
+    [InlineData("/universe/01a2764c-8ce8-7956-bf22-8cc7073e56b9/as-of/", true)]
+    [InlineData("universe/01a2764c-8ce8-7956-bf22-8cc7073e56b9/search", false)]
+    [InlineData("universe/01a2764c-8ce8-7956-bf22-8cc7073e56b9/view/textLibrary", false)]
+    [InlineData("universe/01a2764c-8ce8-7956-bf22-8cc7073e56b9/document/x?next=/as-of", false)]
+    [InlineData("", false)]
+    public void The_past_state_page_is_recognised_by_its_address_F108_4(string address, bool expected)
+    {
+        Assert.Equal(expected, AsOfForm.IsAsOfPath(address));
+    }
+
     [Fact]
     public void Previous_and_next_are_the_changes_either_side_F1082()
     {

@@ -35,7 +35,7 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
 
 
     /// <summary>
-    /// The historical library (F-92.1): every document that ever had text saved in the universe, deleted or not, in no particular
+    /// The historical library (F-92.1): every document in the universe, deleted or not (one never written in too: creating a document writes an empty first revision), in no particular
     /// order (the viewer sorts and filters in C#). Each carries its latest name, who it belongs to, and how many revisions it has;
     /// the text itself is not read here (F-92.2): the revisions come from <see cref="GetRevisionsAsync"/> and each one's content
     /// from <see cref="GetRevisionAsync"/> when it is opened.
@@ -124,10 +124,24 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
     /// revision, then deletes the user's draft. Fails with <see cref="DataErrorCode.Conflict"/> if
     /// someone saved since <paramref name="expectedRevisionId"/> was loaded.
     /// </summary>
-    public async Task<DocumentSnapshot> SaveAsync(Guid expectedRevisionId, string html, CancellationToken ct = default)
+    public Task<DocumentSnapshot> SaveAsync(Guid expectedRevisionId, string html, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(html);
-        EnsureNotTooLong(html);
+        return SaveCoreAsync(expectedRevisionId, html, keepDraft: false, useDraftSavedAt: null, ct);
+    }
+
+    /// <summary>
+    /// The one save. <paramref name="html"/> is the new text, or null to save the user's own draft, which is then read inside the save's
+    /// transaction and must still be the one saved at <paramref name="useDraftSavedAt"/> (the draft the caller was shown), or it fails with
+    /// <see cref="DataErrorCode.Conflict"/>. The user's draft is deleted in the same transaction unless <paramref name="keepDraft"/>.
+    /// </summary>
+    private async Task<DocumentSnapshot> SaveCoreAsync(Guid expectedRevisionId, string? html, bool keepDraft, DateTime? useDraftSavedAt, CancellationToken ct)
+    {
+        if (html is not null)
+        {
+            EnsureNotTooLong(html);
+        }
+
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         var current = await db.DocumentRevisions.AsNoTracking().SingleOrDefaultAsync(r => r.Id == expectedRevisionId, ct).ConfigureAwait(false)
             ?? throw NotFound("document revision", expectedRevisionId);
@@ -144,7 +158,20 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
             throw new DataException(DataErrorCode.Deleted, "The node is deleted.");
         }
 
-        var clean = Deps.HtmlCleaner.Clean(html);
+        var userId = UserId;
+        if (useDraftSavedAt is { } shown)
+        {
+            var draft = await db.DocumentAutoSaves.AsNoTracking().SingleOrDefaultAsync(a => a.NodeId == current.NodeId && a.UserId == userId, ct).ConfigureAwait(false)
+                ?? throw NotFound("draft", current.NodeId);
+            if (draft.SavedAt.Ticks != shown.Ticks)
+            {
+                throw DraftChanged();
+            }
+
+            html = Unprotect(draft.UniverseId, draft.ContentHtml);
+        }
+
+        var clean = Deps.HtmlCleaner.Clean(html!);
         var plainText = HtmlText.ToPlainText(clean);
         var now = WriteTime(current.ValidFrom);
         await CloseAsync(db.DocumentRevisions, current.Id, now, ct).ConfigureAwait(false);
@@ -162,13 +189,19 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
         db.DocumentRevisions.Add(next);
         QueueSearch(db, next, plainText);
 
-        var userId = UserId;
-        await db.DocumentAutoSaves.Where(a => a.NodeId == current.NodeId && a.UserId == userId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        if (!keepDraft)
+        {
+            await db.DocumentAutoSaves.Where(a => a.NodeId == current.NodeId && a.UserId == userId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        }
+
         await SaveAsync(db, ct).ConfigureAwait(false);
         await FlushSearchAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return ToSnapshot(next);
     }
+
+    private static DataException DraftChanged() =>
+        new(DataErrorCode.Conflict, "The draft was changed since it was shown. Reload the drafts and look again.");
 
     /// <summary>
     /// Stores the user's draft (A.4 "Autosave"): one per user per document, no revision.
@@ -290,9 +323,12 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
     /// <summary>
     /// "Overwrite current doc with autosave" (F-90.3): saves the current user's draft of the document as a new revision, checked against
     /// <paramref name="expectedRevisionId"/>, the revision the caller was shown as current, so a save made since fails with
-    /// <see cref="DataErrorCode.Conflict"/> instead of being replaced unseen. Like any save it clears the draft, and the replaced text stays in the history.
+    /// <see cref="DataErrorCode.Conflict"/> instead of being replaced unseen. <paramref name="expectedDraftSavedAt"/> is the
+    /// <see cref="AutoSaveInfo.SavedAt"/> of the draft the caller was shown: autosave rewrites the one draft in place, so if it was written
+    /// since, this fails with <see cref="DataErrorCode.Conflict"/> rather than saving text nobody looked at. The draft is read and deleted
+    /// in the same transaction as the save, and the replaced text stays in the history.
     /// </summary>
-    public async Task<DocumentSnapshot> OverwriteWithAutoSaveAsync(Guid nodeId, Guid expectedRevisionId, CancellationToken ct = default)
+    public async Task<DocumentSnapshot> OverwriteWithAutoSaveAsync(Guid nodeId, Guid expectedRevisionId, DateTime expectedDraftSavedAt, CancellationToken ct = default)
     {
         var expected = await GetRevisionAsync(expectedRevisionId, ct).ConfigureAwait(false);
         if (expected.NodeId != nodeId)
@@ -300,8 +336,7 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
             throw NotFound("document revision of this document", expectedRevisionId);
         }
 
-        var draft = await GetAutoSaveAsync(nodeId, ct).ConfigureAwait(false) ?? throw NotFound("draft", nodeId);
-        return await SaveAsync(expectedRevisionId, draft.ContentHtml, ct).ConfigureAwait(false);
+        return await SaveCoreAsync(expectedRevisionId, null, keepDraft: false, expectedDraftSavedAt, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -310,7 +345,8 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
     /// revision. Checked against <paramref name="expectedCurrentRevisionId"/>, the revision the caller was shown as current, so a save made
     /// since fails with <see cref="DataErrorCode.Conflict"/>. Both revisions must be of one document; restoring the current text (or text
     /// that is the same as it, ignoring the whitespace the editor reformats) is refused with <see cref="DataErrorCode.Invalid"/>.
-    /// Like any save it clears the user's draft of the document.
+    /// Unlike other saves it keeps the user's draft of the document: the draft keeps its old base revision, so it shows as out of date and
+    /// saving it goes through the usual conflict screen, but text typed since the page was opened is never deleted unseen.
     /// </summary>
     public async Task<DocumentSnapshot> RestoreRevisionAsync(Guid revisionId, Guid expectedCurrentRevisionId, CancellationToken ct = default)
     {
@@ -326,17 +362,40 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
             throw new DataException(DataErrorCode.Invalid, "That version is the same as the current one.");
         }
 
-        return await SaveAsync(expectedCurrentRevisionId, source.ContentHtml, ct).ConfigureAwait(false);
+        return await SaveCoreAsync(expectedCurrentRevisionId, source.ContentHtml, keepDraft: true, useDraftSavedAt: null, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Throws away the current user's draft of a document (F-44 "discard").</summary>
-    public async Task DiscardAutoSaveAsync(Guid nodeId, CancellationToken ct = default)
+    /// <summary>
+    /// Throws away the current user's draft of a document (F-44 "discard"). With <paramref name="expectedSavedAt"/>, the
+    /// <see cref="AutoSaveInfo.SavedAt"/> of the draft the caller was shown (the draft manager, F-90), it deletes only that draft and
+    /// fails with <see cref="DataErrorCode.Conflict"/> if it was rewritten or is already gone, because a draft has no history to get back.
+    /// </summary>
+    public async Task DiscardAutoSaveAsync(Guid nodeId, DateTime? expectedSavedAt = null, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         var node = await FindNodeAsync(db, nodeId, ct).ConfigureAwait(false);
         await EnsureAsync(node.UniverseId, UniverseRole.Viewer, ct).ConfigureAwait(false);
         var userId = UserId;
-        await db.DocumentAutoSaves.Where(a => a.NodeId == nodeId && a.UserId == userId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        var drafts = db.DocumentAutoSaves.Where(a => a.NodeId == nodeId && a.UserId == userId);
+        if (expectedSavedAt is { } shown)
+        {
+            var found = await drafts.AsNoTracking().Select(a => new { a.Id, a.SavedAt }).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+            if (found is null || found.SavedAt.Ticks != shown.Ticks)
+            {
+                throw DraftChanged();
+            }
+
+            // Delete by id and time so a rewrite between the check and the delete deletes nothing.
+            var savedAt = found.SavedAt;
+            if (await db.DocumentAutoSaves.Where(a => a.Id == found.Id && a.SavedAt == savedAt).ExecuteDeleteAsync(ct).ConfigureAwait(false) == 0)
+            {
+                throw DraftChanged();
+            }
+
+            return;
+        }
+
+        await drafts.ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Labels a revision, replacing its live label (A.4 "Label a revision", F-47.2).</summary>

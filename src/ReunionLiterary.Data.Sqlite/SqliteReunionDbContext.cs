@@ -38,7 +38,7 @@ public class SqliteReunionDbContext(DbContextOptions<SqliteReunionDbContext> opt
     }
 
     protected override async Task<List<Guid>> FindDocumentRevisionsAsync(
-        Guid universeId, Core.Search.SearchTerms terms, bool currentOnly, int limit, CancellationToken ct)
+        Guid universeId, Core.Search.SearchTerms terms, bool currentOnly, int limit, int offset, CancellationToken ct)
     {
         var query = terms.ToFts5Query();
 
@@ -48,16 +48,16 @@ public class SqliteReunionDbContext(DbContextOptions<SqliteReunionDbContext> opt
                 SELECT "SearchDocuments"."RevisionId" AS "Value" FROM "SearchDocuments"
                 JOIN "DocumentRevisions" ON "DocumentRevisions"."Id" = "SearchDocuments"."RevisionId"
                 WHERE "SearchDocuments" MATCH {query} AND "SearchDocuments"."UniverseId" = {universeId} AND "DocumentRevisions"."ValidTo" IS NULL
-                ORDER BY bm25("SearchDocuments") LIMIT {limit}
+                ORDER BY bm25("SearchDocuments"), "SearchDocuments"."RevisionId" LIMIT {limit} OFFSET {offset}
                 """).ToListAsync(ct).ConfigureAwait(false)
             : await Database.SqlQuery<Guid>($"""
                 SELECT "RevisionId" AS "Value" FROM "SearchDocuments"
                 WHERE "SearchDocuments" MATCH {query} AND "UniverseId" = {universeId}
-                ORDER BY bm25("SearchDocuments") LIMIT {limit}
+                ORDER BY bm25("SearchDocuments"), "RevisionId" LIMIT {limit} OFFSET {offset}
                 """).ToListAsync(ct).ConfigureAwait(false);
     }
 
-    protected override async Task<List<Guid>> FindNodeRevisionsAsync(Guid universeId, Core.Search.SearchTerms terms, int limit, CancellationToken ct)
+    protected override async Task<List<Guid>> FindNodeRevisionsAsync(Guid universeId, Core.Search.SearchTerms terms, int limit, int offset, CancellationToken ct)
     {
         var query = terms.ToFts5Query();
 
@@ -65,9 +65,11 @@ public class SqliteReunionDbContext(DbContextOptions<SqliteReunionDbContext> opt
         return await Database.SqlQuery<Guid>($"""
             SELECT "RevisionId" AS "Value" FROM "SearchNames"
             WHERE "SearchNames" MATCH {query} AND "UniverseId" = {universeId}
-            ORDER BY bm25("SearchNames", 10.0, 1.0) LIMIT {limit}
+            ORDER BY bm25("SearchNames", 10.0, 1.0), "RevisionId" LIMIT {limit} OFFSET {offset}
             """).ToListAsync(ct).ConfigureAwait(false);
     }
+
+    protected override Task ClearSearchIndexAsync(Guid universeId, CancellationToken ct) => DeleteSearchRowsAsync(universeId, ct);
 
     protected override async Task DeleteSearchRowsAsync(Guid universeId, CancellationToken ct)
     {

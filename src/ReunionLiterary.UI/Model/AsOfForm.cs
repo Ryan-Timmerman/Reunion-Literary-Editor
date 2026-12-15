@@ -23,6 +23,14 @@ public sealed record AsOfForm(DateTime? At, string? ViewKey, Guid? NodeId)
             ? DateTime.SpecifyKind(parsed, DateTimeKind.Utc)
             : null;
 
+    /// <summary>Whether an address relative to the app (with or without a query) is this page, which only ever shows a past state (F-108.4).</summary>
+    public static bool IsAsOfPath(string relativeAddress)
+    {
+        ArgumentNullException.ThrowIfNull(relativeAddress);
+        var path = relativeAddress.Split('?', '#')[0].Trim('/').Split('/');
+        return path.Length == 3 && path[0] == "universe" && path[2] == "as-of";
+    }
+
     /// <summary>The page's address for this form (relative to the app).</summary>
     public string ToUrl(Guid universeId)
     {

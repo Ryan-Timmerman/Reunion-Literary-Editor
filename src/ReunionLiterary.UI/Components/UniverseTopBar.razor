@@ -49,8 +49,11 @@
         </div>
         <RadzenButton Icon="search" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
                       title="Quick open a document (Ctrl+K)" Click="Session.RequestQuickOpen" />
-        <RadzenButton Icon="add_circle_outline" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
-                      title="Quick add a concept (Ctrl+Shift+K)" Click="Session.RequestQuickAdd" />
+        @if (Model.ReadOnly?.Kind != ReadOnlyKind.AsOf)
+        {
+            <RadzenButton Icon="add_circle_outline" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small"
+                          title="Quick add a concept (Ctrl+Shift+K)" Click="Session.RequestQuickAdd" />
+        }
     </div>
 </header>
 

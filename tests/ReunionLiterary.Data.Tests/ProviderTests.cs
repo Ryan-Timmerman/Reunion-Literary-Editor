@@ -205,7 +205,7 @@ public abstract class AccessTests(IDatabaseProvider provider) : DataTestBase(pro
         await DeniedAsync(() => H.Nodes.EditAsync(person.RevisionId, new NodeEdit("x", "", Tag.Default)));
         await DeniedAsync(() => H.Nodes.MoveAsync(person.RevisionId, u.Root));
         await DeniedAsync(() => H.Nodes.DeleteAsync(person.RevisionId));
-        await DeniedAsync(() => H.Nodes.UndeleteAsync(gone.NodeId));
+        await DeniedAsync(() => H.Nodes.UndeleteAsync(gone.NodeId, null));
         await DeniedAsync(() => H.Documents.SaveAsync(revision, "<p>x</p>"));
         await DeniedAsync(() => H.Documents.AutoSaveAsync(revision, "<p>x</p>"));
         await DeniedAsync(() => H.Documents.LabelAsync(revision, "x"));
@@ -238,7 +238,7 @@ public abstract class AccessTests(IDatabaseProvider provider) : DataTestBase(pro
         await DeniedAsync(() => H.Documents.GetLibraryAsync(u.Id));
         await DeniedAsync(() => H.Documents.GetAutoSavesAsync(u.Id));
         await DeniedAsync(() => H.Documents.RestoreRevisionAsync(revision, revision));
-        await DeniedAsync(() => H.Documents.OverwriteWithAutoSaveAsync(document.NodeId, revision));
+        await DeniedAsync(() => H.Documents.OverwriteWithAutoSaveAsync(document.NodeId, revision, DateTime.UnixEpoch));
         await DeniedAsync(() => H.Documents.GetAsync(document.NodeId));
         await DeniedAsync(() => H.Documents.GetHistoryAsync(document.NodeId));
         await DeniedAsync(() => H.Documents.GetAutoSaveAsync(document.NodeId));

@@ -90,7 +90,7 @@ else
                                @oninput="e => _labelText = e.Value?.ToString() ?? string.Empty" @onblur="SaveLabelAsync" @onkeydown="OnLabelKey" />
                         @if (_restore is { CanRestore: true })
                         {
-                            <ConfirmButton Text="Restore this version" ConfirmText="Click again to restore" Icon="history" Style="ButtonStyle.Primary"
+                            <ConfirmButton @key="_selected.RevisionId" Text="Restore this version" ConfirmText="Click again to restore" Icon="history" Style="ButtonStyle.Primary"
                                            Size="ButtonSize.Small" Disabled="@_busy" OnConfirm="RestoreAsync" />
                         }
                     </div>
@@ -102,7 +102,7 @@ else
                     {
                         <p class="rl-hint">
                             Makes this text the current version. Nothing is lost: the current text stays in the list as an earlier version.
-                            @(_hasDraft ? "You have an unsent draft of this document; restoring discards it." : "")
+                            @(_hasDraft ? "You have an unsent draft of this document; restoring keeps it, but it will show as out of date." : "")
                         </p>
                     }
                     <div class="rl-subtab-list" role="tablist">

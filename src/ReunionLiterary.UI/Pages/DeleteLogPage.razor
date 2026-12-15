@@ -173,7 +173,7 @@ else
         _busy = true;
         try
         {
-            _notice = await Writes.RunAsync(() => Nodes.UndeleteAsync(row.Action.NodeId));
+            _notice = await Writes.RunAsync(() => Nodes.UndeleteAsync(row.Action.NodeId, row.Action.DeletedAt));
             await LoadAsync();
             if (_notice is null)
             {

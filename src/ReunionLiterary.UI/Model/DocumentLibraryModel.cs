@@ -71,7 +71,7 @@ public sealed record LibraryForm(string Text, bool OnlyDeleted, LibrarySort Sort
 }
 
 /// <summary>
-/// The historical library (F-92) as the page draws it: every document that ever had text, filtered and ordered, each with what the
+/// The historical library (F-92) as the page draws it: every document of the universe, deleted or not, filtered and ordered, each with what the
 /// list shows (type badge, name, owner, [DELETED], where it was), decided in C#. The revisions of one document are
 /// <see cref="Revisions"/>, with the name the document had when each was saved.
 /// </summary>

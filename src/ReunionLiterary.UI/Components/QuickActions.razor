@@ -7,6 +7,7 @@
 @inject IDocumentOpener Opener
 @inject NotificationService Notifications
 @inject HotKeys HotKeys
+@inject NavigationManager Navigation
 
 @* The two pop-ups that work from any page of a universe: Quick open (F-48), a type-ahead over every document's display
    name, and Quick add (F-25), a small form that creates a concept without leaving what you're writing. Both are opened
@@ -120,7 +121,15 @@ else if (_open == Kind.QuickAdd && _model is not null)
 
     private void OnQuickOpen() => _ = InvokeAsync(() => ShowAsync(Kind.QuickOpen));
 
-    private void OnQuickAdd() => _ = InvokeAsync(() => ShowAsync(Kind.QuickAdd));
+    // The time-travel page shows a past state, read-only (F-108.4). Quick add would create the concept in the live universe under a banner
+    // saying nothing can be changed, so the shortcut does nothing there (and the top bar has no button).
+    private void OnQuickAdd()
+    {
+        if (!AsOfForm.IsAsOfPath(Navigation.ToBaseRelativePath(Navigation.Uri)))
+        {
+            _ = InvokeAsync(() => ShowAsync(Kind.QuickAdd));
+        }
+    }
 
     private async Task ShowAsync(Kind kind)
     {

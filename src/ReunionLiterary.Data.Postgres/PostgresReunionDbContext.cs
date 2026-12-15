@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using ReunionLiterary.Core.Search;
 using ReunionLiterary.Data.Entities;
 
 namespace ReunionLiterary.Data.Postgres;
@@ -41,65 +42,117 @@ public class PostgresReunionDbContext(DbContextOptions<PostgresReunionDbContext>
     }
 
     // The search index (A.8): a tsvector column on each revision row, filled by the app in the same transaction (not a GENERATED column,
-    // so an encrypted universe can leave it NULL, A.13). English with stemming, matching TRWEdit3; names weigh A, descriptions B.
+    // so an encrypted universe can leave it NULL, A.13). The app hands over text it has already put through SearchText (words and stems,
+    // lower case, no accents), so the 'simple' configuration only has to split on spaces: no stop words, no URL or path parsing, no
+    // dictionary of its own. Names weigh A, descriptions B.
     protected override async Task IndexDocumentsAsync(IReadOnlyList<DocumentIndexRow> rows, CancellationToken ct)
     {
-        var ids = rows.Select(r => r.RevisionId).ToArray();
-        var bodies = rows.Select(r => r.PlainText).ToArray();
-        var updated = await Database.ExecuteSqlAsync($"""
-            UPDATE "DocumentRevisions" AS r SET "SearchVector" = to_tsvector('english', t.body)
-            FROM unnest({ids}, {bodies}) AS t(id, body) WHERE r."Id" = t.id
-            """, ct).ConfigureAwait(false);
-        EnsureAllIndexed(updated, rows.Count);
+        var result = await GuardedAsync(rows, async batch =>
+        {
+            var ids = batch.Select(r => r.RevisionId).ToArray();
+            var bodies = batch.Select(r => r.PlainText).ToArray();
+            return await Database.ExecuteSqlAsync($"""
+                UPDATE "DocumentRevisions" AS r SET "SearchVector" = to_tsvector('simple', t.body)
+                FROM unnest({ids}, {bodies}) AS t(id, body) WHERE r."Id" = t.id
+                """, ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+        EnsureAllIndexed(result, rows.Count);
     }
 
     protected override async Task IndexNodesAsync(IReadOnlyList<NodeIndexRow> rows, CancellationToken ct)
     {
-        var ids = rows.Select(r => r.RevisionId).ToArray();
-        var names = rows.Select(r => r.Name).ToArray();
-        var descriptions = rows.Select(r => r.Description).ToArray();
-        var updated = await Database.ExecuteSqlAsync($"""
-            UPDATE "NodeRevisions" AS r
-            SET "SearchVector" = setweight(to_tsvector('english', t.name), 'A') || setweight(to_tsvector('english', t.description), 'B')
-            FROM unnest({ids}, {names}, {descriptions}) AS t(id, name, description) WHERE r."Id" = t.id
-            """, ct).ConfigureAwait(false);
-        EnsureAllIndexed(updated, rows.Count);
+        var result = await GuardedAsync(rows, async batch =>
+        {
+            var ids = batch.Select(r => r.RevisionId).ToArray();
+            var names = batch.Select(r => r.Name).ToArray();
+            var descriptions = batch.Select(r => r.Description).ToArray();
+            return await Database.ExecuteSqlAsync($"""
+                UPDATE "NodeRevisions" AS r
+                SET "SearchVector" = setweight(to_tsvector('simple', t.name), 'A') || setweight(to_tsvector('simple', t.description), 'B')
+                FROM unnest({ids}, {names}, {descriptions}) AS t(id, name, description) WHERE r."Id" = t.id
+                """, ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+        EnsureAllIndexed(result, rows.Count);
     }
 
-    // Row-level security hides a row the user may not update by changing nothing, with no error. An index that silently misses rows
-    // would be a search that silently misses documents, so a short count is a bug to surface, not to ignore.
-    private static void EnsureAllIndexed(int updated, int expected)
+    /// <summary>
+    /// Runs an index update in a savepoint. A row PostgreSQL refuses to index (a <c>tsvector</c> past 1 MB, SQLSTATE 54000) must not
+    /// make the user's save fail, so on that error the rows are tried one by one and the ones it refuses are left without a search row.
+    /// <see cref="SearchText.MaxIndexBytes"/> keeps a row far below the limit, so this is a guard, not a path anyone should take.
+    /// </summary>
+    private async Task<IndexResult> GuardedAsync<T>(IReadOnlyList<T> rows, Func<IReadOnlyList<T>, Task<int>> update, CancellationToken ct)
     {
-        if (updated != expected)
+        var transaction = Database.CurrentTransaction ?? throw new InvalidOperationException("The search index is written inside the save's transaction.");
+        await transaction.CreateSavepointAsync("search_index", ct).ConfigureAwait(false);
+        try
         {
-            throw new InvalidOperationException($"The search index was updated for {updated} of {expected} revisions; the others weren't visible to this user.");
+            var updated = await update(rows).ConfigureAwait(false);
+            await transaction.ReleaseSavepointAsync("search_index", ct).ConfigureAwait(false);
+            return new IndexResult(updated, 0);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ProgramLimitExceeded)
+        {
+            await transaction.RollbackToSavepointAsync("search_index", ct).ConfigureAwait(false);
+            await transaction.ReleaseSavepointAsync("search_index", ct).ConfigureAwait(false);
+            if (rows.Count == 1)
+            {
+                return new IndexResult(0, 1);
+            }
+
+            var total = new IndexResult(0, 0);
+            foreach (var row in rows)
+            {
+                var one = await GuardedAsync([row], update, ct).ConfigureAwait(false);
+                total = new IndexResult(total.Updated + one.Updated, total.Skipped + one.Skipped);
+            }
+
+            return total;
         }
     }
 
+    private readonly record struct IndexResult(int Updated, int Skipped);
+
+    // Row-level security hides a row the user may not update by changing nothing, with no error. An index that silently misses rows
+    // would be a search that silently misses documents, so a short count is a bug to surface, not to ignore.
+    private static void EnsureAllIndexed(IndexResult result, int expected)
+    {
+        if (result.Updated + result.Skipped != expected)
+        {
+            throw new InvalidOperationException(
+                $"The search index was updated for {result.Updated} of {expected} revisions; the others weren't visible to this user.");
+        }
+    }
+
+    protected override Task ClearSearchIndexAsync(Guid universeId, CancellationToken ct) =>
+        Database.ExecuteSqlAsync($"""
+            UPDATE "DocumentRevisions" SET "SearchVector" = NULL WHERE "UniverseId" = {universeId} AND "SearchVector" IS NOT NULL;
+            UPDATE "NodeRevisions" SET "SearchVector" = NULL WHERE "UniverseId" = {universeId} AND "SearchVector" IS NOT NULL;
+            """, ct);
+
     protected override async Task<List<Guid>> FindDocumentRevisionsAsync(
-        Guid universeId, Core.Search.SearchTerms terms, bool currentOnly, int limit, CancellationToken ct)
+        Guid universeId, Core.Search.SearchTerms terms, bool currentOnly, int limit, int offset, CancellationToken ct)
     {
         var query = terms.ToTsQuery();
         return currentOnly
             ? await Database.SqlQuery<Guid>($"""
                 SELECT r."Id" AS "Value" FROM "DocumentRevisions" r
-                WHERE r."UniverseId" = {universeId} AND r."ValidTo" IS NULL AND r."SearchVector" @@ to_tsquery('english', {query})
-                ORDER BY ts_rank_cd(r."SearchVector", to_tsquery('english', {query})) DESC, r."Id" LIMIT {limit}
+                WHERE r."UniverseId" = {universeId} AND r."ValidTo" IS NULL AND r."SearchVector" @@ to_tsquery('simple', {query})
+                ORDER BY ts_rank_cd(r."SearchVector", to_tsquery('simple', {query})) DESC, r."Id" LIMIT {limit} OFFSET {offset}
                 """).ToListAsync(ct).ConfigureAwait(false)
             : await Database.SqlQuery<Guid>($"""
                 SELECT r."Id" AS "Value" FROM "DocumentRevisions" r
-                WHERE r."UniverseId" = {universeId} AND r."SearchVector" @@ to_tsquery('english', {query})
-                ORDER BY ts_rank_cd(r."SearchVector", to_tsquery('english', {query})) DESC, r."Id" LIMIT {limit}
+                WHERE r."UniverseId" = {universeId} AND r."SearchVector" @@ to_tsquery('simple', {query})
+                ORDER BY ts_rank_cd(r."SearchVector", to_tsquery('simple', {query})) DESC, r."Id" LIMIT {limit} OFFSET {offset}
                 """).ToListAsync(ct).ConfigureAwait(false);
     }
 
-    protected override async Task<List<Guid>> FindNodeRevisionsAsync(Guid universeId, Core.Search.SearchTerms terms, int limit, CancellationToken ct)
+    protected override async Task<List<Guid>> FindNodeRevisionsAsync(Guid universeId, Core.Search.SearchTerms terms, int limit, int offset, CancellationToken ct)
     {
         var query = terms.ToTsQuery();
         return await Database.SqlQuery<Guid>($"""
             SELECT r."Id" AS "Value" FROM "NodeRevisions" r
-            WHERE r."UniverseId" = {universeId} AND r."SearchVector" @@ to_tsquery('english', {query})
-            ORDER BY ts_rank_cd(r."SearchVector", to_tsquery('english', {query})) DESC, r."Id" LIMIT {limit}
+            WHERE r."UniverseId" = {universeId} AND r."SearchVector" @@ to_tsquery('simple', {query})
+            ORDER BY ts_rank_cd(r."SearchVector", to_tsquery('simple', {query})) DESC, r."Id" LIMIT {limit} OFFSET {offset}
             """).ToListAsync(ct).ConfigureAwait(false);
     }
 

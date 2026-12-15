@@ -21,6 +21,9 @@ public abstract class DraftManagerTests(IDatabaseProvider provider) : DataTestBa
         return (u, series, outline);
     }
 
+    /// <summary>The draft's SavedAt, which is what the draft manager shows and passes back so it acts on the draft it showed.</summary>
+    private async Task<DateTime> ShownAsync(Guid nodeId) => (await H.Documents.GetAutoSaveAsync(nodeId))!.SavedAt;
+
     [Fact]
     public async Task Each_draft_is_listed_with_its_document_owner_and_the_current_revision_F901()
     {
@@ -94,7 +97,7 @@ public abstract class DraftManagerTests(IDatabaseProvider provider) : DataTestBa
         await H.Documents.AutoSaveAsync(saved.RevisionId, "<p>Draft text with more words</p>");
         H.Tick();
 
-        var result = await H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, saved.RevisionId);
+        var result = await H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, saved.RevisionId, await ShownAsync(outline.NodeId));
 
         Assert.Equal("Draft text with more words", result.PlainText.Trim());
         Assert.Equal(5, result.WordCount);
@@ -113,11 +116,46 @@ public abstract class DraftManagerTests(IDatabaseProvider provider) : DataTestBa
         await H.Documents.SaveAsync(first.RevisionId, "<p>Saved meanwhile</p>");
         H.Tick();
         await H.Documents.AutoSaveAsync(first.RevisionId, "<p>Draft</p>"); // began from the revision before
+        var shown = await ShownAsync(outline.NodeId);
 
-        await AssertFailsAsync(DataErrorCode.Conflict, () => H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, first.RevisionId));
+        await AssertFailsAsync(DataErrorCode.Conflict, () => H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, first.RevisionId, shown));
 
         Assert.Equal("Saved meanwhile", (await H.Documents.GetAsync(outline.NodeId))!.PlainText.Trim());
         Assert.NotNull(await H.Documents.GetAutoSaveAsync(outline.NodeId)); // the draft survives a refused overwrite
+    }
+
+    [Fact]
+    public async Task Overwriting_with_a_draft_that_was_rewritten_since_it_was_shown_is_a_conflict_and_keeps_the_new_draft_F903()
+    {
+        var (_, _, outline) = await OutlineAsync();
+        var saved = await H.Documents.SaveAsync((await H.Documents.GetAsync(outline.NodeId))!.RevisionId, "<p>Saved text</p>");
+        await H.Documents.AutoSaveAsync(saved.RevisionId, "<p>Draft the page showed</p>");
+        var shown = await ShownAsync(outline.NodeId);
+        H.Tick();
+        await H.Documents.AutoSaveAsync(saved.RevisionId, "<p>Much more typed later in another tab</p>"); // autosave rewrites the one draft in place
+
+        await AssertFailsAsync(DataErrorCode.Conflict, () => H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, saved.RevisionId, shown));
+
+        Assert.Equal("Saved text", (await H.Documents.GetAsync(outline.NodeId))!.PlainText.Trim());
+        Assert.Contains("Much more typed later", (await H.Documents.GetAutoSaveAsync(outline.NodeId))!.ContentHtml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Discarding_a_draft_that_was_rewritten_since_it_was_shown_is_a_conflict_and_deletes_nothing_F90()
+    {
+        var (u, _, outline) = await OutlineAsync();
+        var current = (await H.Documents.GetAsync(outline.NodeId))!;
+        await H.Documents.AutoSaveAsync(current.RevisionId, "<p>Short</p>");
+        var shown = await ShownAsync(outline.NodeId);
+        H.Tick();
+        await H.Documents.AutoSaveAsync(current.RevisionId, "<p>Two thousand more words typed since</p>");
+
+        await AssertFailsAsync(DataErrorCode.Conflict, () => H.Documents.DiscardAutoSaveAsync(outline.NodeId, shown));
+        Assert.Single(await H.Documents.GetAutoSavesAsync(u.Id));
+
+        await H.Documents.DiscardAutoSaveAsync(outline.NodeId, await ShownAsync(outline.NodeId)); // the draft as it is now
+        Assert.Empty(await H.Documents.GetAutoSavesAsync(u.Id));
+        await AssertFailsAsync(DataErrorCode.Conflict, () => H.Documents.DiscardAutoSaveAsync(outline.NodeId, shown)); // already gone
     }
 
     [Fact]
@@ -127,11 +165,12 @@ public abstract class DraftManagerTests(IDatabaseProvider provider) : DataTestBa
         var other = await H.Nodes.CreateAsync(series.NodeId, u.Types["planningDocument"], "Other");
         var current = (await H.Documents.GetAsync(outline.NodeId))!;
 
-        await AssertFailsAsync(DataErrorCode.NotFound, () => H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, current.RevisionId)); // no draft
+        await AssertFailsAsync(DataErrorCode.NotFound, () => H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, current.RevisionId, DateTime.UnixEpoch)); // no draft
 
         await H.Documents.AutoSaveAsync(current.RevisionId, "<p>Draft</p>");
         var othersRevision = (await H.Documents.GetAsync(other.NodeId))!.RevisionId;
-        await AssertFailsAsync(DataErrorCode.NotFound, () => H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, othersRevision));
+        var shownDraft = await ShownAsync(outline.NodeId);
+        await AssertFailsAsync(DataErrorCode.NotFound, () => H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, othersRevision, shownDraft));
         Assert.Equal("", (await H.Documents.GetAsync(other.NodeId))!.PlainText.Trim()); // nothing was written to the other document
     }
 
@@ -144,8 +183,9 @@ public abstract class DraftManagerTests(IDatabaseProvider provider) : DataTestBa
         H.Tick();
         await H.Nodes.DeleteAsync(series.RevisionId);
 
-        await AssertFailsAsync(DataErrorCode.Deleted, () => H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, current.RevisionId));
-        await H.Documents.DiscardAutoSaveAsync(outline.NodeId);
+        var shownDraft = await ShownAsync(outline.NodeId);
+        await AssertFailsAsync(DataErrorCode.Deleted, () => H.Documents.OverwriteWithAutoSaveAsync(outline.NodeId, current.RevisionId, shownDraft));
+        await H.Documents.DiscardAutoSaveAsync(outline.NodeId, shownDraft);
 
         Assert.Empty(await H.Documents.GetAutoSavesAsync(u.Id));
     }

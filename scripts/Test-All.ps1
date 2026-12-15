@@ -6,12 +6,17 @@
 #>
 param(
     [string]$Configuration = "Debug",
-    [string]$Distribution = "Ubuntu-24.04"
+    [string]$Distribution = "Ubuntu-24.04",
+    [switch]$AllowSkippedPostgres
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+
+# The PostgreSQL tests are the ones that cover sharing, row-level security and the search index on the real server, so a run in which
+# they were skipped (Docker not reachable) must not look like a pass. -AllowSkippedPostgres for a machine that really has no Docker.
+if (-not $AllowSkippedPostgres) { $env:REUNION_REQUIRE_POSTGRES = "true" }
 
 Write-Host "== Build" -ForegroundColor Cyan
 dotnet build ReunionLiterary.slnx --configuration $Configuration
@@ -29,7 +34,8 @@ Get-ChildItem tests -Directory | ForEach-Object {
     $linuxPath = (wsl.exe -d $Distribution -- wslpath -a ($dll -replace '\\', '/')).Trim()
     Write-Host "-- $($_.Name)"
     # xUnit v3 test projects are executables: running the dll runs its tests.
-    wsl.exe -d $Distribution -- dotnet $linuxPath
+    if ($AllowSkippedPostgres) { wsl.exe -d $Distribution -- dotnet $linuxPath }
+    else { wsl.exe -d $Distribution -- env REUNION_REQUIRE_POSTGRES=true dotnet $linuxPath }
     if ($LASTEXITCODE -ne 0) { $failed = $true }
 }
 if ($failed) { Write-Host "Tests failed in WSL." -ForegroundColor Red; exit 1 }

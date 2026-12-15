@@ -3,7 +3,7 @@ using ReunionLiterary.Data.Tests.Infrastructure;
 
 namespace ReunionLiterary.Data.Tests;
 
-/// <summary>F-92: the historical document library, every document that ever had text, deleted or not.</summary>
+/// <summary>F-92: the historical document library, every document in the universe, deleted or not.</summary>
 public abstract class LibraryTests(IDatabaseProvider provider) : DataTestBase(provider)
 {
     public sealed class Sqlite() : LibraryTests(SqliteProvider.Instance);

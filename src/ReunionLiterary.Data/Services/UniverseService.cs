@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ReunionLiterary.Data.Access;
 using ReunionLiterary.Core.Access;
+using ReunionLiterary.Core.Search;
 using ReunionLiterary.Core.Ordering;
 using ReunionLiterary.Core.Structures;
 using ReunionLiterary.Core.Tags;
@@ -76,6 +77,7 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
             CreatedAt = now,
             CreatedBy = UserId,
             AdminLabel = name, // what server admins see (Q-12); the owner can change or clear it in the settings
+            SearchIndexVersion = SearchText.IndexVersion, // its index is written by this same save, with the current pipeline
         });
         db.ReferenceTypes.AddRange(rows.ReferenceTypes);
         db.UniverseViews.AddRange(rows.Views);

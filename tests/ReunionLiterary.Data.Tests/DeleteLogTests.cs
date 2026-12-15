@@ -54,6 +54,29 @@ public abstract class DeleteLogTests(IDatabaseProvider provider) : DataTestBase(
     }
 
     [Fact]
+    public async Task Restoring_a_deletion_that_was_replaced_by_a_newer_one_since_the_log_was_shown_is_a_conflict_F91_W10()
+    {
+        var u = await H.CreateClassicAsync();
+        var (book, chapter) = await CreateChapterAsync(u);
+        H.Tick();
+        await H.Nodes.DeleteAsync((await H.Snapshots.GetNodeAsync(book.NodeId))!.RevisionId);
+        var shown = Assert.Single(await H.Snapshots.GetDeleteActionsAsync(u.Id)); // the log as a page saw it: the book and its chapter
+        H.Tick();
+        var back = await H.Nodes.UndeleteAsync(book.NodeId);
+        H.Tick();
+        await H.Nodes.DeleteAsync((await H.Snapshots.GetNodeAsync(chapter.NodeId))!.RevisionId);
+        H.Tick();
+        await H.Nodes.DeleteAsync(back.RevisionId); // deleted again, now with a chapter that was already gone
+
+        await AssertFailsAsync(DataErrorCode.Conflict, () => H.Nodes.UndeleteAsync(book.NodeId, shown.DeletedAt));
+
+        Assert.True((await H.Snapshots.GetNodeAsync(book.NodeId))!.IsDeleted); // nothing was brought back
+        var current = (await H.Snapshots.GetDeleteActionsAsync(u.Id)).Single(a => a.NodeId == book.NodeId && !a.IsRestored);
+        var restored = await H.Nodes.UndeleteAsync(book.NodeId, current.DeletedAt); // the deletion it was shown now
+        Assert.False(restored.IsDeleted);
+    }
+
+    [Fact]
     public async Task A_restored_entry_says_when_and_stays_in_the_log_and_a_new_delete_is_a_new_entry_F91_W10()
     {
         var u = await H.CreateClassicAsync();

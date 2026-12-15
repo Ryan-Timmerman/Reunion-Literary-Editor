@@ -95,17 +95,24 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
     /// <summary>
     /// The IDs of the document revisions that match <paramref name="terms"/> in a universe, best first, at most <paramref name="limit"/>.
     /// Returns IDs only, never content (A.13 rule 3): the service loads the rows and cuts the excerpt in C#.
-    /// With <paramref name="currentOnly"/> only each document's current revision is searched.
+    /// With <paramref name="currentOnly"/> only each document's current revision is searched. <paramref name="offset"/> skips that many
+    /// matches, so a caller that filters the matches can read on until it has enough; ties are ordered by ID so the pages never overlap.
     /// </summary>
     protected internal abstract Task<List<Guid>> FindDocumentRevisionsAsync(
-        Guid universeId, Core.Search.SearchTerms terms, bool currentOnly, int limit, CancellationToken ct);
+        Guid universeId, Core.Search.SearchTerms terms, bool currentOnly, int limit, int offset, CancellationToken ct);
 
     /// <summary>
     /// Like <see cref="FindDocumentRevisionsAsync"/>, for node revisions' names and descriptions. Only revisions that changed the text
     /// are indexed, so the revision found may not be the node's current one; the service compares its text with the current revision's.
     /// </summary>
     protected internal abstract Task<List<Guid>> FindNodeRevisionsAsync(
-        Guid universeId, Core.Search.SearchTerms terms, int limit, CancellationToken ct);
+        Guid universeId, Core.Search.SearchTerms terms, int limit, int offset, CancellationToken ct);
+
+    /// <summary>
+    /// Empties a universe's search index, so it can be written again (the rebuild after a change to the index text). PostgreSQL's
+    /// vectors sit on the revision rows and are set to NULL; SQLite's are rows of its FTS5 tables and are deleted.
+    /// </summary>
+    protected internal abstract Task ClearSearchIndexAsync(Guid universeId, CancellationToken ct);
 
     /// <summary>Removes a universe's search rows if they live outside the tables that are deleted with it (SQLite's FTS5 tables).</summary>
     protected internal virtual Task DeleteSearchRowsAsync(Guid universeId, CancellationToken ct) => Task.CompletedTask;

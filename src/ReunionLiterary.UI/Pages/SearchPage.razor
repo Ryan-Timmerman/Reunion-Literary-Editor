@@ -144,6 +144,11 @@ else
     private string? _lastSearch;
     private CancellationTokenSource? _typing;
 
+    /// <summary>The search running now, so a newer question can cancel it, and the number of the latest question, so a late answer to an older one is ignored.</summary>
+    private CancellationTokenSource? _searching;
+
+    private int _searchRequest;
+
     [Parameter] public Guid UniverseId { get; set; }
 
     [SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
@@ -234,27 +239,46 @@ else
         }
 
         _error = null;
+
+        // The earlier question is over, answered or not: cancel it, and number this one so only its answer may be shown.
+        _searching?.Cancel();
+        _searching?.Dispose();
+        var number = ++_searchRequest;
         var request = _form.ToRequest(_model, _take);
         if (request is null)
         {
+            _searching = null;
+            _busy = false;
             _results = null;
             return;
         }
 
+        var searching = _searching = new CancellationTokenSource();
         _busy = true;
         try
         {
-            _results = await Search.SearchAsync(request);
-            ChooseTab();
+            var results = await Search.SearchAsync(request, searching.Token);
+            if (number == _searchRequest)
+            {
+                _results = results;
+                ChooseTab();
+            }
         }
-        catch (Exception ex) when (UiWrites.MessageFor(ex) is { } message)
+        catch (OperationCanceledException) when (number != _searchRequest)
+        {
+            // Asked again before this answered.
+        }
+        catch (Exception ex) when (number == _searchRequest && UiWrites.MessageFor(ex) is { } message)
         {
             _results = null;
             _error = message;
         }
         finally
         {
-            _busy = false;
+            if (number == _searchRequest)
+            {
+                _busy = false;
+            }
         }
     }
 
@@ -466,5 +490,7 @@ else
     {
         _typing?.Cancel();
         _typing?.Dispose();
+        _searching?.Cancel();
+        _searching?.Dispose();
     }
 }

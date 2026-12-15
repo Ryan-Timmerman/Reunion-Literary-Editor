@@ -1,6 +1,7 @@
 @page "/universe/{UniverseId:guid}/library"
 @using System.Globalization
 @using ReunionLiterary.Core.Access
+@implements IDisposable
 @inject UniverseLoader Loader
 @inject DocumentService Documents
 @inject SnapshotService Snapshots
@@ -9,7 +10,7 @@
 @inject NavigationManager Navigation
 @inject EditorTimings Timings
 
-@* The historical document library (F-92): every document that ever had text in this universe, including those whose item is
+@* The historical document library (F-92): every document in this universe, including those whose item is
    deleted (which the version history page can't open). Three panes: the documents, the chosen document's saved revisions with the
    name it had then, and a read-only view of one revision. Only the list is read up front; revisions are read when a document is
    chosen and a revision's text when it is opened (F-92.2). The filter, the selection and the revision are in the address (F-103). *@
@@ -32,7 +33,7 @@ else
     <main class="rl-library">
         <h1>Historical document library</h1>
         <p class="rl-hint">
-            Every document that ever had text in this universe: @_library.Total.ToString("N0", CultureInfo.CurrentCulture)
+            Every document in this universe, deleted ones included: @_library.Total.ToString("N0", CultureInfo.CurrentCulture)
             @(_library.Total == 1 ? "document" : "documents"), @_library.Deleted.ToString("N0", CultureInfo.CurrentCulture) deleted.
             Nothing here can be changed.
         </p>
@@ -172,6 +173,10 @@ else
     private Guid _loadedUniverse;
     private Guid? _loadedDocument;
     private CancellationTokenSource? _typing;
+    private int _request;
+
+    /// <summary>The text this page last put in the address, so its own navigation doesn't overwrite what was typed since.</summary>
+    private string _navigatedText = "";
 
     [Parameter] public Guid UniverseId { get; set; }
 
@@ -187,13 +192,22 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        // Reads can overlap (clicking from document to document); only the latest may put what it read on the page.
+        var request = ++_request;
         _problem = null;
         try
         {
             if (_library is null || _loadedUniverse != UniverseId)
             {
-                _model = await Loader.LoadAsync(UniverseId);
-                _library = new DocumentLibraryModel(_model, await Documents.GetLibraryAsync(UniverseId));
+                var model = await Loader.LoadAsync(UniverseId);
+                var library = new DocumentLibraryModel(model, await Documents.GetLibraryAsync(UniverseId));
+                if (request != _request)
+                {
+                    return;
+                }
+
+                _model = model;
+                _library = library;
                 _loadedUniverse = UniverseId;
                 _loadedDocument = null;
                 Session.CurrentUniverse = UniverseId;
@@ -206,9 +220,15 @@ else
             }
 
             _form = form;
-            _text = form.Text;
+            if (form.Text != _navigatedText)
+            {
+                // The address changed by itself (a link, Back, a refresh), not by this page's typing.
+                _text = form.Text;
+                _navigatedText = form.Text;
+            }
+
             _rows = _library.Rows(form);
-            await LoadSelectionAsync();
+            await LoadSelectionAsync(request);
         }
         catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
         {
@@ -221,9 +241,11 @@ else
     }
 
     /// <summary>The selected document's revisions (once per document) and the selected revision's text (the newest when the address names none).</summary>
-    private async Task LoadSelectionAsync()
+    private async Task LoadSelectionAsync(int request)
     {
-        if (_form.NodeId is not { } nodeId || _library!.Find(nodeId) is not { } found)
+        var form = _form;
+        var library = _library!;
+        if (form.NodeId is not { } nodeId || library.Find(nodeId) is not { } found)
         {
             _document = null;
             _revisions = [];
@@ -232,24 +254,49 @@ else
             return;
         }
 
-        if (_loadedDocument != nodeId)
+        var document = _document;
+        var revisions = _revisions;
+        var names = _names;
+        var loadedDocument = _loadedDocument;
+        var shown = _shown;
+        if (loadedDocument != nodeId)
         {
-            _document = _library.Row(found);
+            var row = library.Row(found);
             var saved = await Documents.GetRevisionsAsync(nodeId);
-            _revisions = DocumentLibraryModel.Revisions(saved, await Snapshots.GetHistoryAsync(nodeId));
-            _names = await Users.GetDisplayNamesAsync(saved.Select(r => r.EditedBy));
-            _loadedDocument = nodeId;
-            _shown = null;
+            var all = DocumentLibraryModel.Revisions(saved, await Snapshots.GetHistoryAsync(nodeId));
+            var editors = await Users.GetDisplayNamesAsync(saved.Select(r => r.EditedBy));
+            if (request != _request)
+            {
+                return;
+            }
+
+            document = row;
+            revisions = all;
+            names = editors;
+            loadedDocument = nodeId;
+            shown = null;
         }
 
-        var wanted = _form.RevisionId is { } id && _revisions.Any(r => r.Info.RevisionId == id) ? id : _revisions.FirstOrDefault()?.Info.RevisionId;
-        if (wanted is { } revisionId && _shown?.RevisionId != revisionId)
+        var wanted = form.RevisionId is { } id && revisions.Any(r => r.Info.RevisionId == id) ? id : revisions.FirstOrDefault()?.Info.RevisionId;
+        if (wanted is { } revisionId && shown?.RevisionId != revisionId)
         {
-            _shown = await Documents.GetRevisionAsync(revisionId);
+            var text = await Documents.GetRevisionAsync(revisionId);
+            if (request != _request)
+            {
+                return;
+            }
+
+            shown = text;
         }
+
+        _document = document;
+        _revisions = revisions;
+        _names = names;
+        _loadedDocument = loadedDocument;
+        _shown = shown;
 
         // Keep the address naming what is shown, so a refresh or a copied link opens the same revision.
-        if (wanted != _form.RevisionId && wanted is not null)
+        if (wanted != form.RevisionId && wanted is not null)
         {
             _form = _form.WithRevision(wanted);
         }
@@ -257,7 +304,11 @@ else
 
     private void OnSort(ChangeEventArgs e) => Go(_form with { Sort = e.Value?.ToString() == "name" ? LibrarySort.Name : LibrarySort.Recent });
 
-    private void Go(LibraryForm form) => Navigation.NavigateTo(form.WithDocument(_form.NodeId).WithRevision(_form.RevisionId).ToUrl(UniverseId), replace: true);
+    private void Go(LibraryForm form)
+    {
+        _navigatedText = form.Text;
+        Navigation.NavigateTo(form.WithDocument(_form.NodeId).WithRevision(_form.RevisionId).ToUrl(UniverseId), replace: true);
+    }
 
     /// <summary>The list follows the typing a moment after the last key (as search does), as a replacing navigation so Back isn't a key per step.</summary>
     private async Task OnTextInput(ChangeEventArgs e)
@@ -276,5 +327,11 @@ else
         }
 
         Go(_form with { Text = _text.Trim() });
+    }
+
+    public void Dispose()
+    {
+        _typing?.Cancel();
+        _typing?.Dispose();
     }
 }

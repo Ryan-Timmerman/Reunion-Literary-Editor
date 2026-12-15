@@ -97,7 +97,12 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         next.TagStroke = edit.Tag.Stroke;
         next.TagBackground = edit.Tag.Background;
         db.NodeRevisions.Add(next);
-        QueueSearch(db, next, edit.Name, edit.Description);
+        // Only a change of name or description is a new searchable version: a tag or colour edit repeats the text (A.8).
+        if (edit.Name != Unprotect(current.UniverseId, current.Name) || edit.Description != Unprotect(current.UniverseId, current.Description))
+        {
+            QueueSearch(db, next, edit.Name, edit.Description);
+        }
+
         await SaveAsync(db, ct).ConfigureAwait(false);
         await FlushSearchAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -220,9 +225,11 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
     /// <summary>
     /// Restores a deleted node, with the descendants that were deleted together with it
     /// (same tombstone timestamp), under its old parent (A.4 "Undelete", W-10). References are
-    /// not restored. The parent must not be deleted.
+    /// not restored. The parent must not be deleted. <paramref name="expectedDeletedAt"/> is the <see cref="DeleteAction.DeletedAt"/> of the
+    /// deletion the caller was shown (the delete log): if the node was restored and deleted again since, with other contents, this fails with
+    /// <see cref="DataErrorCode.Conflict"/> rather than bringing back a different deletion than the one described.
     /// </summary>
-    public async Task<NodeSnapshot> UndeleteAsync(Guid nodeId, CancellationToken ct = default)
+    public async Task<NodeSnapshot> UndeleteAsync(Guid nodeId, DateTime? expectedDeletedAt = null, CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         var node = await FindNodeAsync(db, nodeId, ct).ConfigureAwait(false);
@@ -234,6 +241,11 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         if (!tombstone.IsDeleted)
         {
             throw new DataException(DataErrorCode.Invalid, "The node isn't deleted.");
+        }
+
+        if (expectedDeletedAt is { } shown && tombstone.ValidFrom.Ticks != shown.Ticks)
+        {
+            throw new DataException(DataErrorCode.Conflict, "This was deleted again since the log was shown. Reload the log and look at what is in it now.");
         }
 
         if (tombstone.ParentNodeId is { } parentId)

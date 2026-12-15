@@ -2,12 +2,14 @@
 @using System.Globalization
 @using ReunionLiterary.Core.Access
 @using ReunionLiterary.Core.Structures
+@using ReunionLiterary.Core.Time
 @inject UniverseLoader Loader
 @inject SnapshotService Snapshots
 @inject DocumentService Documents
 @inject ReferenceService References
 @inject SessionState Session
 @inject NavigationManager Navigation
+@inject TimeProvider Clock
 
 @* The time-travel view (F-108, Q-06): the universe as it was at any moment, read-only. A secondary tool (Tools menu), not a view: the
    moment, the view and the item are all in the address (F-103). The page reads the universe at that time (UniverseLoader, which marks
@@ -192,6 +194,7 @@ else
     private Guid _loadedUniverse;
     private DateTime? _loadedAt;
     private (DateTime At, Guid? Node)? _loadedDetail;
+    private int _request;
 
     [Parameter] public Guid UniverseId { get; set; }
 
@@ -205,39 +208,57 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        // The address can change while a read is still running (stepping through dates, clicking through items). Everything a read
+        // finds goes into locals, and only the latest read may put it on the page, so a slow answer to an earlier address can't be
+        // drawn under a later one.
+        var request = ++_request;
         _problem = null;
         try
         {
             if (_timeline is null || _loadedUniverse != UniverseId)
             {
-                _timeline = new EditTimeline(await Snapshots.GetEditTimelineAsync(UniverseId));
+                var timeline = new EditTimeline(await Snapshots.GetEditTimelineAsync(UniverseId));
+                if (request != _request)
+                {
+                    return;
+                }
+
+                _timeline = timeline;
                 _loadedUniverse = UniverseId;
                 _loadedAt = null;
                 _model = null;
             }
 
             var asked = AsOfForm.FromQuery(At, ViewKey, NodeId);
-            var wanted = asked.At ?? _timeline.Last ?? DateTime.UtcNow;
+            var wanted = asked.At ?? _timeline.Last ?? UtcTime.Now(Clock);
             var effective = _timeline.Clamp(wanted);
             _notice = effective != wanted && asked.At is not null
                 ? effective == _timeline.First
                     ? $"Nothing existed before {Formats.LocalDateTime(effective)}, so this shows the start."
                     : $"Nothing changed after {Formats.LocalDateTime(effective)}, so this is the latest state."
                 : null;
-            _form = asked with { At = effective };
+            var form = asked with { At = effective };
 
             if (_model is null || _loadedAt != effective)
             {
-                _model = await Loader.LoadAsync(UniverseId, effective);
-                _words = await Documents.GetWordCountsAsync(UniverseId, effective);
-                _wordTotal = _words.Where(w => _model.Node(w.Key) is not null).Sum(w => w.Value);
+                var model = await Loader.LoadAsync(UniverseId, effective);
+                var words = await Documents.GetWordCountsAsync(UniverseId, effective);
+                if (request != _request)
+                {
+                    return;
+                }
+
+                _model = model;
+                _words = words;
+                _wordTotal = words.Where(w => model.Node(w.Key) is not null).Sum(w => w.Value);
                 _loadedAt = effective;
                 _loadedDetail = null;
                 Session.CurrentUniverse = UniverseId;
             }
 
-            _view = _form.ViewKey is { } key && _model.View(key) is { } found ? found : _model.Views.FirstOrDefault();
-            await LoadDetailAsync(effective);
+            _form = form;
+            _view = form.ViewKey is { } key && _model.View(key) is { } found ? found : _model.Views.FirstOrDefault();
+            await LoadDetailAsync(effective, request);
         }
         catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
         {
@@ -250,64 +271,74 @@ else
     }
 
     /// <summary>The selected item's documents and links as of the moment, and whether it still exists today.</summary>
-    private async Task LoadDetailAsync(DateTime at)
+    private async Task LoadDetailAsync(DateTime at, int request)
     {
-        if (_loadedDetail == (at, _form.NodeId))
+        var form = _form;
+        var model = _model!;
+        if (_loadedDetail == (at, form.NodeId))
         {
             return;
         }
 
-        _loadedDetail = (at, _form.NodeId);
-        _documents = [];
-        _links = [];
-        _stillExists = null;
-        _selected = _form.NodeId is { } id ? _model!.Node(id) : null;
-        _missing = _form.NodeId is not null && _selected is null;
-        if (_selected is null)
+        var selected = form.NodeId is { } id ? model.Node(id) : null;
+        var documents = new List<(NodeSnapshot Node, DocumentSnapshot? Document)>();
+        var links = new List<LinkRow>();
+        bool? stillExists = null;
+        if (selected is not null)
+        {
+            var documentNodes = new List<NodeSnapshot>();
+            if (model.TypeOf(selected).HasDocument)
+            {
+                documentNodes.Add(selected);
+            }
+
+            documentNodes.AddRange(model.ChildrenShown(selected, ChildDisplay.EditButton));
+            documentNodes.AddRange(model.ChildrenShown(selected, ChildDisplay.DocumentsPanel));
+            foreach (var node in documentNodes)
+            {
+                documents.Add((node, await Documents.GetAsync(node.NodeId, at)));
+            }
+
+            foreach (var reference in await References.GetOutgoingAsync(selected.NodeId, at))
+            {
+                AddLink(links, model, form, reference.TargetNodeId, reference.ReferenceTypeId, forward: true);
+            }
+
+            foreach (var reference in await References.GetIncomingAsync(selected.NodeId, at))
+            {
+                AddLink(links, model, form, reference.SourceNodeId, reference.ReferenceTypeId, forward: false);
+            }
+
+            var now = await Snapshots.GetNodeAsync(selected.NodeId);
+            stillExists = now is { IsDeleted: false };
+        }
+
+        if (request != _request)
         {
             return;
         }
 
-        var documentNodes = new List<NodeSnapshot>();
-        if (_model!.TypeOf(_selected).HasDocument)
-        {
-            documentNodes.Add(_selected);
-        }
-
-        documentNodes.AddRange(_model.ChildrenShown(_selected, ChildDisplay.EditButton));
-        documentNodes.AddRange(_model.ChildrenShown(_selected, ChildDisplay.DocumentsPanel));
-        foreach (var node in documentNodes)
-        {
-            _documents.Add((node, await Documents.GetAsync(node.NodeId, at)));
-        }
-
-        foreach (var reference in await References.GetOutgoingAsync(_selected.NodeId, at))
-        {
-            AddLink(reference.TargetNodeId, reference.ReferenceTypeId, forward: true);
-        }
-
-        foreach (var reference in await References.GetIncomingAsync(_selected.NodeId, at))
-        {
-            AddLink(reference.SourceNodeId, reference.ReferenceTypeId, forward: false);
-        }
-
-        var now = await Snapshots.GetNodeAsync(_selected.NodeId);
-        _stillExists = now is { IsDeleted: false };
+        _selected = selected;
+        _missing = form.NodeId is not null && selected is null;
+        _documents = documents;
+        _links = links;
+        _stillExists = stillExists;
+        _loadedDetail = (at, form.NodeId);
     }
 
-    private void AddLink(Guid otherNodeId, Guid referenceTypeId, bool forward)
+    private void AddLink(List<LinkRow> links, UniverseModel model, AsOfForm form, Guid otherNodeId, Guid referenceTypeId, bool forward)
     {
-        if (_model!.Node(otherNodeId) is not { } other)
+        if (model.Node(otherNodeId) is not { } other)
         {
             return;
         }
 
-        var type = _model.Structure.ReferenceTypes.FirstOrDefault(t => t.Id == referenceTypeId);
-        var view = _model.ViewOf(other);
-        _links.Add(new LinkRow(
+        var type = model.Structure.ReferenceTypes.FirstOrDefault(t => t.Id == referenceTypeId);
+        var view = model.ViewOf(other);
+        links.Add(new LinkRow(
             forward ? type?.ForwardLabel ?? "links to" : type?.ReverseLabel ?? "linked from",
             other.Name,
-            (view is null ? _form : _form.WithView(view.Key)).WithNode(other.NodeId).ToUrl(UniverseId)));
+            (view is null ? form : form.WithView(view.Key)).WithNode(other.NodeId).ToUrl(UniverseId)));
     }
 
     /// <summary>Where the item was: its view, then each ancestor, every step staying in this page at this time.</summary>

@@ -40,6 +40,7 @@ public static class DataServiceCollectionExtensions
         services.TryAddScoped<SettingsService>();
         services.TryAddScoped<SnapshotService>();
         services.TryAddScoped<SearchService>();
+        services.TryAddScoped<SearchIndexService>();
         services.TryAddScoped<PreferenceService>();
         services.TryAddScoped<ImportService>();
         services.TryAddScoped<SharingService>();

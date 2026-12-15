@@ -213,7 +213,10 @@ public sealed class ImportService(DataServiceDependencies deps, UniverseService 
                     EditedBy = userId,
                 };
                 db.NodeRevisions.Add(added);
-                ImportService.QueueSearch(db, added, revision.Name, revision.Description);
+                if (i == 0 || revision.Name != node.Revisions[i - 1].Name || revision.Description != node.Revisions[i - 1].Description)
+                {
+                    ImportService.QueueSearch(db, added, revision.Name, revision.Description); // only a change of text is a version (A.8)
+                }
             }
 
             if (!type.HasDocument)

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using ReunionLiterary.Core.Access;
+using ReunionLiterary.Core.Search;
 using ReunionLiterary.Core.Tags;
 using ReunionLiterary.Core.Time;
 using ReunionLiterary.Data.Entities;
@@ -45,18 +46,12 @@ public abstract class DataServiceBase(DataServiceDependencies deps)
     protected static Task LockAudienceAsync(ReunionDbContext db, Guid? audienceId, CancellationToken ct) => db.LockAudienceAsync(audienceId, ct);
 
     /// <summary>
-    /// The most characters of one document's text that go into the search index. A PostgreSQL <c>tsvector</c> holds at most 1 MB, and
-    /// nothing a person would write in one document comes close to it; text past this isn't searchable.
-    /// </summary>
-    internal const int MaxIndexedChars = 400_000;
-
-    /// <summary>
     /// Queues a new document revision's text for the search index (A.8). Takes the plain text, which the caller has before it
-    /// protects it (A.13 rule 4). Nothing is written until <see cref="FlushSearchAsync"/>.
+    /// protects it (A.13 rule 4), and queues what <see cref="SearchText.IndexText"/> makes of it: its words and their stems, cut at
+    /// <see cref="SearchText.MaxIndexBytes"/> so the index row always fits. Nothing is written until <see cref="FlushSearchAsync"/>.
     /// </summary>
     protected static void QueueSearch(ReunionDbContext db, DocumentRevision revision, string plainText) =>
-        db.PendingSearch.Documents.Add(new DocumentIndexRow(
-            revision.Id, revision.NodeId, revision.UniverseId, plainText.Length > MaxIndexedChars ? plainText[..MaxIndexedChars] : plainText));
+        db.PendingSearch.Documents.Add(new DocumentIndexRow(revision.Id, revision.NodeId, revision.UniverseId, SearchText.IndexText(plainText)));
 
     /// <summary>
     /// Queues a node revision's name and description for the search index (A.8). Only revisions that change the name or description
@@ -64,7 +59,7 @@ public abstract class DataServiceBase(DataServiceDependencies deps)
     /// current one (<see cref="SearchService"/>).
     /// </summary>
     protected static void QueueSearch(ReunionDbContext db, NodeRevision revision, string name, string description) =>
-        db.PendingSearch.Nodes.Add(new NodeIndexRow(revision.Id, revision.NodeId, revision.UniverseId, name, description));
+        db.PendingSearch.Nodes.Add(new NodeIndexRow(revision.Id, revision.NodeId, revision.UniverseId, SearchText.IndexText(name), SearchText.IndexText(description)));
 
     /// <summary>
     /// Writes the queued search rows, for the universes that allow search (A.13 rule 9). Call it last in the operation, right before
