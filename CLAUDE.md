@@ -34,8 +34,9 @@ Windows, Android and Linux.
   failures into messages); preference writes are best-effort (`TrySetPreferenceAsync`).
 - Themes: colors in `reunion.css` come from per-theme variables (`--rl-*`), never fixed values; `MainLayout` draws the
   stylesheets (hosts' pages don't link them).
-- No JavaScript files: layout is CSS media queries (`RadzenMediaQuery` tells C# which layout shows); drag-drop is
-  pointer events in C#; the only interop of ours is `history.back`. Keyboard shortcuts come from the
+- Almost no JavaScript, to keep the code in C# where the developer can read and debug it: layout is CSS media queries (`RadzenMediaQuery` tells C# which layout shows); drag-drop is
+  pointer events in C#; our interop is `history.back` and `UI/wwwroot/export.js` (two functions: a browser download and a rich clipboard copy, which can't be done without script;
+  loaded on demand, so a missing script only loses exports). The rule is about readability, not a ban: if script is genuinely the best answer, ask first, then add a small maintained file. Keyboard shortcuts come from the
   `Toolbelt.Blazor.HotKeys2` NuGet package (its own script; always wrapped so a missing script only loses shortcuts).
 - `ReunionLiterary.Server` is ASP.NET Identity (its own `ReunionIdentityDbContext`, migrations and history table, added with
   `dotnet ef migrations add <Name> --project src/ReunionLiterary.Server --context ReunionIdentityDbContext --output-dir Accounts/Migrations`),
@@ -48,7 +49,9 @@ Windows, Android and Linux.
   read-only universe is `UniverseModel.CanWrite`.
 - Documents: every "open this document" control is a `DocumentLink`, which asks `IDocumentOpener` (web: a real
   `<a target="_blank">`, never `window.open`; local hosts: in place). Document pages save explicitly through
-  `DocumentService` (optimistic check), keep a draft meanwhile, and are capped at `DocumentMetrics.MaxHtmlLength`.- `ReunionLiterary.Html` holds `DocumentHtmlCleaner`, the one HTML pipeline (F-41.3): every host registers it as
+  `DocumentService` (optimistic check), keep a draft meanwhile, and are capped at `DocumentMetrics.MaxHtmlLength`.
+- Exports and statistics: the manuscript (structure from `ManuscriptRole`, F-17.4 typography, plain text and HTML) is built in `Core.Manuscripts`; `ReunionLiterary.Export` only writes the `.docx`. Statistics and daily counts (`Core.Statistics`) add up stored word counts and replay history in C# (never count text, R-13). Files reach the user through `IFileSaver` (web: browser download; local apps: the Downloads folder) and `IRichClipboard`. Any CSV cell that is text goes through `Csv.Text` (it defuses spreadsheet formulas in names).
+- `ReunionLiterary.Html` holds `DocumentHtmlCleaner`, the one HTML pipeline (F-41.3): every host registers it as
   `IHtmlCleaner`. `ReunionLiterary.Cli` is the `reunion` tool (`reunion import <file>`, Appendix B).
 - SQLite comes from `SQLite3MC.PCLRaw.bundle` (with `Microsoft.EntityFrameworkCore.Sqlite.Core`) everywhere; don't
   add `Microsoft.EntityFrameworkCore.Sqlite` or another SQLitePCLRaw bundle, they conflict in one process.

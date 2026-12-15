@@ -1,0 +1,251 @@
+@page "/universe/{UniverseId:guid}/stats"
+@using ReunionLiterary.Core.Access
+@using ReunionLiterary.Core.Statistics
+@using ReunionLiterary.Core.Text
+@inject UniverseLoader Loader
+@inject StatisticsService Statistics
+@inject DailyCountsService DailyCounts
+@inject IFileSaver Saver
+@inject SessionState Session
+
+@* Statistics (F-80, F-18.1): the whole universe, or one element and everything below it with ?node=. All the adding up is in Core
+   (StatisticsCalculator); this page shows it, as of a past date with ?at= (F-108). "Export daily counts" (F-81, F-18.2) gives a CSV
+   with a row per day with edits, days in the viewer's time zone. *@
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else if (_model is null || _assumptions is null)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <PageTitle>Statistics · @_model.Universe.Name</PageTitle>
+    <UniverseTopBar Model="_model" ActiveTool="stats" />
+    <main class="rl-stats">
+        @if (_element is { } element)
+        {
+            <h1>Statistics: @element.Name</h1>
+            <p class="rl-hint">
+                Everything in this @element.TypeName.ToLowerInvariant() and below it@(_at is null ? "" : " as it was then").
+                <a class="rl-link" href="@UniverseUrl">Statistics for the whole universe</a>
+            </p>
+            <dl class="rl-stats-cards">
+                <div><dt>Story text</dt><dd>@Formats.Words(element.StoryWords)</dd></div>
+                <div><dt>Pages</dt><dd>@DocumentMetrics.FormatPages(DocumentMetrics.Pages(element.StoryWords, _assumptions.WordsPerPage))</dd></div>
+                <div><dt>Read time</dt><dd>@DocumentMetrics.ReadTime(element.StoryWords, _assumptions.WordsPerMinute)</dd></div>
+                <div><dt>Planning documents</dt><dd>@Formats.Words(element.PlanWords)</dd></div>
+                <div><dt>Documents</dt><dd>@element.Documents.ToString("N0")</dd></div>
+            </dl>
+            <p>
+                <RadzenButton Text="Export daily counts (CSV)" Icon="download" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                              Disabled="_busy" Click="ExportDailyAsync" />
+                @if (_exportMessage is not null)
+                {
+                    <span class="@(_exportFailed ? "rl-error" : "rl-hint")" role="@(_exportFailed ? "alert" : "status")">@_exportMessage</span>
+                }
+            </p>
+            <h2>Over time</h2>
+            <DailyCountsChart Model="_model" NodeId="element.NodeId" At="_at" />
+
+            @if (element.Children.Count > 0)
+            {
+                <h2>Inside it</h2>
+                <StatisticsHeader />
+                <StatisticsTree Nodes="element.Children" Assumptions="_assumptions" Url="ElementUrl" />
+            }
+        }
+        else if (_universe is { } stats)
+        {
+            <h1>Statistics</h1>
+            @if (_at is { } at)
+            {
+                <p class="rl-hint">As it was on @Formats.LocalDateTime(at, Session.TimeZone). <a class="rl-link" href="@UniverseUrl">Show it now</a></p>
+            }
+
+            <dl class="rl-stats-cards">
+                <div><dt>Story text</dt><dd>@Formats.Words(stats.StoryWords)</dd></div>
+                <div><dt>Pages</dt><dd>@DocumentMetrics.FormatPages(DocumentMetrics.Pages(stats.StoryWords, _assumptions.WordsPerPage))</dd></div>
+                <div><dt>Read time</dt><dd>@DocumentMetrics.ReadTime(stats.StoryWords, _assumptions.WordsPerMinute)</dd></div>
+                <div><dt>All documents</dt><dd>@Formats.Words(stats.TotalWords)</dd></div>
+                <div><dt>Documents</dt><dd>@stats.TotalDocuments.ToString("N0")</dd></div>
+            </dl>
+
+            <p>
+                <RadzenButton Text="Export daily counts (CSV)" Icon="download" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                              Disabled="_busy" Click="ExportDailyAsync" />
+                @if (_exportMessage is not null)
+                {
+                    <span class="@(_exportFailed ? "rl-error" : "rl-hint")" role="@(_exportFailed ? "alert" : "status")">@_exportMessage</span>
+                }
+            </p>
+
+            <h2>Over time</h2>
+            <DailyCountsChart Model="_model" At="_at" />
+
+            @if (stats.Story.Count > 0)
+            {
+                <h2>The story</h2>
+                <StatisticsHeader />
+                <StatisticsTree Nodes="stats.Story" Assumptions="_assumptions" Url="ElementUrl" />
+            }
+
+            <h2>Where the words are</h2>
+            @if (stats.Shares.Count == 0)
+            {
+                <p class="rl-hint">There are no documents yet.</p>
+            }
+            else
+            {
+                <table class="rl-stats-table">
+                    <thead><tr><th>Part</th><th>Documents</th><th>Words</th><th>Share</th></tr></thead>
+                    <tbody>
+                        @foreach (var share in stats.Shares)
+                        {
+                            <tr>
+                                <td>@share.Label</td>
+                                <td>@share.Documents.ToString("N0")</td>
+                                <td>@DocumentMetrics.FormatWords(share.Words)</td>
+                                <td>@Percent(share.Words, stats.TotalWords)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
+            <h2>By type</h2>
+            <table class="rl-stats-table">
+                <thead><tr><th>Type</th><th>Nodes</th><th>Documents</th><th>Words</th></tr></thead>
+                <tbody>
+                    @foreach (var row in stats.Types)
+                    {
+                        <tr>
+                            <td><span class="rl-stats-dot" style="background:@row.ColorHex" aria-hidden="true"></span> @row.PluralName</td>
+                            <td>@row.Nodes.ToString("N0")</td>
+                            <td>@row.Documents.ToString("N0")</td>
+                            <td>@DocumentMetrics.FormatWords(row.Words)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <h2>Assumptions</h2>
+            <ul class="rl-hint">
+                <li>A typical book is @_assumptions.TypicalBookLength.ToString("N0") words; this story text is @Percent(stats.StoryWords, _assumptions.TypicalBookLength) of one.</li>
+                <li>A page is @_assumptions.WordsPerPage.ToString("N0") words.</li>
+                <li>Reading speed is @_assumptions.WordsPerMinute.ToString("N0") words a minute.</li>
+            </ul>
+            <p class="rl-hint">Change these in the universe's settings.</p>
+        }
+    </main>
+}
+
+@code {
+    private UniverseModel? _model;
+    private UniverseStatistics? _universe;
+    private StatisticsNode? _element;
+    private StatisticsAssumptions? _assumptions;
+    private DateTime? _at;
+    private string? _problem;
+    private string? _loadedKey;
+    private bool _busy;
+    private bool _exportFailed;
+    private string? _exportMessage;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    /// <summary>An element to show instead of the whole universe (F-18.1).</summary>
+    [SupplyParameterFromQuery(Name = "node")] public Guid? NodeId { get; set; }
+
+    /// <summary>A past time (UTC, ISO 8601, as the as-of page writes it), shown instead of now (F-108).</summary>
+    [SupplyParameterFromQuery(Name = "at")] public string? At { get; set; }
+
+    private string UniverseUrl => $"universe/{UniverseId:D}/stats" + (At is null ? "" : $"?at={Uri.EscapeDataString(At)}");
+
+    private string ElementUrl(StatisticsNode node) => $"universe/{UniverseId:D}/stats?node={node.NodeId:D}" + (At is null ? "" : $"&at={Uri.EscapeDataString(At)}");
+
+    private static string Percent(int part, int whole) => whole == 0 ? "0%" : (part / (double)whole).ToString("0.#%", System.Globalization.CultureInfo.CurrentCulture);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{UniverseId}|{NodeId}|{At}";
+        if (key == _loadedKey)
+        {
+            return;
+        }
+
+        _loadedKey = key;
+        _problem = null;
+        try
+        {
+            _at = ParseAt(At);
+            _model = await Loader.LoadAsync(UniverseId, _at);
+            Session.CurrentUniverse = UniverseId;
+            _element = null;
+            _universe = null;
+            if (NodeId is { } nodeId)
+            {
+                var result = await Statistics.GetElementAsync(UniverseId, nodeId, _at);
+                _element = result.Node;
+                _assumptions = result.Assumptions;
+            }
+            else
+            {
+                var result = await Statistics.GetUniverseAsync(UniverseId, _at);
+                _universe = result.Statistics;
+                _assumptions = result.Assumptions;
+            }
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            _problem = NodeId is null ? "This universe doesn't exist, or it was deleted." : "That element doesn't exist (at that time).";
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            _problem = "You don't have access to this universe.";
+        }
+    }
+
+    /// <summary>Writes the daily counts of the universe, or of the element shown, as a CSV file (F-81, F-18.2).</summary>
+    private async Task ExportDailyAsync()
+    {
+        _busy = true;
+        _exportFailed = false;
+        _exportMessage = "Counting every day…";
+        try
+        {
+            var table = _element is { } element
+                ? await DailyCounts.GetElementAsync(UniverseId, element.NodeId, Session.TimeZone, _at)
+                : await DailyCounts.GetUniverseAsync(UniverseId, Session.TimeZone, _at);
+            var title = _element?.Name ?? _model!.Universe.Name;
+            var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(table.ToCsv())).ToArray(); // the BOM tells Excel it is UTF-8
+            _exportMessage = await Saver.SaveAsync(ExportFileNames.For($"{title} daily counts", ".csv"), "text/csv", bytes);
+        }
+        catch (DataException ex)
+        {
+            _exportFailed = true;
+            _exportMessage = ex.Message;
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            _exportFailed = true;
+            _exportMessage = "You don't have access to this universe.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            _exportFailed = true;
+            _exportMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static DateTime? ParseAt(string? text) => AsOfForm.FromQuery(text, null, null).At;
+}

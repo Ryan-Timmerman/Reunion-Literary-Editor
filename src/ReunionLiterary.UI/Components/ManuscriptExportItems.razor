@@ -1,0 +1,71 @@
+@using ReunionLiterary.Core.Access
+@using ReunionLiterary.Core.Manuscripts
+@using ReunionLiterary.Export
+@inject ExportService Exports
+@inject IFileSaver Saver
+@inject IRichClipboard Clipboard
+
+@* Menu items that export a manuscript (F-17): a Word document, or the formatted text on the clipboard to paste into a word
+   processor (F-17.5). The manuscript is built in Core from the structure's manuscript roles; this only asks for it and hands it over. *@
+<button type="button" class="rl-menu-item" disabled="@_busy" @onclick="SaveDocxAsync">Export manuscript (.docx)</button>
+<button type="button" class="rl-menu-item" disabled="@_busy" @onclick="CopyAsync">Copy manuscript for a word processor</button>
+@if (_message is not null)
+{
+    <p class="@(_failed ? "rl-error" : "rl-hint") rl-menu-note" role="@(_failed ? "alert" : "status")">@_message</p>
+}
+
+@code {
+    private bool _busy;
+    private bool _failed;
+    private string? _message;
+
+    /// <summary>The manuscript's root: a node whose type has the manuscript role.</summary>
+    [Parameter, EditorRequired] public Guid NodeId { get; set; }
+
+    private Task SaveDocxAsync() => RunAsync(async manuscript =>
+    {
+        var name = ExportFileNames.For(manuscript.Title, ".docx");
+        return await Saver.SaveAsync(name, ManuscriptDocx.ContentType, ManuscriptDocx.ToBytes(manuscript));
+    });
+
+    private Task CopyAsync() => RunAsync(async manuscript =>
+    {
+        var copied = await Clipboard.CopyAsync(ManuscriptRenderer.ToPlainText(manuscript), ManuscriptRenderer.ToHtml(manuscript));
+        return copied
+            ? "Copied. Paste it into your word processor."
+            : throw new InvalidOperationException("The browser wouldn't copy it. Copying needs a secure (HTTPS or localhost) connection and permission to use the clipboard; export the .docx instead.");
+    });
+
+    private async Task RunAsync(Func<Manuscript, Task<string>> deliver)
+    {
+        _busy = true;
+        _failed = false;
+        _message = "Preparing the manuscript…";
+        try
+        {
+            _message = await deliver(await Exports.BuildManuscriptAsync(NodeId));
+        }
+        catch (DataException ex)
+        {
+            Fail(ex.Message);
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            Fail("You don't have access to this universe.");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            Fail(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Fail(string message)
+    {
+        _failed = true;
+        _message = message;
+    }
+}

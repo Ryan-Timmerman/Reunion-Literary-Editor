@@ -1,0 +1,56 @@
+@using ReunionLiterary.Core.Statistics
+@using ReunionLiterary.Core.Text
+@using ReunionLiterary.Data.Services
+
+@* A collapsible list of elements with their words, pages and read time (F-80.1). Native <details>, so it needs no script. *@
+<ul class="rl-stats-tree">
+    @foreach (var node in Nodes)
+    {
+        <li>
+            @if (node.Children.Count > 0)
+            {
+                <details open="@(Depth < OpenDepth)">
+                    <summary>@Row(node)</summary>
+                    <StatisticsTree Nodes="node.Children" Assumptions="Assumptions" OpenDepth="OpenDepth" Depth="Depth + 1" Url="Url" />
+                </details>
+            }
+            else
+            {
+                <div class="rl-stats-leaf">@Row(node)</div>
+            }
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<StatisticsNode> Nodes { get; set; } = [];
+
+    [Parameter, EditorRequired] public StatisticsAssumptions Assumptions { get; set; } = new(DocumentMetrics.DefaultWordsPerPage, DocumentMetrics.DefaultWordsPerMinute, StatisticsAssumptions.DefaultTypicalBookLength);
+
+    /// <summary>Levels that start open.</summary>
+    [Parameter] public int OpenDepth { get; set; } = 2;
+
+    [Parameter] public int Depth { get; set; }
+
+    /// <summary>The address of an element's own statistics.</summary>
+    [Parameter] public Func<StatisticsNode, string>? Url { get; set; }
+
+    private RenderFragment Row(StatisticsNode node) => @<span class="rl-stats-row">
+        <span class="rl-stats-name">
+            <span class="rl-stats-dot" style="background:@node.ColorHex" aria-hidden="true"></span>
+            <span class="rl-crumb-type">@node.TypeName</span>
+            @if (Url is not null)
+            {
+                <a class="rl-link" href="@Url(node)">@node.Name</a>
+            }
+            else
+            {
+                @node.Name
+            }
+        </span>
+        <span class="rl-stats-num" title="Words in story text">@DocumentMetrics.FormatWords(node.StoryWords)</span>
+        <span class="rl-stats-num" title="Words in planning documents">@DocumentMetrics.FormatWords(node.PlanWords)</span>
+        <span class="rl-stats-num">@DocumentMetrics.FormatPages(DocumentMetrics.Pages(node.StoryWords, Assumptions.WordsPerPage))</span>
+        <span class="rl-stats-num">@DocumentMetrics.ReadTime(node.StoryWords, Assumptions.WordsPerMinute)</span>
+    </span>;
+}

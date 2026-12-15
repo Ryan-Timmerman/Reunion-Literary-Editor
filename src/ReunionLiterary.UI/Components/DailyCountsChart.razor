@@ -1,0 +1,216 @@
+@using ReunionLiterary.Core.Access
+@using ReunionLiterary.Core.Statistics
+@inject DailyCountsService DailyCounts
+@inject SessionState Session
+
+@* The daily counts as charts (F-18.2, F-81). What to draw is decided in C# by DailyChart (Core); this only draws it with Radzen charts.
+   Words and node counts are on separate scales, so they get separate charts. *@
+@if (_failed is not null)
+{
+    <p class="rl-error" role="alert">@_failed</p>
+}
+else if (_table is null)
+{
+    <p class="rl-hint">Counting every day…</p>
+}
+else if (_table.Rows.Count == 0)
+{
+    <p class="rl-hint">Nothing has been written yet, so there is no history to chart.</p>
+}
+else
+{
+    <div class="rl-daily">
+        <p class="rl-hint">
+            @_table.Rows.Count.ToString("N0") @(_table.Rows.Count == 1 ? "day" : "days") with changes, from
+            @Formats.Date(_table.Rows[0].Day) to @Formats.Date(_table.Rows[^1].Day)@(_table.Rows.Count > DailyChart.MaxDays ? ", grouped by week" : "").
+        </p>
+        @if (_words.Count > 0)
+        {
+            <div class="rl-daily-head">
+                <h3>Words</h3>
+                <span class="rl-daily-modes" role="group" aria-label="What to show">
+                    <RadzenButton Text="Total" Size="ButtonSize.Small" ButtonStyle="@(_mode == DailyChartMode.Total ? ButtonStyle.Primary : ButtonStyle.Light)"
+                                  Click="() => SetMode(DailyChartMode.Total)" />
+                    <RadzenButton Text="Added per day" Size="ButtonSize.Small" ButtonStyle="@(_mode == DailyChartMode.PerDay ? ButtonStyle.Primary : ButtonStyle.Light)"
+                                  Click="() => SetMode(DailyChartMode.PerDay)" />
+                </span>
+            </div>
+            @Picker(_words)
+            <div class="rl-daily-chart" role="img" aria-label="@WordsLabel">
+                <RadzenChart>
+                    @foreach (var s in Shown(_words))
+                    {
+                        @if (_mode == DailyChartMode.PerDay)
+                        {
+                            <RadzenColumnSeries Data="s.Points" CategoryProperty="Day" ValueProperty="Value" Title="@s.Name" Fill="@ColorOf(s)" />
+                        }
+                        else
+                        {
+                            <RadzenLineSeries Data="s.Points" CategoryProperty="Day" ValueProperty="Value" Title="@s.Name" Stroke="@ColorOf(s)" StrokeWidth="2" Smooth="false">
+                                <RadzenMarkers MarkerType="MarkerType.Circle" Size="6" Visible="@(s.Points.Count <= MarkerLimit)" />
+                            </RadzenLineSeries>
+                        }
+                    }
+                    <RadzenCategoryAxis Formatter="@FormatDay" />
+                    <RadzenValueAxis Formatter="@FormatNumber"><RadzenGridLines Visible="true" /></RadzenValueAxis>
+                    <RadzenLegend Position="LegendPosition.Bottom" />
+                </RadzenChart>
+            </div>
+        }
+
+        @if (_counts.Count > 0)
+        {
+            <div class="rl-daily-head"><h3>Documents and nodes</h3></div>
+            @Picker(_counts)
+            <div class="rl-daily-chart" role="img" aria-label="Documents and nodes over time">
+                <RadzenChart>
+                    @foreach (var s in Shown(_counts))
+                    {
+                        <RadzenLineSeries Data="s.Points" CategoryProperty="Day" ValueProperty="Value" Title="@s.Name" Stroke="@ColorOf(s)" StrokeWidth="2" Smooth="false">
+                            <RadzenMarkers MarkerType="MarkerType.Circle" Size="6" Visible="@(s.Points.Count <= MarkerLimit)" />
+                        </RadzenLineSeries>
+                    }
+                    <RadzenCategoryAxis Formatter="@FormatDay" />
+                    <RadzenValueAxis Formatter="@FormatNumber"><RadzenGridLines Visible="true" /></RadzenValueAxis>
+                    <RadzenLegend Position="LegendPosition.Bottom" />
+                </RadzenChart>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    // Fixed series colors, distinguishable on every theme. Node-type colors are too pale to draw lines with, so they aren't used here.
+    private static readonly string[] s_palette = ["#4e79a7", "#e15759", "#59a14f", "#f28e2b", "#b07aa1", "#76b7b2", "#edc948", "#9c755f"];
+
+    /// <summary>Up to this many points a series shows its points, so a short history (even one day) is visible and not an empty line.</summary>
+    private const int MarkerLimit = 40;
+
+    private DailyTable? _table;
+    private string? _failed;
+    private string? _loadedKey;
+    private DailyChartMode _mode = DailyChartMode.Total;
+    private IReadOnlyList<DailyChartSeries> _words = [];
+    private IReadOnlyList<DailyChartSeries> _counts = [];
+    private HashSet<int> _chosen = [];
+    private Dictionary<int, string> _colors = [];
+
+    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+
+    /// <summary>One element to chart (its children are the series); null charts the whole universe.</summary>
+    [Parameter] public Guid? NodeId { get; set; }
+
+    /// <summary>Chart the history only up to this time (F-108); null for all of it.</summary>
+    [Parameter] public DateTime? At { get; set; }
+
+    private string WordsLabel => _mode == DailyChartMode.PerDay ? "Words added per day" : "Words over time";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{Model.Universe.Id}|{NodeId}|{At?.Ticks}";
+        if (key == _loadedKey)
+        {
+            return;
+        }
+
+        _loadedKey = key;
+        _failed = null;
+        _table = null;
+        try
+        {
+            _table = NodeId is { } element
+                ? await DailyCounts.GetElementAsync(Model.Universe.Id, element, Session.TimeZone, At)
+                : await DailyCounts.GetUniverseAsync(Model.Universe.Id, Session.TimeZone, At);
+            Rebuild();
+            _chosen = [.. DailyChart.DefaultColumns(_words), .. DailyChart.DefaultColumns(_counts)];
+            _colors = [];
+            foreach (var s in Shown(_words).Concat(Shown(_counts)).ToList())
+            {
+                GiveColor(s.Column);
+            }
+        }
+        catch (DataException ex)
+        {
+            _failed = ex.Message;
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            _failed = "You don't have access to this universe.";
+        }
+    }
+
+    private void Rebuild()
+    {
+        _words = DailyChart.Build(_table!, DailyColumnKind.Words, _mode);
+        _counts = DailyChart.Build(_table!, DailyColumnKind.Count, DailyChartMode.Total);
+    }
+
+    private void SetMode(DailyChartMode mode)
+    {
+        _mode = mode;
+        Rebuild();
+    }
+
+    private IEnumerable<DailyChartSeries> Shown(IReadOnlyList<DailyChartSeries> series) => series.Where(s => _chosen.Contains(s.Column));
+
+    /// <summary>The color of a series that is drawn; one that isn't has none.</summary>
+    private string ColorOf(DailyChartSeries series) => _colors.GetValueOrDefault(series.Column, "transparent");
+
+    /// <summary>Gives a series the color used least in its own chart, so colors repeat only when more series are drawn than there are colors.</summary>
+    private void GiveColor(int column)
+    {
+        var chart = _words.Any(s => s.Column == column) ? _words : _counts;
+        var used = chart.Where(s => _colors.ContainsKey(s.Column)).Select(s => _colors[s.Column]).ToList();
+        _colors[column] = s_palette.MinBy(color => used.Count(u => u == color))!;
+    }
+
+    private void Toggle(int column, bool on)
+    {
+        if (on)
+        {
+            _chosen.Add(column);
+            GiveColor(column);
+        }
+        else
+        {
+            _chosen.Remove(column);
+            _colors.Remove(column);
+        }
+    }
+
+    private static string FormatDay(object? value) => value is DateTime day ? day.ToString("d MMM yy", System.Globalization.CultureInfo.CurrentCulture) : "";
+
+    private static string FormatNumber(object? value) => value is double number ? number.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) : "";
+
+    /// <summary>Check boxes for which series to draw; shown only when there is a choice.</summary>
+    private RenderFragment Picker(IReadOnlyList<DailyChartSeries> series) => builder =>
+    {
+        if (series.Count < 2)
+        {
+            return;
+        }
+
+        builder.OpenElement(0, "div");
+        builder.AddAttribute(1, "class", "rl-daily-picker");
+        var seq = 2;
+        foreach (var s in series)
+        {
+            var column = s.Column;
+            builder.OpenElement(seq++, "label");
+            builder.OpenElement(seq++, "input");
+            builder.AddAttribute(seq++, "type", "checkbox");
+            builder.AddAttribute(seq++, "checked", _chosen.Contains(column));
+            builder.AddAttribute(seq++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e => Toggle(column, e.Value is true)));
+            builder.CloseElement();
+            builder.OpenElement(seq++, "span");
+            builder.AddAttribute(seq++, "class", "rl-stats-dot");
+            builder.AddAttribute(seq++, "style", $"background:{ColorOf(s)}");
+            builder.AddAttribute(seq++, "aria-hidden", "true");
+            builder.CloseElement();
+            builder.AddContent(seq++, " " + s.Name);
+            builder.CloseElement();
+        }
+
+        builder.CloseElement();
+    };
+}

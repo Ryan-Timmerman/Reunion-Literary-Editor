@@ -32,6 +32,9 @@ public static class Formats
         };
     }
 
+    /// <summary>A calendar day, like 5 Dec 2026.</summary>
+    public static string Date(DateOnly day) => day.ToString("d MMM yyyy", System.Globalization.CultureInfo.CurrentCulture);
+
     /// <summary>A UTC time as the viewer's clock reads it in <paramref name="zone"/> ("14:02"), for "Draft saved 14:02" (F-44, F-45).</summary>
     public static string LocalTime(DateTime utc, TimeZoneInfo zone) => Zoned(utc, zone, "t");
 

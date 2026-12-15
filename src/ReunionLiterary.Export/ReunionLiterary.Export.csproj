@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- File exports (F-17, F-46, F-81): the manuscript as a Word document. The manuscript itself (structure, typography, plain
+       text and clipboard HTML) is built in ReunionLiterary.Core; this project only writes files. -->
+  <PropertyGroup>
+    <RootNamespace>ReunionLiterary.Export</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DocumentFormat.OpenXml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.Core\ReunionLiterary.Core.csproj" />
+  </ItemGroup>
+</Project>

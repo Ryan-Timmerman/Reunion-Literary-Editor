@@ -38,6 +38,9 @@ public static class ReunionUiServiceCollectionExtensions
         services.TryAddScoped<JobUser>();
         services.TryAddScoped<ICurrentUser>(sp => sp.GetRequiredService<JobUser>().User ?? hostUser(sp));
         services.TryAddScoped<IDocumentOpener, InPlaceDocumentOpener>(); // a host that opens documents differently registers its own first
+        services.TryAddScoped<BrowserExports>();
+        services.TryAddScoped<IFileSaver>(_ => new DownloadsFolderFileSaver()); // the web host saves through the browser instead
+        services.TryAddScoped<IRichClipboard, BrowserClipboard>();
 
         services.TryAddSingleton<AppStartup>();
         services.TryAddSingleton<ImportJobs>();
