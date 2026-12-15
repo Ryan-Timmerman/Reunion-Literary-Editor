@@ -933,7 +933,7 @@ The order of work, decided in the planning session (2026-12). Principles:
 
 **Phase 8 — Template tools.** Advanced settings at creation (F-110.3), admin structure editing (F-111), save a universe as a template, template management.
 
-**Phase 8 progress** *(2026-12-15)*: **data layer built; no screens yet.**
+**Phase 8 progress** *(2026-12-15)*: **complete: data layer, screens, template tools and the acceptance tests are built and tested.**
 - ✅ **Schema:** migration `StructureEditing` on both providers (`IsArchived` on `NodeTypeChildRules` and `ReferenceTypeRules`, `Universes.StructureVersion`), and PostgreSQL migration `AdminStructureRead` (administrators read the structure tables, `TagPalette` and `UniverseSettings` of every universe; content stays behind the self-grant).
 - ✅ **`StructureService`** (administrators only, no universe access needed; in local apps the local user): `GetAsync` (structure + version), `PlanAsync` (what an edit would archive, with live node and reference counts, for the confirmation), `ApplyAsync` (matches by key, archives what is missing, un-archives what returns, checks the version after the universe lock). The palette and settings are not changed by it (they keep their own editors, F-72). Refused: removing a system type, changing a type's system key, and changing `HasDocument` on a type that already has nodes.
 - ✅ **`TemplateService`**: `ListAllAsync`, `GetAsync`, `CreateAsync`, `CreateFromUniverseAsync`, `DuplicateAsync`, `UpdateAsync` (checks `UpdatedAt`), `SetArchivedAsync`; built-ins are read-only and can't be archived.
