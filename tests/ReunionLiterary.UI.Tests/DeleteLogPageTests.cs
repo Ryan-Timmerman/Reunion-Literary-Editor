@@ -140,7 +140,7 @@ public sealed class DeleteLogPageTests : BunitContext, IAsyncLifetime
 
         page.Find("button.rl-topbar-link[aria-label=Tools]").Click();
 
-        Assert.Equal($"universe/{_universe.Id:D}/delete-log", page.Find(".rl-tools-items a").GetAttribute("href"));
+        Assert.Contains(page.FindAll(".rl-tools-items a"), a => a.GetAttribute("href") == $"universe/{_universe.Id:D}/delete-log");
     }
 
     [Fact]

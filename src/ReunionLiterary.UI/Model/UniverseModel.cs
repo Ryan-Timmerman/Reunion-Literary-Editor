@@ -77,6 +77,9 @@ public sealed class UniverseModel
     /// <summary>Why this universe is read-only for this user right now, or null if they may edit it.</summary>
     public ReadOnlyReason? ReadOnly { get; private init; }
 
+    /// <summary>How many nodes the universe has in this view, not counting its root: "how much existed then" for a past time (F-108.3).</summary>
+    public int ItemCount => _nodes.Count - 1;
+
     /// <summary>Whether the user may change anything here. Every create button, move and edit asks this (the services check again).</summary>
     public bool CanWrite => ReadOnly is null;
 
@@ -615,9 +618,12 @@ public sealed class UniverseModel
 /// <summary>Why a universe is read-only for the user: they can only view it, or it is protected and this isn't a release build.</summary>
 public sealed record ReadOnlyReason(ReadOnlyKind Kind, string Message);
 
-/// <summary>The two reasons (W-03.1, F-05.5).</summary>
+/// <summary>The reasons (W-03.1, F-05.5, F-108.4).</summary>
 public enum ReadOnlyKind
 {
+    /// <summary>A past state of the universe, shown by the time-travel view: nothing in it can be changed.</summary>
+    AsOf,
+
     /// <summary>The user's role is Viewer: only an owner or manager can change that.</summary>
     ViewerRole,
 

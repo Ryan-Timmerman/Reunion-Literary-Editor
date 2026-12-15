@@ -116,6 +116,24 @@ public sealed class SnapshotService(DataServiceDependencies deps) : DataServiceB
     }
 
     /// <summary>
+    /// The edit timeline (F-108.2): every moment the universe changed, UTC, oldest first, without duplicates. These are the
+    /// distinct <c>ValidFrom</c> of node and document revisions and references, plus the moment a reference was ended (removing a
+    /// link changes what a snapshot shows, though it adds no revision). Reading the universe at any of these times gives the state
+    /// right after that change, so they are the points worth stepping between.
+    /// </summary>
+    public async Task<IReadOnlyList<DateTime>> GetEditTimelineAsync(Guid universeId, CancellationToken ct = default)
+    {
+        await EnsureAsync(universeId, UniverseRole.Viewer, ct).ConfigureAwait(false);
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var times = new SortedSet<DateTime>();
+        times.UnionWith(await db.NodeRevisions.AsNoTracking().Where(r => r.UniverseId == universeId).Select(r => r.ValidFrom).Distinct().ToListAsync(ct).ConfigureAwait(false));
+        times.UnionWith(await db.DocumentRevisions.AsNoTracking().Where(r => r.UniverseId == universeId).Select(r => r.ValidFrom).Distinct().ToListAsync(ct).ConfigureAwait(false));
+        times.UnionWith(await db.NodeReferences.AsNoTracking().Where(r => r.UniverseId == universeId).Select(r => r.ValidFrom).Distinct().ToListAsync(ct).ConfigureAwait(false));
+        times.UnionWith(await db.NodeReferences.AsNoTracking().Where(r => r.UniverseId == universeId && r.ValidTo != null).Select(r => r.ValidTo!.Value).Distinct().ToListAsync(ct).ConfigureAwait(false));
+        return [.. times.Select(t => DateTime.SpecifyKind(t, DateTimeKind.Utc))];
+    }
+
+    /// <summary>
     /// The delete log as the viewer shows it (F-91): one entry per delete action, newest first. Deleting a node tombstones it and every
     /// live descendant at one timestamp (A.4), so tombstones with the same <c>ValidFrom</c> whose parent chain leads to a tombstone
     /// with no tombstoned parent at that time are one action, and that top node is its entry. Undelete (W-10) restores exactly such a group,

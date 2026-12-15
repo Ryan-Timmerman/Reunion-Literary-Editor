@@ -19,6 +19,20 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
         return revision is null ? null : ToSnapshot(revision);
     }
 
+    /// <summary>
+    /// The word count of every document in the universe as it stood at <paramref name="at"/> (F-108.3), by node ID. A document
+    /// whose node was deleted by then still appears (its revisions stay), so the caller keeps only the nodes that existed.
+    /// Counts are the stored ones, computed by <c>WordCounter</c> when the revision was saved (R-13).
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, int>> GetWordCountsAsync(Guid universeId, DateTime? at = null, CancellationToken ct = default)
+    {
+        await EnsureAsync(universeId, UniverseRole.Viewer, ct).ConfigureAwait(false);
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var rows = await db.DocumentRevisions.AsNoTracking().AsOf(at).Where(r => r.UniverseId == universeId)
+            .Select(r => new { r.NodeId, r.WordCount }).ToListAsync(ct).ConfigureAwait(false);
+        return rows.ToDictionary(r => r.NodeId, r => r.WordCount);
+    }
+
     /// <summary>One revision of a document with its content (F-47.4): any revision, current or not.</summary>
     public async Task<DocumentSnapshot> GetRevisionAsync(Guid revisionId, CancellationToken ct = default)
     {
