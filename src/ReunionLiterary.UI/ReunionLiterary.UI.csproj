@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ReunionLiterary.Data\ReunionLiterary.Data.csproj" />
     <ProjectReference Include="..\ReunionLiterary.Data.Sqlite\ReunionLiterary.Data.Sqlite.csproj" />
+    <ProjectReference Include="..\ReunionLiterary.Export\ReunionLiterary.Export.csproj" />
     <ProjectReference Include="..\ReunionLiterary.Html\ReunionLiterary.Html.csproj" />
     <ProjectReference Include="..\ReunionLiterary.Importer\ReunionLiterary.Importer.csproj" />
   </ItemGroup>

@@ -68,6 +68,7 @@ else
                 <RadzenButton Text="Save" Icon="save" Click="SaveAsync" Disabled="!CanSave"
                               ButtonStyle="@(IsDirty ? ButtonStyle.Warning : ButtonStyle.Light)" title="Save (Ctrl+S)" />
                 <a class="rl-button-link" href="@DocumentUrls.History(UniverseId, NodeId)">History</a>
+                <DocumentExportMenu Name="@_node.Name" Html="@_html" />
                 <RadzenButton Icon="search" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" title="Quick open (Ctrl+K)" Click="Session.RequestQuickOpen" />
                 <RadzenButton Icon="add_circle_outline" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" title="Quick add (Ctrl+Shift+K)" Click="Session.RequestQuickAdd" />
                 @if (Session.Layout != LayoutMode.Wide || !_panelOpen)

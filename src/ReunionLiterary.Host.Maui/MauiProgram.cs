@@ -20,6 +20,8 @@ public static class MauiProgram
         builder.Services.AddMauiBlazorWebView();
         #if WINDOWS
         builder.Services.AddSingleton<IDatabaseFilePicker, WindowsDatabaseFilePicker>();
+#elif ANDROID
+        builder.Services.AddScoped<IFileSaver, AndroidFileSaver>();
 #endif
         builder.Services.AddReunionLocalApp(DatabasePath, defaultDatabasePath: DefaultDatabasePath);
 

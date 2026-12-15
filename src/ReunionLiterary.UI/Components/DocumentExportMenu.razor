@@ -1,0 +1,68 @@
+@using System.Text
+@using ReunionLiterary.Core.Manuscripts
+@inject IFileSaver Saver
+@inject IRichClipboard Clipboard
+
+@* Exports of one document (F-46): a text file, plain or styled text on the clipboard, and the text formatted as a manuscript. They use
+   what is in the editor now, saved or not. Clipboard copies work on HTTPS and from a click; otherwise the message says so. *@
+<ActionMenu StayOpen="true" Title="Export this document">
+    <button type="button" class="rl-menu-item" disabled="@_busy" @onclick="SaveTextAsync">Save as a text file (.txt)</button>
+    <button type="button" class="rl-menu-item" disabled="@_busy" @onclick="() => CopyAsync(Text(), null, CopiedText)">Copy as text</button>
+    <button type="button" class="rl-menu-item" disabled="@_busy" @onclick="() => CopyAsync(Text(), Html, CopiedStyled)">Copy with formatting (HTML)</button>
+    <button type="button" class="rl-menu-item" disabled="@_busy" @onclick="CopyManuscriptAsync">Copy as a manuscript</button>
+    @if (_message is not null)
+    {
+        <p class="@(_failed ? "rl-error" : "rl-hint") rl-menu-note" role="@(_failed ? "alert" : "status")">@_message</p>
+    }
+</ActionMenu>
+
+@code {
+    private bool _busy;
+    private bool _failed;
+    private string? _message;
+
+    /// <summary>The document's name, for the file name.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    /// <summary>The document's HTML as it is in the editor.</summary>
+    [Parameter, EditorRequired] public string Html { get; set; } = "";
+
+    private string Text() => HtmlText.ToPlainText(Html);
+
+    private Task SaveTextAsync() => RunAsync(() => Saver.SaveAsync(ExportFileNames.For(Name, ".txt"), "text/plain", Encoding.UTF8.GetBytes(Text())));
+
+    private Task CopyAsync(string plain, string? html, string done) => RunAsync(async () =>
+        await Clipboard.CopyAsync(plain, html) ? done : throw new InvalidOperationException(NotCopied));
+
+    private Task CopyManuscriptAsync() => RunAsync(async () =>
+    {
+        var paragraphs = ManuscriptBuilder.Paragraphs(Html);
+        return await Clipboard.CopyAsync(ManuscriptRenderer.ParagraphsToPlainText(paragraphs), ManuscriptRenderer.ParagraphsToHtml(paragraphs))
+            ? CopiedStyled
+            : throw new InvalidOperationException(NotCopied);
+    });
+
+    private const string NotCopied = "The browser wouldn't copy it. Copying needs a secure (HTTPS or localhost) connection and permission to use the clipboard.";
+
+    private const string CopiedText = "Copied the text.";
+    private const string CopiedStyled = "Copied. Paste it into your word processor.";
+
+    private async Task RunAsync(Func<Task<string>> action)
+    {
+        _busy = true;
+        _failed = false;
+        try
+        {
+            _message = await action();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            _failed = true;
+            _message = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

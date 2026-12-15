@@ -22,6 +22,11 @@
             @if (!Model.IsDocument(Node))
             {
                 <button type="button" class="rl-menu-item" @onclick="FindReferencingAsync">Find documents that reference this…</button>
+                <a class="rl-menu-item" href="@($"universe/{Model.Universe.Id:D}/stats?node={Node.NodeId:D}")">Statistics</a>
+            }
+            @if (Model.TypeOf(Node).ManuscriptRole == ManuscriptRole.Manuscript)
+            {
+                <ManuscriptExportItems NodeId="Node.NodeId" />
             }
             <ConfirmButton Text="@($"Delete {Model.TypeOf(Node).Name}")" ConfirmText="Click again to delete" Icon="delete"
                            Style="ButtonStyle.Light" Variant="Variant.Text" Class="rl-menu-item"

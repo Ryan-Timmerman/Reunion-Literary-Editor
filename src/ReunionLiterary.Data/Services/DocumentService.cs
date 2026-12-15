@@ -20,6 +20,20 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
     }
 
     /// <summary>
+    /// The documents of these nodes at <paramref name="at"/> (or current), by node ID; a node with no document then is left out.
+    /// One read for many nodes, for exports (F-17, F-46) that would otherwise open a context per scene.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, DocumentSnapshot>> GetManyAsync(Guid universeId, IReadOnlyCollection<Guid> nodeIds, DateTime? at = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(nodeIds);
+        await EnsureAsync(universeId, UniverseRole.Viewer, ct).ConfigureAwait(false);
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var rows = await IdChunks.LoadAsync(nodeIds, chunk =>
+            db.DocumentRevisions.AsNoTracking().AsOf(at).Where(r => r.UniverseId == universeId && chunk.Contains(r.NodeId)).ToListAsync(ct)).ConfigureAwait(false);
+        return rows.ToDictionary(r => r.NodeId, ToSnapshot);
+    }
+
+    /// <summary>
     /// The word count of every document in the universe as it stood at <paramref name="at"/> (F-108.3), by node ID. A document
     /// whose node was deleted by then still appears (its revisions stay), so the caller keeps only the nodes that existed.
     /// Counts are the stored ones, computed by <c>WordCounter</c> when the revision was saved (R-13).

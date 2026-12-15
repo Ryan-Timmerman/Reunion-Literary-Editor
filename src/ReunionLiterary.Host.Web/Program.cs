@@ -49,6 +49,7 @@ else
 
 // Documents open in a new browser tab (F-42).
 builder.Services.AddScoped<IDocumentOpener, NewTabDocumentOpener>();
+builder.Services.AddScoped<IFileSaver, BrowserFileSaver>(); // exports are browser downloads (F-17, F-46)
 builder.Services.AddSingleton(InstanceInfo.ForThisBuild(settings.InstanceLabel, settings.InstanceColor));
 builder.Services.AddSingleton(new AdditionalRouteAssemblies([typeof(ReunionLiterary.Host.Web.Components.App).Assembly]));
 var devUser = new FixedCurrentUser(settings.DevUserId, isServerAdmin: true);
