@@ -72,13 +72,15 @@ public sealed record ChildRuleInfo(
     ChildDisplay ChildDisplay,
     string? CreateLabel,
     string? ColorHex,
-    string? Icon);
+    string? Icon,
+    bool IsArchived = false);
 
 public sealed record ReferenceTypeInfo(
-    Guid Id, string Key, string? SystemKey, string Name, string ForwardLabel, string ReverseLabel, string? ColorHex, string? Icon, bool IsArchived);
+    Guid Id, string Key, string? SystemKey, string Name, string ForwardLabel, string ReverseLabel, string? ColorHex, string? Icon, bool IsArchived,
+    bool IsDirectional = true, bool IsTimed = false);
 
 /// <summary>An allowed source/target pair; a null type means any type.</summary>
-public sealed record ReferenceRuleInfo(Guid Id, Guid ReferenceTypeId, Guid? SourceNodeTypeId, Guid? TargetNodeTypeId);
+public sealed record ReferenceRuleInfo(Guid Id, Guid ReferenceTypeId, Guid? SourceNodeTypeId, Guid? TargetNodeTypeId, bool IsArchived = false);
 
 /// <summary>One node's metadata revision: the current one, or the one visible at a snapshot time.</summary>
 public sealed record NodeSnapshot(
@@ -131,7 +133,9 @@ public sealed record ReferenceSnapshot(
     DateTime ValidFrom,
     DateTime? ValidTo,
     Guid CreatedBy,
-    Guid? EndedBy);
+    Guid? EndedBy,
+    string Start = "",
+    string End = "");
 
 /// <summary>A tag palette slot (F-70, F-72).</summary>
 public sealed record PaletteSlot(int Slot, string ColorHex, string? Label);
@@ -172,6 +176,14 @@ public sealed record DeleteAction(
 
 /// <summary>A template offered when creating a universe.</summary>
 public sealed record TemplateSummary(Guid Id, string? Key, string Name, string Description, bool IsBuiltIn);
+
+/// <summary>
+/// A template as an administrator manages it (F-111.3). <c>UpdatedAt</c> is the version an edit must name, so an edit made
+/// from an out-of-date copy is refused (A.12).
+/// </summary>
+public sealed record TemplateDetail(
+    Guid Id, string? Key, string Name, string Description, bool IsBuiltIn, bool IsArchived, DateTime UpdatedAt, Guid? SourceUniverseId,
+    UniverseStructure Structure);
 
 /// <summary>Where a created or moved node goes among its new siblings (A.6).</summary>
 public readonly record struct NodePosition

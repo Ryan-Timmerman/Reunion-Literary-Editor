@@ -43,6 +43,7 @@ public static partial class StructureValidator
         public const string AutoCreateCycle = "auto-create-cycle";
         public const string NestedWithoutTree = "nested-without-tree";
         public const string MissingText = "missing-text";
+        public const string LabelsDiffer = "labels-differ";
         public const string BadColor = "bad-color";
         public const string Palette = "palette";
         public const string Version = "definition-version";
@@ -256,6 +257,10 @@ public static partial class StructureValidator
             Require(r.Name, $"The name of reference type '{r.Key}'");
             Require(r.ForwardLabel, $"The forward label of reference type '{r.Key}'");
             Require(r.ReverseLabel, $"The reverse label of reference type '{r.Key}'");
+            if (!r.IsDirectional && r.ReverseLabel != r.ForwardLabel)
+            {
+                error(Codes.LabelsDiffer, $"Reference type '{r.Key}' reads the same from both ends, so its two labels must match.");
+            }
         }
     }
 

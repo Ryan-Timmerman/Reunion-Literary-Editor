@@ -1,0 +1,171 @@
+@page "/admin/universe/{UniverseId:guid}/structure"
+@inject StructureService Structures
+@inject UniverseService Universes
+@inject UiWrites Writes
+@inject ReunionLiterary.Core.Access.ICurrentUser User
+@inject IHostAccount Account
+
+@* The structure of one existing universe in the structure editor (F-111.1, F-111.2, A.12 "Decided in Phase 8 planning"): a server
+   administrator edits views, types, rules and reference types without needing access to the universe's content. Saving is
+   explicit and checks that nobody changed the structure since it was opened. What an edit removes is archived, never deleted,
+   so before saving the page lists what would be archived and how many nodes or links it holds, and asks to confirm. *@
+<PageTitle>Structure · @(_universeName ?? "universe")</PageTitle>
+<div class="rl-settings rl-template-page">
+    <p><a class="rl-link" href="@BackLink">← Back</a></p>
+
+    @if (!User.IsServerAdmin)
+    {
+        <p class="rl-error">Only a server administrator can open this page.</p>
+    }
+    else if (_draft is null)
+    {
+        <p>@(_missing ? "That universe doesn't exist." : "Loading…")</p>
+    }
+    else
+    {
+        <h1>Structure of @_universeName</h1>
+        <p class="rl-hint">The views, types and links this universe is built from. Changes apply to the universe as it is: nothing is deleted. A removed part is archived, so what it held stays reachable.</p>
+
+        <StructureEditor Draft="_draft" OnChanged="() => { _dirty = true; _saved = false; _plan = null; }" />
+
+        @if (_plan is not null)
+        {
+            <section class="rl-panel rl-confirm-plan" role="alert">
+                <h2>These will be archived</h2>
+                <ul class="rl-struct-list">
+                    @foreach (var item in _plan.Views)
+                    {
+                        <li data-archived-view="@item.Key">View <strong>@item.Name</strong>@Holds(item.Count, "node")</li>
+                    }
+                    @foreach (var item in _plan.NodeTypes)
+                    {
+                        <li data-archived-type="@item.Key">Type <strong>@item.Name</strong>@Holds(item.Count, "node")</li>
+                    }
+                    @foreach (var item in _plan.ReferenceTypes)
+                    {
+                        <li data-archived-reference="@item.Key">Reference type <strong>@item.Name</strong>@Holds(item.Count, "link")</li>
+                    }
+                </ul>
+                <p class="rl-hint">Archived parts stay in the universe with everything they hold, and can be brought back by adding them again.</p>
+                <div class="rl-actions">
+                    <RadzenButton Text="Archive and save" Icon="check" Click="() => ApplyAsync()" ButtonStyle="ButtonStyle.Danger" />
+                    <RadzenButton Text="Cancel" Click="() => _plan = null" ButtonStyle="ButtonStyle.Light" />
+                </div>
+            </section>
+        }
+
+        @if (_problem is not null)
+        {
+            <p class="rl-error" role="alert">@_problem</p>
+        }
+        else if (_saved)
+        {
+            <p class="rl-message-done" role="status">Saved.</p>
+        }
+
+        <div class="rl-actions">
+            <RadzenButton Text="Save" Icon="check" Click="SaveAsync" Disabled="!CanSave" ButtonStyle="@(_dirty ? ButtonStyle.Warning : ButtonStyle.Light)" />
+            <RadzenButton Text="Discard changes" Click="ReloadAsync" Disabled="!_dirty" ButtonStyle="ButtonStyle.Light" />
+            @if (_dirty && !_draft.Validate().IsValid)
+            {
+                <span class="rl-hint">Fix the problems above to save.</span>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private StructureDraft? _draft;
+    private StructurePlan? _plan;
+    private int _version;
+    private string? _universeName;
+    private bool _dirty;
+    private bool _saved;
+    private bool _missing;
+    private string? _problem;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    private bool CanSave => _dirty && _plan is null && _draft!.Validate().IsValid;
+
+    /// <summary>The administration page on a server; the local apps have no administration area, so the universe's settings.</summary>
+    private string BackLink => Account.HasAccounts ? $"admin/universe/{UniverseId:D}" : $"universe/{UniverseId:D}/settings";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (User.IsServerAdmin)
+        {
+            await ReloadAsync();
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        _problem = null;
+        _plan = null;
+        try
+        {
+            var state = await Structures.GetAsync(UniverseId);
+            _draft = StructureDraft.From(state.Structure);
+            _draft.ReservedKeys.UnionWith(state.ArchivedKeys);
+            _version = state.Version;
+            _universeName = await NameAsync();
+        }
+        catch (DataException)
+        {
+            _draft = null;
+            _missing = true;
+            return;
+        }
+
+        _dirty = false;
+    }
+
+    /// <summary>The universe's name, or a plain stand-in for an administrator who has no access to it (the name is content).</summary>
+    private async Task<string> NameAsync()
+    {
+        try
+        {
+            return (await Universes.GetAsync(UniverseId)).Name;
+        }
+        catch (ReunionLiterary.Core.Access.UniverseAccessDeniedException)
+        {
+            return "this universe";
+        }
+    }
+
+    /// <summary>Asks what the edit would archive; if nothing, saves at once, otherwise waits for the administrator to confirm.</summary>
+    private async Task SaveAsync()
+    {
+        _saved = false;
+        StructurePlan? plan = null;
+        _problem = await Writes.RunAsync(async () => plan = await Structures.PlanAsync(UniverseId, _draft!.ToStructure()));
+        if (plan is null)
+        {
+            return;
+        }
+
+        if (plan.ArchivesAnything)
+        {
+            _plan = plan;
+            return;
+        }
+
+        await ApplyAsync();
+    }
+
+    private async Task ApplyAsync()
+    {
+        _plan = null;
+        (int Version, StructurePlan Archived)? result = null;
+        _problem = await Writes.RunAsync(async () => result = await Structures.ApplyAsync(UniverseId, _draft!.ToStructure(), _version));
+        if (result is not null)
+        {
+            await ReloadAsync();
+            _saved = true;
+        }
+    }
+
+    private static string Holds(int count, string noun) =>
+        count == 0 ? " (empty)" : $" holds {count} {noun}{(count == 1 ? "" : "s")}";
+}

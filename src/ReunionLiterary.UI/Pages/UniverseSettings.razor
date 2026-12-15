@@ -8,6 +8,7 @@
 @inject NavigationManager Navigation
 @inject SessionState Session
 @inject IHostAccount Account
+@inject ReunionLiterary.Core.Access.ICurrentUser CurrentUser
 
 @* Universe settings (Q-14): name and description (a universe rename, Manager), the tag palette (F-72),
    IsProtected (F-05.4; F-05.5 makes it read-only in test builds), Sharing (a Manager, on a server) and
@@ -77,6 +78,15 @@ else
             <section class="rl-panel">
                 <h2>Sharing</h2>
                 <SharingPanel UniverseId="UniverseId" OnChanged="LoadAsync" />
+            </section>
+        }
+
+        @if (CurrentUser.IsServerAdmin)
+        {
+            <section class="rl-panel">
+                <h2>Structure</h2>
+                <p class="rl-hint">The views, types and links this universe is built from.</p>
+                <a class="rl-link" href="admin/universe/@UniverseId.ToString("D")/structure">Edit the structure</a>
             </section>
         }
 

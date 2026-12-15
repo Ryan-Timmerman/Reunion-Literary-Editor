@@ -102,6 +102,29 @@ internal static class RowLevelSecuritySql
         return sql.ToString();
     }
 
+    /// <summary>
+    /// Tables whose structure-like configuration an administrator reads in every universe (F-111.1, decided in Phase 8 planning):
+    /// the structure tables, the tag palette and the settings. Never a content table: content still needs the audited self-grant.
+    /// </summary>
+    private static readonly string[] AdminReadableTables = [.. StructureTables, "TagPalette", "UniverseSettings"];
+
+    /// <summary>The <c>AdminStructureRead</c> migration: administrators read configuration without access to the universe.</summary>
+    public static string AdminStructureReadUp() => ReplaceReadPolicies($"reunion_is_admin() OR {Readable}");
+
+    /// <summary>Puts the read policies back as the <c>RowLevelSecurity</c> migration made them.</summary>
+    public static string AdminStructureReadDown() => ReplaceReadPolicies(Readable);
+
+    private static string ReplaceReadPolicies(string condition)
+    {
+        var sql = new System.Text.StringBuilder();
+        foreach (var table in AdminReadableTables)
+        {
+            sql.Append("DROP POLICY rl_read ON \"").Append(table).Append("\";\n").Append(Policy(table, "read", "SELECT", $"USING ({condition})"));
+        }
+
+        return sql.ToString();
+    }
+
     private static string Enable(string table) => $"ALTER TABLE \"{table}\" ENABLE ROW LEVEL SECURITY;\n";
 
     private static string Policy(string table, string name, string command, string clause) =>

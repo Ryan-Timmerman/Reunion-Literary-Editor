@@ -154,6 +154,33 @@ public abstract class SeamTests(IDatabaseProvider provider) : DataTestBase(provi
         Assert.Equal("Secret words", (await H.Documents.GetAsync(result.NodeIds["plan"]))!.PlainText);
     }
 
+    [Fact]
+    public async Task The_dates_of_a_timed_link_are_content_stored_through_the_protector_A13()
+    {
+        H.User.IsServerAdmin = true;
+        var u = await H.CreateClassicAsync("Dated");
+        var state = await H.Structures.GetAsync(u.Id);
+        await H.Structures.ApplyAsync(u.Id, state.Structure with
+        {
+            ReferenceTypes = [.. state.Structure.ReferenceTypes.Select(t => t.Key == "appearsIn" ? t with { IsTimed = true } : t)],
+        }, state.Version);
+        var series = await H.Nodes.CreateAsync(u.Root, u.Types["series"]);
+        var book = await H.Nodes.CreateAsync(series.NodeId, u.Types["book"]);
+        var person = await H.Nodes.CreateAsync(u.Root, u.Types["person"]);
+
+        var link = await H.References.AddAsync(person.NodeId, book.NodeId, u.ReferenceTypes["appearsIn"], "1955-06", "");
+        await H.References.AddAsync(person.NodeId, book.NodeId, u.ReferenceTypes["appearsIn"], "1990", "1991");
+        H.Tick();
+        await H.References.UpdatePeriodAsync(link.Id, "1955-06", "1960");
+
+        await using var db = await H.OpenDbAsync();
+        var starts = await db.NodeReferences.Select(r => r.StartText).ToListAsync();
+        var ends = await db.NodeReferences.Select(r => r.EndText).Where(e => e != "").ToListAsync();
+        Assert.All(starts, v => Assert.StartsWith(MarkingProtector.PrefixFor(u.Id), v, StringComparison.Ordinal));
+        Assert.All(ends, v => Assert.StartsWith(MarkingProtector.PrefixFor(u.Id), v, StringComparison.Ordinal));
+        Assert.Equal(["1955-06", "1990"], (await H.References.GetOutgoingAsync(person.NodeId)).Select(r => r.Start).Order().ToList());
+    }
+
     /// <summary>
     /// A stand-in for encryption: marks stored values with their universe, so the test sees which path
     /// wrote them, and a value read back under the wrong universe fails, as it would with real keys.

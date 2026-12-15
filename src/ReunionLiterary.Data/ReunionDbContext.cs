@@ -274,7 +274,9 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
             SameUniverse<NodeReference, ReferenceType>(e, nameof(NodeReference.ReferenceTypeId));
             e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedBy);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.EndedBy);
-            e.HasIndex(x => new { x.SourceNodeId, x.TargetNodeId, x.ReferenceTypeId }).IsUnique().HasFilter(CurrentRowFilter)
+            // Not unique: a timed type allows a pair to be linked again for another period, and the dates are content that may be
+            // encrypted (A.13), so ReferenceService enforces "no live duplicate" under the universe lock.
+            e.HasIndex(x => new { x.SourceNodeId, x.TargetNodeId, x.ReferenceTypeId }).HasFilter(CurrentRowFilter)
                 .HasDatabaseName("IX_NodeReferences_Source_Target_Type_Current");
             e.HasIndex(x => new { x.SourceNodeId, x.ValidTo });
             e.HasIndex(x => new { x.TargetNodeId, x.ValidTo });

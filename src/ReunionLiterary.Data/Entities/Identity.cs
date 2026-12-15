@@ -48,4 +48,10 @@ public class Universe
     /// before the pipeline changed, or none. A start-up pass rebuilds the index of every universe below the current version (A.8).
     /// </summary>
     public int SearchIndexVersion { get; set; }
+
+    /// <summary>
+    /// Bumped by every edit of the universe's structure. An editor saves with the version it loaded, and a mismatch means
+    /// someone else changed the structure meanwhile (A.12, "Decided in Phase 8 planning").
+    /// </summary>
+    public int StructureVersion { get; set; }
 }

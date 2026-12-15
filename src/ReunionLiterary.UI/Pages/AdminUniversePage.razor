@@ -22,6 +22,12 @@
     else
     {
         <section class="rl-panel">
+            <h2>Structure</h2>
+            <p class="rl-hint">The views, types and links this universe is built from. Editing them doesn't need access to its content.</p>
+            <a class="rl-link" href="admin/universe/@UniverseId.ToString("D")/structure">Edit the structure</a>
+        </section>
+
+        <section class="rl-panel">
             <h2>Sharing</h2>
             <SharingPanel UniverseId="UniverseId" OnChanged="LoadAsync" />
         </section>

@@ -1,0 +1,162 @@
+@page "/universe/{UniverseId:guid}/removed"
+@inject UniverseLoader Loader
+@inject ReferenceService References
+
+@* Removed types: the nodes whose type an administrator archived (A.12 "Decided in Phase 8 planning"). The views no longer list them, but
+   nothing was deleted: this page lists them with what is below them, and shows one node's description, documents and links. Which
+   nodes count is decided in UniverseModel.RemovedNodes (C#). *@
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else if (_model is null)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <PageTitle>Removed types · @_model.Universe.Name</PageTitle>
+    <UniverseTopBar Model="_model" ActiveTool="removed" />
+    <main class="rl-removed">
+        <h1>Removed types</h1>
+        <p class="rl-hint">
+            An administrator removed these types from the universe's structure. Their nodes were not deleted: they are listed here, with
+            their documents and links, and the views just don't show them any more.
+        </p>
+
+        @{
+            var rows = _model.RemovedNodes();
+        }
+        @if (rows.Count == 0)
+        {
+            <p class="rl-hint">No type has been removed, or the ones that were hold nothing.</p>
+        }
+        else
+        {
+            <div class="rl-removed-layout">
+                <ul class="rl-removed-list" aria-label="Removed nodes">
+                    @foreach (var row in rows)
+                    {
+                        <li @key="row.Node.NodeId" data-removed="@row.Node.Name" style="@($"margin-left: {row.Depth * 1.25}rem")">
+                            <button type="button" class="rl-removed-item @(row.Node.NodeId == _selected?.NodeId ? "active" : "")" @onclick="() => SelectAsync(row.Node)">
+                                <TagIcon Tag="row.Node.Tag" Model="_model" />
+                                <span class="rl-name">@row.Node.Name</span>
+                                <span class="rl-badge">@_model.TypeOf(row.Node).Name@(row.TypeRemoved ? " · removed" : "")</span>
+                            </button>
+                        </li>
+                    }
+                </ul>
+                @if (_selected is { } node)
+                {
+                    <section class="rl-panel rl-removed-detail" aria-label="Details">
+                        <h2>@node.Name</h2>
+                        <p class="rl-hint">
+                            @_model.TypeOf(node).Name@(_model.TypeOf(node).IsArchived ? " (removed type)" : "")
+                            @if (_model.Ancestors(node).Count > 0)
+                            {
+                                <text> · was under @string.Join(" › ", _model.Ancestors(node).Select(a => a.Name))</text>
+                            }
+                        </p>
+                        @if (node.Description.Length > 0)
+                        {
+                            <p class="rl-removed-description">@node.Description</p>
+                        }
+
+                        <h3>Documents</h3>
+                        @{
+                            var documents = _model.DocumentsOf(node);
+                        }
+                        @if (documents.Count == 0)
+                        {
+                            <p class="rl-hint">None.</p>
+                        }
+                        else
+                        {
+                            <ul class="rl-removed-documents">
+                                @foreach (var document in documents)
+                                {
+                                    <li>
+                                        <DocumentLink UniverseId="UniverseId" DocumentNodeId="document.NodeId" Class="rl-link">@(document.NodeId == node.NodeId ? "Open its document" : document.Name)</DocumentLink>
+                                    </li>
+                                }
+                            </ul>
+                        }
+
+                        <h3>Links</h3>
+                        @if (_links.Count == 0)
+                        {
+                            <p class="rl-hint">None.</p>
+                        }
+                        else
+                        {
+                            <ul class="rl-removed-links">
+                                @foreach (var link in _links)
+                                {
+                                    <li data-link="@link.OtherName"><span class="rl-hint">@link.Label</span> @link.OtherName@(link.Period.Length == 0 ? "" : $" ({link.Period})")</li>
+                                }
+                            </ul>
+                        }
+                    </section>
+                }
+            </div>
+        }
+    </main>
+}
+
+@code {
+    private sealed record LinkRow(string Label, string OtherName, string Period);
+
+    private UniverseModel? _model;
+    private NodeSnapshot? _selected;
+    private List<LinkRow> _links = [];
+    private string? _problem;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            _model = await Loader.LoadAsync(UniverseId);
+        }
+        catch (Exception e) when (e is DataException or ReunionLiterary.Core.Access.UniverseAccessDeniedException)
+        {
+            _problem = "This universe doesn't exist, or you don't have access to it.";
+        }
+    }
+
+    private async Task SelectAsync(NodeSnapshot node)
+    {
+        _selected = node;
+        var links = new List<LinkRow>();
+        foreach (var reference in await References.GetOutgoingAsync(node.NodeId))
+        {
+            AddLink(links, reference, reference.TargetNodeId, forward: true);
+        }
+
+        foreach (var reference in await References.GetIncomingAsync(node.NodeId))
+        {
+            AddLink(links, reference, reference.SourceNodeId, forward: false);
+        }
+
+        _links = links;
+    }
+
+    private void AddLink(List<LinkRow> links, ReferenceSnapshot reference, Guid otherId, bool forward)
+    {
+        if (_model!.Node(otherId) is not { } other)
+        {
+            return;
+        }
+
+        var type = _model.Structure.ReferenceTypes.FirstOrDefault(t => t.Id == reference.ReferenceTypeId);
+        links.Add(new LinkRow(
+            forward ? type?.ForwardLabel ?? "links to" : type?.ReverseLabel ?? "linked from",
+            other.Name,
+            PartialDate.Describe(reference.Start, reference.End)));
+    }
+}

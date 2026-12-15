@@ -2499,3 +2499,175 @@ del {
         overflow-y: visible;
     }
 }
+
+/* ---- Structure editor (F-110.3, F-111) ---- */
+
+.rl-structure .rl-fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+}
+
+.rl-structure .rl-fieldset:disabled {
+    opacity: 0.75;
+}
+
+.rl-struct-card {
+    border: 1px solid var(--rl-border);
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    margin: 0.5rem 0;
+    background: var(--rl-surface);
+}
+
+.rl-struct-card h3 {
+    font-size: 1rem;
+    margin: 0 0 0.4rem;
+}
+
+.rl-struct-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: end;
+}
+
+.rl-struct-fields label,
+.rl-struct-rule label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 0.85rem;
+    color: var(--rl-muted);
+}
+
+.rl-struct-tag {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.rl-struct-rule {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: end;
+    padding: 0.4rem 0;
+    border-top: 1px solid var(--rl-line);
+}
+
+.rl-struct-rule > b {
+    min-width: 8rem;
+    align-self: center;
+}
+
+.rl-struct-add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0.75rem 0;
+}
+
+.rl-struct-check {
+    flex-direction: row !important;
+    align-items: center;
+    gap: 0.4rem !important;
+}
+
+.rl-struct-list {
+    list-style: none;
+    margin: 0.25rem 0;
+    padding: 0;
+}
+
+.rl-struct-list li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.15rem 0;
+}
+
+.rl-number {
+    width: 5rem;
+}
+
+.rl-color {
+    width: 3rem;
+    height: 2rem;
+    padding: 0;
+    border: 1px solid var(--rl-border);
+    background: none;
+}
+
+.rl-issues ul {
+    margin: 0.25rem 0 0.5rem 1.25rem;
+    padding: 0;
+}
+
+.rl-date {
+    width: 6.5rem;
+    min-width: 0;
+}
+
+/* A timed link's row holds a name, two dates and buttons: let it wrap instead of overflowing a narrow panel. */
+.rl-link-row {
+    flex-wrap: wrap;
+}
+
+.rl-date-input {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    align-items: center;
+}
+
+.rl-date-year {
+    width: 5rem;
+}
+
+.rl-date-time {
+    width: 7rem;
+}
+
+/* ---- Removed types ---- */
+.rl-removed {
+    padding: 1rem;
+}
+
+.rl-removed-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+}
+
+.rl-removed-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.rl-removed-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 0.25rem;
+    padding: 0.25rem 0.4rem;
+    color: inherit;
+    cursor: pointer;
+}
+
+.rl-removed-item.active {
+    border-color: var(--rl-accent);
+}
+
+@media (max-width: 700px) {
+    .rl-removed-layout {
+        grid-template-columns: 1fr;
+    }
+}

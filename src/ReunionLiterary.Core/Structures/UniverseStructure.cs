@@ -117,6 +117,18 @@ public sealed record ReferenceTypeDefinition
 
     public string? ColorHex { get; init; }
     public string? Icon { get; init; }
+
+    /// <summary>
+    /// False for a link that reads the same from both ends ("married to"): it has one label (the reverse label is kept equal to
+    /// the forward one), its rules match either way round, and it is stored once. Fixed once links of the type exist.
+    /// </summary>
+    public bool IsDirectional { get; init; } = true;
+
+    /// <summary>
+    /// True for a link that lasts for a period ("married 1955–1980"): each link has an optional start and end (<see cref="PartialDate"/>)
+    /// and a pair may be linked more than once. False for a link that is always true ("child of").
+    /// </summary>
+    public bool IsTimed { get; init; }
 }
 
 /// <summary>An allowed source and target for a reference type. A type with no rules allows any pair.</summary>

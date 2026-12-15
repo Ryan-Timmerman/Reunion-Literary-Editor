@@ -20,24 +20,36 @@
     }
     else
     {
-        var others = Model.NodesOfTypes([_typeId]);
-        var linked = _links.ToDictionary(l => Other(l), l => l);
+        var others = Model.NodesOfTypes([_typeId]).Where(o => o.NodeId != Node.NodeId).ToList();
+        var linked = _links.ToLookup(l => Other(l));
         <div class="rl-link-lists">
             <div>
                 <h4>Added</h4>
-                @foreach (var other in others.Where(o => linked.ContainsKey(o.NodeId)))
+                @foreach (var other in others.Where(o => linked.Contains(o.NodeId)))
                 {
-                    <div class="rl-link-row">
-                        <TagIcon Tag="other.Tag" Model="Model" />
-                        <span class="rl-name">@other.Name</span>
-                        @if (!ReadOnly)
-                        {
-                            <ConfirmButton Text="⌦" ConfirmText="Remove?" Size="ButtonSize.ExtraSmall" Title="Remove the link"
-                                           OnConfirm="() => RemoveAsync(linked[other.NodeId])" />
-                        }
-                    </div>
+                    @foreach (var link in linked[other.NodeId])
+                    {
+                        <div class="rl-link-row" data-link="@other.Name">
+                            <TagIcon Tag="other.Tag" Model="Model" />
+                            <span class="rl-name">@other.Name</span>
+                            @if (Timed)
+                            {
+                                <PartialDateInput Label="Start" Value="@StartOf(link)" Disabled="ReadOnly" ValueChanged="v => Edit(link, start: v)" />
+                                <PartialDateInput Label="End" Value="@EndOf(link)" Disabled="ReadOnly" ValueChanged="v => Edit(link, end: v)" />
+                                @if (!ReadOnly && _edits.ContainsKey(link.Id))
+                                {
+                                    <RadzenButton Text="Save dates" Size="ButtonSize.ExtraSmall" Click="() => SaveDatesAsync(link)" />
+                                }
+                            }
+                            @if (!ReadOnly)
+                            {
+                                <ConfirmButton Text="⌦" ConfirmText="Remove?" Size="ButtonSize.ExtraSmall" Title="Remove the link"
+                                               OnConfirm="() => RemoveAsync(link)" />
+                            }
+                        </div>
+                    }
                 }
-                @if (!others.Any(o => linked.ContainsKey(o.NodeId)))
+                @if (_links.Count == 0)
                 {
                     <p class="rl-hint">None.</p>
                 }
@@ -45,10 +57,17 @@
             @if (!ReadOnly)
             {
                 <div>
-                    <h4>Not added</h4>
-                    @foreach (var other in others.Where(o => !linked.ContainsKey(o.NodeId)))
+                    <h4>@(Timed ? "Add" : "Not added")</h4>
+                    @if (Timed)
                     {
                         <div class="rl-link-row">
+                            <PartialDateInput Label="New start" @bind-Value="_newStart" />
+                            <PartialDateInput Label="New end" @bind-Value="_newEnd" />
+                        </div>
+                    }
+                    @foreach (var other in others.Where(o => Timed || !linked.Contains(o.NodeId)))
+                    {
+                        <div class="rl-link-row" data-add="@other.Name">
                             <TagIcon Tag="other.Tag" Model="Model" />
                             <span class="rl-name">@other.Name</span>
                             <RadzenButton Text="+" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" title="Add the link" Click="() => AddAsync(other)" />
@@ -69,6 +88,9 @@
     private Guid _typeId;
     private string? _error;
     private Guid _loadedFor;
+    private string _newStart = "";
+    private string _newEnd = "";
+    private readonly Dictionary<Guid, (string Start, string End)> _edits = [];
 
     [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
 
@@ -91,24 +113,59 @@
         if (_loadedFor != Node.NodeId)
         {
             _loadedFor = Node.NodeId;
+            _edits.Clear();
             await LoadAsync();
         }
     }
 
-    private Guid Other(ReferenceSnapshot link) => Kind.IsForward ? link.TargetNodeId : link.SourceNodeId;
+    private bool Timed => Kind.ReferenceType.IsTimed;
+
+    /// <summary>The node at the other end: for a type that reads the same both ways, whichever end this node isn't.</summary>
+    private Guid Other(ReferenceSnapshot link) =>
+        !Kind.ReferenceType.IsDirectional ? (link.SourceNodeId == Node.NodeId ? link.TargetNodeId : link.SourceNodeId)
+        : Kind.IsForward ? link.TargetNodeId : link.SourceNodeId;
+
+    private string StartOf(ReferenceSnapshot link) => _edits.TryGetValue(link.Id, out var e) ? e.Start : link.Start;
+
+    private string EndOf(ReferenceSnapshot link) => _edits.TryGetValue(link.Id, out var e) ? e.End : link.End;
+
+    private void Edit(ReferenceSnapshot link, string? start = null, string? end = null)
+    {
+        var next = (start ?? StartOf(link), end ?? EndOf(link));
+        if (next == (link.Start, link.End))
+        {
+            _edits.Remove(link.Id);
+        }
+        else
+        {
+            _edits[link.Id] = next;
+        }
+    }
+
+    private Task SaveDatesAsync(ReferenceSnapshot link) => RunAsync(async () =>
+    {
+        await References.UpdatePeriodAsync(link.Id, StartOf(link), EndOf(link));
+        _edits.Remove(link.Id);
+    });
 
     private async Task LoadAsync()
     {
-        var all = Kind.IsForward ? await References.GetOutgoingAsync(Node.NodeId) : await References.GetIncomingAsync(Node.NodeId);
-        _links = [.. all.Where(r => r.ReferenceTypeId == Kind.ReferenceType.Id && r.ValidTo is null)
-            .GroupBy(Other).Select(g => g.First())];
+        IEnumerable<ReferenceSnapshot> all = !Kind.ReferenceType.IsDirectional
+            ? [.. await References.GetOutgoingAsync(Node.NodeId), .. await References.GetIncomingAsync(Node.NodeId)]
+            : Kind.IsForward ? await References.GetOutgoingAsync(Node.NodeId) : await References.GetIncomingAsync(Node.NodeId);
+        var live = all.Where(r => r.ReferenceTypeId == Kind.ReferenceType.Id && r.ValidTo is null);
+        _links = [.. Timed ? live : live.GroupBy(Other).Select(g => g.First())];
     }
 
     private async Task AddAsync(NodeSnapshot other)
     {
-        await RunAsync(() => Kind.IsForward
-            ? References.AddAsync(Node.NodeId, other.NodeId, Kind.ReferenceType.Id)
-            : References.AddAsync(other.NodeId, Node.NodeId, Kind.ReferenceType.Id));
+        await RunAsync(async () =>
+        {
+            await (Kind.IsForward
+                ? References.AddAsync(Node.NodeId, other.NodeId, Kind.ReferenceType.Id, _newStart, _newEnd)
+                : References.AddAsync(other.NodeId, Node.NodeId, Kind.ReferenceType.Id, _newStart, _newEnd));
+            _newStart = _newEnd = "";
+        });
     }
 
     private Task RemoveAsync(ReferenceSnapshot link) => RunAsync(() => References.RemoveAsync(link.Id));

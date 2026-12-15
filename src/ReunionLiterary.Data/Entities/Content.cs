@@ -116,6 +116,16 @@ public class NodeReference : IVersioned
     public Guid SourceNodeId { get; set; }
     public Guid TargetNodeId { get; set; }
     public Guid ReferenceTypeId { get; set; }
+
+    /// <summary>
+    /// When a timed link begins in the family's own history (PartialDate text; "" = not known). Content: written and read only
+    /// through IContentProtector, and "" is stored as is. Not to be confused with <see cref="ValidFrom"/>, when the row was written.
+    /// </summary>
+    public string StartText { get; set; } = "";
+
+    /// <summary>When a timed link ends ("" = not known or still going). Content, like <see cref="StartText"/>.</summary>
+    public string EndText { get; set; } = "";
+
     public DateTime ValidFrom { get; set; }
     public DateTime? ValidTo { get; set; }
     public Guid CreatedBy { get; set; }

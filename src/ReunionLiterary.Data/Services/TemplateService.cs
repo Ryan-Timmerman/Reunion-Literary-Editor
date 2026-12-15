@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Structures;
 using ReunionLiterary.Core.Time;
 using ReunionLiterary.Data.Entities;
@@ -76,6 +77,159 @@ public sealed class TemplateService(DataServiceDependencies deps) : DataServiceB
             ?? throw NotFound("template", templateId);
         return ReadDefinition(row);
     }
+
+    /// <summary>Every template, archived ones included, for the administrator's list (F-111.3): built-ins first, then by name.</summary>
+    public async Task<IReadOnlyList<TemplateDetail>> ListAllAsync(CancellationToken ct = default)
+    {
+        RequireAdmin();
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var rows = await db.UniverseTemplates.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.OrderByDescending(t => t.IsBuiltIn).ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).Select(ToDetail)];
+    }
+
+    /// <summary>One template with its structure and the version an edit must name.</summary>
+    public async Task<TemplateDetail> GetAsync(Guid templateId, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        return ToDetail(await FindAsync(db, templateId, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>Adds a template made from a structure (F-111.3). The structure is validated first (F-111.5).</summary>
+    public async Task<TemplateDetail> CreateAsync(string name, string description, UniverseStructure structure, CancellationToken ct = default)
+        => await AddAsync(name, description, structure, sourceUniverseId: null, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// Saves a universe's structure, with its tag palette and settings as the defaults, as a new template (F-111.3). Never content.
+    /// The administrator needs no access to the universe (F-111.1).
+    /// </summary>
+    public async Task<TemplateDetail> CreateFromUniverseAsync(Guid universeId, string name, string description, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        UniverseStructure structure;
+        await using (var db = await OpenAsync(ct).ConfigureAwait(false))
+        {
+            if (!await db.Universes.AnyAsync(u => u.Id == universeId, ct).ConfigureAwait(false))
+            {
+                throw NotFound("universe", universeId);
+            }
+
+            structure = await StructureService.ReadStructureAsync(db, universeId, ct).ConfigureAwait(false);
+        }
+
+        return await AddAsync(name, description, structure, universeId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>A copy of any template, built-ins included, which can then be edited (F-111.4).</summary>
+    public async Task<TemplateDetail> DuplicateAsync(Guid templateId, string name, CancellationToken ct = default)
+    {
+        var source = await GetAsync(templateId, ct).ConfigureAwait(false);
+        return await AddAsync(name, source.Description, source.Structure, source.SourceUniverseId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Replaces a template's name, description and structure. Built-in templates are read-only (F-111.4). Fails with
+    /// <see cref="DataErrorCode.Conflict"/> if the template changed since <paramref name="expectedUpdatedAt"/> (A.12).
+    /// Universes already made from it keep their copy (F-110.5).
+    /// </summary>
+    public async Task<TemplateDetail> UpdateAsync(
+        Guid templateId, string name, string description, UniverseStructure structure, DateTime expectedUpdatedAt, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        CheckText(name, description);
+        UniverseService.EnsureValid(structure);
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var row = await FindAsync(db, templateId, ct).ConfigureAwait(false);
+        RequireEditable(row);
+        if (row.UpdatedAt != expectedUpdatedAt)
+        {
+            throw new DataException(DataErrorCode.Conflict, "Someone else changed this template. Reload it and make your changes again.");
+        }
+
+        row.Name = name.Trim();
+        row.Description = description;
+        row.Definition = StructureJson.Serialize(structure);
+        row.DefinitionVersion = structure.DefinitionVersion;
+        row.UpdatedAt = WriteTime(row.UpdatedAt);
+        await SaveAsync(db, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return ToDetail(row);
+    }
+
+    /// <summary>Hides a template from the create-universe list, or shows it again. Built-ins can't be archived (F-111.4).</summary>
+    public async Task SetArchivedAsync(Guid templateId, bool archived, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var row = await FindAsync(db, templateId, ct).ConfigureAwait(false);
+        RequireEditable(row);
+        if (row.IsArchived != archived)
+        {
+            row.IsArchived = archived;
+            row.UpdatedAt = WriteTime(row.UpdatedAt);
+            await SaveAsync(db, ct).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<TemplateDetail> AddAsync(string name, string description, UniverseStructure structure, Guid? sourceUniverseId, CancellationToken ct)
+    {
+        RequireAdmin();
+        CheckText(name, description);
+        UniverseService.EnsureValid(structure);
+        var now = WriteTime();
+        var row = new UniverseTemplate
+        {
+            Id = NewId(),
+            Name = name.Trim(),
+            Description = description,
+            Definition = StructureJson.Serialize(structure),
+            DefinitionVersion = structure.DefinitionVersion,
+            SourceUniverseId = sourceUniverseId,
+            CreatedAt = now,
+            UpdatedAt = now,
+            CreatedBy = UserId,
+        };
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        db.UniverseTemplates.Add(row);
+        await SaveAsync(db, ct).ConfigureAwait(false);
+        return ToDetail(row);
+    }
+
+    private void RequireAdmin()
+    {
+        if (!Deps.User.IsServerAdmin)
+        {
+            throw new UniverseAccessDeniedException("Only a server administrator can manage templates.");
+        }
+    }
+
+    private static void RequireEditable(UniverseTemplate row)
+    {
+        if (row.IsBuiltIn)
+        {
+            throw new DataException(DataErrorCode.Invalid, $"The built-in template '{row.Name}' is read-only. Duplicate it to change it.");
+        }
+    }
+
+    private static void CheckText(string name, string description)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 200)
+        {
+            throw new DataException(DataErrorCode.Invalid, "A template needs a name of 1 to 200 characters.");
+        }
+    }
+
+    private static async Task<UniverseTemplate> FindAsync(ReunionDbContext db, Guid templateId, CancellationToken ct) =>
+        await db.UniverseTemplates.SingleOrDefaultAsync(t => t.Id == templateId, ct).ConfigureAwait(false)
+        ?? throw NotFound("template", templateId);
+
+    private static TemplateDetail ToDetail(UniverseTemplate row) =>
+        new(row.Id, row.Key, row.Name, row.Description, row.IsBuiltIn, row.IsArchived, row.UpdatedAt, row.SourceUniverseId, ReadDefinition(row));
 
     /// <summary>
     /// Deserializes a stored definition. Older format versions would be upgraded here (A.12);

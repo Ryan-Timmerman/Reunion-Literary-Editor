@@ -301,12 +301,12 @@ else
 
             foreach (var reference in await References.GetOutgoingAsync(selected.NodeId, at))
             {
-                AddLink(links, model, form, reference.TargetNodeId, reference.ReferenceTypeId, forward: true);
+                AddLink(links, model, form, reference.TargetNodeId, reference, forward: true);
             }
 
             foreach (var reference in await References.GetIncomingAsync(selected.NodeId, at))
             {
-                AddLink(links, model, form, reference.SourceNodeId, reference.ReferenceTypeId, forward: false);
+                AddLink(links, model, form, reference.SourceNodeId, reference, forward: false);
             }
 
             var now = await Snapshots.GetNodeAsync(selected.NodeId);
@@ -326,17 +326,18 @@ else
         _loadedDetail = (at, form.NodeId);
     }
 
-    private void AddLink(List<LinkRow> links, UniverseModel model, AsOfForm form, Guid otherNodeId, Guid referenceTypeId, bool forward)
+    private void AddLink(List<LinkRow> links, UniverseModel model, AsOfForm form, Guid otherNodeId, ReferenceSnapshot reference, bool forward)
     {
         if (model.Node(otherNodeId) is not { } other)
         {
             return;
         }
 
-        var type = model.Structure.ReferenceTypes.FirstOrDefault(t => t.Id == referenceTypeId);
+        var type = model.Structure.ReferenceTypes.FirstOrDefault(t => t.Id == reference.ReferenceTypeId);
+        var period = PartialDate.Describe(reference.Start, reference.End);
         var view = model.ViewOf(other);
         links.Add(new LinkRow(
-            forward ? type?.ForwardLabel ?? "links to" : type?.ReverseLabel ?? "linked from",
+            (forward ? type?.ForwardLabel ?? "links to" : type?.ReverseLabel ?? "linked from") + (period.Length == 0 ? "" : $" ({period})"),
             other.Name,
             (view is null ? form : form.WithView(view.Key)).WithNode(other.NodeId).ToUrl(UniverseId)));
     }

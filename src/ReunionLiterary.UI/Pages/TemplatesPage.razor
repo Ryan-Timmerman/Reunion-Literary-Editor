@@ -1,0 +1,112 @@
+@page "/admin/templates"
+@inject TemplateService Templates
+@inject UiWrites Writes
+@inject ReunionLiterary.Core.Access.ICurrentUser User
+@inject NavigationManager Navigation
+
+@* The universe templates (F-110.2, F-111.3, F-111.4): every template, built-in or made here, archived ones too. New ones start as
+   a copy of another (the Blank one, to build from scratch), then open in the structure editor. Only administrators; in the
+   local apps the one user is the administrator (F-111.6). *@
+<PageTitle>Universe templates</PageTitle>
+<div class="rl-settings">
+    <p><a class="rl-link" href="">← Your universes</a></p>
+    <h1>Universe templates</h1>
+
+    @if (!User.IsServerAdmin)
+    {
+        <p class="rl-error">Only a server administrator can open this page.</p>
+    }
+    else
+    {
+        <section class="rl-panel">
+            <h2>New template</h2>
+            <div class="rl-form">
+                <RadzenLabel Text="Name" Component="templateName" />
+                <RadzenTextBox Name="templateName" @bind-Value="_name" Placeholder="Family history" MaxLength="200" />
+                <RadzenLabel Text="Start from" Component="templateFrom" />
+                <select id="templateFrom" class="rl-select" aria-label="Start from" @bind="_from">
+                    @foreach (var template in _templates)
+                    {
+                        <option value="@template.Id">@template.Name@(template.IsArchived ? " (archived)" : "")</option>
+                    }
+                </select>
+            </div>
+            <div class="rl-actions">
+                <RadzenButton Text="Create and edit" Icon="add" Click="CreateAsync" Disabled="string.IsNullOrWhiteSpace(_name) || _from == Guid.Empty" ButtonStyle="ButtonStyle.Primary" />
+            </div>
+            <p class="rl-hint">Pick <b>Blank</b> to build a structure from scratch. A universe made from a template gets its own copy, so changing a template later never changes it.</p>
+        </section>
+
+        @if (_problem is not null)
+        {
+            <p class="rl-error" role="alert">@_problem</p>
+        }
+
+        <table class="rl-table">
+            <thead><tr><th>Template</th><th>About</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var template in _templates)
+                {
+                    <tr class="@(template.IsArchived ? "rl-disabled" : "")" data-template="@template.Name">
+                        <td>
+                            <a class="rl-link" href="admin/templates/@template.Id">@template.Name</a>
+                            @if (template.IsBuiltIn) { <span class="rl-badge">built in</span> }
+                            @if (template.IsArchived) { <span class="rl-badge">archived</span> }
+                        </td>
+                        <td>@template.Description</td>
+                        <td>
+                            <div class="rl-row-actions">
+                                <RadzenButton Text="@(template.IsBuiltIn ? "View" : "Edit")" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="() => Open(template)" />
+                                <RadzenButton Text="Duplicate" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="() => DuplicateAsync(template)" />
+                                @if (!template.IsBuiltIn)
+                                {
+                                    <RadzenButton Text="@(template.IsArchived ? "Unarchive" : "Archive")" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="() => ArchiveAsync(template)" />
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<TemplateDetail> _templates = [];
+    private string _name = "";
+    private Guid _from;
+    private string? _problem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (User.IsServerAdmin)
+        {
+            await LoadAsync();
+            _from = _templates.FirstOrDefault(t => t.Key == "blank")?.Id ?? _templates.FirstOrDefault()?.Id ?? Guid.Empty;
+        }
+    }
+
+    private async Task LoadAsync() => _templates = await Templates.ListAllAsync();
+
+    private async Task CreateAsync() => await CopyAsync(_from, _name.Trim());
+
+    private void Open(TemplateDetail template) => Navigation.NavigateTo($"admin/templates/{template.Id:D}");
+
+    private Task DuplicateAsync(TemplateDetail template) => CopyAsync(template.Id, $"Copy of {template.Name}");
+
+    private async Task CopyAsync(Guid sourceId, string name)
+    {
+        TemplateDetail? created = null;
+        _problem = await Writes.RunAsync(async () => created = await Templates.DuplicateAsync(sourceId, name));
+        if (created is not null)
+        {
+            Navigation.NavigateTo($"admin/templates/{created.Id:D}");
+        }
+    }
+
+    private async Task ArchiveAsync(TemplateDetail template)
+    {
+        _problem = await Writes.RunAsync(() => Templates.SetArchivedAsync(template.Id, !template.IsArchived));
+        await LoadAsync();
+    }
+}
