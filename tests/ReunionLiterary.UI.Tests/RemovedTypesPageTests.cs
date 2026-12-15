@@ -95,4 +95,37 @@ public sealed class RemovedTypesPageTests : BunitContext, IAsyncLifetime
         Assert.Contains("Backstory", detail.TextContent, StringComparison.Ordinal);
         Assert.Contains("Way of Kings", page.Find("[data-link='Way of Kings']").TextContent, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task A_removed_node_can_be_moved_to_a_live_type_and_leaves_the_list()
+    {
+        var universes = Services.GetRequiredService<UniverseService>();
+        var universe = await universes.CreateFromTemplateAsync(BuiltInTemplates.BlankId, "Saga");
+        var structures = Services.GetRequiredService<StructureService>();
+        var state = await structures.GetAsync(universe.Id);
+        NodeTypeDefinition Type(string key) => new() { Key = key, Name = key, PluralName = key + "s", DefaultNewName = "New " + key, ViewKey = "main", SortOrder = 5, ColorHex = "#112233" };
+        ChildRuleDefinition Rule(string child) => new() { ParentKey = "universe", ChildKey = child, ChildDisplay = ChildDisplay.Nested };
+        await structures.ApplyAsync(
+            universe.Id,
+            state.Structure with { NodeTypes = [.. state.Structure.NodeTypes, Type("event"), Type("timelineEvent")], ChildRules = [.. state.Structure.ChildRules, Rule("event"), Rule("timelineEvent")] },
+            state.Version);
+        var rows = await universes.GetStructureRowsAsync(universe.Id);
+        var nodes = Services.GetRequiredService<NodeService>();
+        var siege = await nodes.CreateAsync(universe.RootNodeId, rows.NodeTypes.Single(t => t.Key == "event").Id, "Siege");
+        state = await structures.GetAsync(universe.Id);
+        var draft = ReunionLiterary.UI.Model.StructureDraft.From(state.Structure);
+        draft.RemoveType(draft.Type("event")!);
+        await structures.ApplyAsync(universe.Id, draft.ToStructure(), state.Version);
+
+        var page = Render<RemovedTypesPage>(p => p.Add(c => c.UniverseId, universe.Id));
+        page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("[data-removed='Siege']")));
+        page.Find("[data-removed='Siege'] button").Click();
+        page.Find("select[aria-label='New type']").Change(rows.NodeTypes.Single(t => t.Key == "timelineEvent").Id.ToString());
+        page.Find(".rl-change-type button").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("is now a timelineEvent", page.Markup, StringComparison.Ordinal));
+        Assert.Empty(page.FindAll("[data-removed='Siege']"));
+        var live = await Services.GetRequiredService<SnapshotService>().GetUniverseNodesAsync(universe.Id, at: null);
+        Assert.Equal(rows.NodeTypes.Single(t => t.Key == "timelineEvent").Id, live.Single(n => n.NodeId == siege.NodeId).NodeTypeId);
+    }
 }

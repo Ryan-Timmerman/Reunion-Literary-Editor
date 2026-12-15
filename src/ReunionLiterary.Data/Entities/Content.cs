@@ -9,7 +9,7 @@ public class Node
     public Guid Id { get; set; }
     public Guid UniverseId { get; set; }
 
-    /// <summary>Never changes.</summary>
+    /// <summary>Only <c>NodeService.ChangeTypeAsync</c> changes it (A.4 "Change type"); the node's other history is unaffected.</summary>
     public Guid NodeTypeId { get; set; }
 
     /// <summary>Equals the first revision's <c>ValidFrom</c>.</summary>

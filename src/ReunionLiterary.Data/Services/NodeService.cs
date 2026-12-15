@@ -168,6 +168,107 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
     }
 
     /// <summary>
+    /// Changes a node's type (A.4 "Change type"), for restructuring a universe: events moved to a new "timeline" type, say. The node keeps
+    /// its ID, place, documents, history and links. The new type must be live, allowed under the node's parent (with room), allowed
+    /// to hold every child the node has, have a document exactly when the old one did, and keep every live link allowed by some
+    /// reference rule. Only the node's type changes: the type is on the node itself, not on a revision, so older views of the
+    /// node show the new type too. A new revision (same name, text and place) marks when it happened.
+    /// </summary>
+    public async Task<NodeSnapshot> ChangeTypeAsync(Guid expectedRevisionId, Guid newNodeTypeId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var current = await ExpectedRevisionAsync(db, expectedRevisionId, UniverseRole.Editor, universeId: null, ct).ConfigureAwait(false);
+        if (current.ParentNodeId is not { } parentId)
+        {
+            throw new DataException(DataErrorCode.Invalid, "The universe itself has no type to change.");
+        }
+
+        var node = await FindNodeAsync(db, current.NodeId, ct).ConfigureAwait(false);
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await LockAsync(db, node.UniverseId, ct).ConfigureAwait(false);
+        var rules = await UniverseRules.LoadAsync(db, node.UniverseId, ct).ConfigureAwait(false);
+        var oldType = rules.Type(node.NodeTypeId);
+        var newType = rules.Type(newNodeTypeId);
+        if (newType.Id == oldType.Id)
+        {
+            throw new DataException(DataErrorCode.Invalid, $"It is already a {oldType.Name}.");
+        }
+
+        if (newType.IsArchived)
+        {
+            throw new DataException(DataErrorCode.Invalid, $"The node type {newType.Name} is archived.");
+        }
+
+        if (newType.HasDocument != oldType.HasDocument)
+        {
+            throw new DataException(DataErrorCode.Invalid, $"A {oldType.Name} can't become a {newType.Name}: only one of them has a document.");
+        }
+
+        var parent = await FindNodeAsync(db, parentId, ct).ConfigureAwait(false);
+        var rule = rules.RequireRule(parent.NodeTypeId, newType.Id);
+        var siblings = await TreeQuery.LiveChildrenAsync(db, parentId, ct).ConfigureAwait(false);
+        siblings.RemoveAll(s => s.NodeId == node.Id);
+        EnsureRoomFor(rule, newType, siblings);
+        await EnsureMinimumKeptAsync(db, rules, parentId, oldType, ct).ConfigureAwait(false);
+
+        foreach (var child in await TreeQuery.LiveChildrenAsync(db, node.Id, ct).ConfigureAwait(false))
+        {
+            rules.RequireRule(newType.Id, child.NodeTypeId);
+        }
+
+        await EnsureLinksStillAllowedAsync(db, node, oldType, newType, ct).ConfigureAwait(false);
+
+        var now = WriteTime(current.ValidFrom);
+        await CloseAsync(db.NodeRevisions, current.Id, now, ct).ConfigureAwait(false);
+        var next = current.CopyAsNext(NewId(), now, UserId);
+        db.NodeRevisions.Add(next);
+        var newId = newType.Id;
+        await db.Nodes.Where(n => n.Id == node.Id).ExecuteUpdateAsync(s => s.SetProperty(n => n.NodeTypeId, newId), ct).ConfigureAwait(false);
+        await SaveAsync(db, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return ToSnapshot(next, newType.Id);
+    }
+
+    /// <summary>Refuses a type change after which a live link of the node would match no live rule of its reference type.</summary>
+    private static async Task EnsureLinksStillAllowedAsync(ReunionDbContext db, Node node, NodeType oldType, NodeType newType, CancellationToken ct)
+    {
+        var links = await db.NodeReferences.AsNoTracking().Current()
+            .Where(r => r.SourceNodeId == node.Id || r.TargetNodeId == node.Id)
+            .Select(r => new { r.SourceNodeId, r.TargetNodeId, r.ReferenceTypeId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (links.Count == 0)
+        {
+            return;
+        }
+
+        var typeIds = links.Select(l => l.ReferenceTypeId).Distinct().ToList();
+        var referenceRules = await db.ReferenceTypeRules.AsNoTracking().Where(r => typeIds.Contains(r.ReferenceTypeId) && !r.IsArchived).ToListAsync(ct).ConfigureAwait(false);
+        var referenceTypes = await db.ReferenceTypes.AsNoTracking().Where(t => typeIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct).ConfigureAwait(false);
+        var otherIds = links.Select(l => l.SourceNodeId == node.Id ? l.TargetNodeId : l.SourceNodeId).Distinct().ToList();
+        var others = await IdChunks.LoadAsync(otherIds, chunk =>
+            db.Nodes.AsNoTracking().Where(n => chunk.Contains(n.Id)).Select(n => new { n.Id, n.NodeTypeId }).ToListAsync(ct)).ConfigureAwait(false);
+        var otherTypes = others.ToDictionary(o => o.Id, o => o.NodeTypeId);
+
+        static bool Allows(ReferenceTypeRule rule, Guid sourceType, Guid targetType) =>
+            (rule.SourceNodeTypeId is null || rule.SourceNodeTypeId == sourceType) && (rule.TargetNodeTypeId is null || rule.TargetNodeTypeId == targetType);
+
+        foreach (var link in links)
+        {
+            var sourceType = link.SourceNodeId == node.Id ? newType.Id : otherTypes[link.SourceNodeId];
+            var targetType = link.TargetNodeId == node.Id ? newType.Id : otherTypes[link.TargetNodeId];
+            var referenceType = referenceTypes[link.ReferenceTypeId];
+            var allowed = referenceRules.Any(r => r.ReferenceTypeId == link.ReferenceTypeId
+                && (Allows(r, sourceType, targetType) || (!referenceType.IsDirectional && Allows(r, targetType, sourceType))));
+            if (!allowed)
+            {
+                throw new DataException(
+                    DataErrorCode.Invalid,
+                    $"A {oldType.Name} can't become a {newType.Name} while it has a \"{referenceType.Name}\" link that a {newType.Name} isn't allowed to have. Remove the link first.");
+            }
+        }
+    }
+
+    /// <summary>
     /// Deletes a node and every live descendant (A.4 "Delete node"): each gets a tombstone
     /// revision at the same timestamp, and every live reference to or from them is closed.
     /// Document revisions stay, so the content remains readable in history.

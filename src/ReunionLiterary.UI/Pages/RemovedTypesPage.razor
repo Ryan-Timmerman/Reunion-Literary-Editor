@@ -1,6 +1,8 @@
 @page "/universe/{UniverseId:guid}/removed"
 @inject UniverseLoader Loader
 @inject ReferenceService References
+@inject NodeService Nodes
+@inject UiWrites Writes
 
 @* Removed types: the nodes whose type an administrator archived (A.12 "Decided in Phase 8 planning"). The views no longer list them, but
    nothing was deleted: this page lists them with what is below them, and shows one node's description, documents and links. Which
@@ -33,6 +35,11 @@ else
         }
         @if (rows.Count == 0)
         {
+            @if (_done is not null)
+            {
+                <p class="rl-hint" role="status">@_done</p>
+            }
+
             <p class="rl-hint">No type has been removed, or the ones that were hold nothing.</p>
         }
         else
@@ -64,6 +71,35 @@ else
                         @if (node.Description.Length > 0)
                         {
                             <p class="rl-removed-description">@node.Description</p>
+                        }
+
+                        @{
+                            var choices = _model.TypesItCanBecome(node);
+                        }
+                        @if (choices.Count > 0)
+                        {
+                            <div class="rl-change-type">
+                                <label>
+                                    Change its type to
+                                    <select aria-label="New type" @bind="_newType">
+                                        <option value="">Choose a type…</option>
+                                        @foreach (var choice in choices)
+                                        {
+                                            <option value="@choice.Id">@choice.Name</option>
+                                        }
+                                    </select>
+                                </label>
+                                <RadzenButton Text="Change type" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                                              Disabled="@(_busy || _newType.Length == 0)" Click="ChangeTypeAsync" />
+                            </div>
+                        }
+                        @if (_notice is not null)
+                        {
+                            <p class="rl-error" role="alert">@_notice</p>
+                        }
+                        @if (_done is not null)
+                        {
+                            <p class="rl-hint" role="status">@_done</p>
                         }
 
                         <h3>Documents</h3>
@@ -114,6 +150,10 @@ else
     private NodeSnapshot? _selected;
     private List<LinkRow> _links = [];
     private string? _problem;
+    private string? _notice;
+    private string? _done;
+    private string _newType = "";
+    private bool _busy;
 
     [Parameter] public Guid UniverseId { get; set; }
 
@@ -129,8 +169,46 @@ else
         }
     }
 
+    private async Task ChangeTypeAsync()
+    {
+        if (_selected is not { } node || !Guid.TryParse(_newType, out var typeId) || _model!.Structure.NodeTypes.FirstOrDefault(t => t.Id == typeId) is not { } type)
+        {
+            return;
+        }
+
+        _busy = true;
+        _notice = null;
+        _done = null;
+        try
+        {
+            _notice = await Writes.RunAsync(() => Nodes.ChangeTypeAsync(node.RevisionId, typeId));
+            if (_notice is null)
+            {
+                _done = $"“{node.Name}” is now a {type.Name}.";
+                _newType = "";
+                _model = await Loader.LoadAsync(UniverseId);
+                _selected = _model.Node(node.NodeId);
+                if (_selected is not null)
+                {
+                    await SelectAsync(_selected);
+                }
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
     private async Task SelectAsync(NodeSnapshot node)
     {
+        if (_selected?.NodeId != node.NodeId)
+        {
+            _notice = null;
+            _done = null;
+            _newType = "";
+        }
+
         _selected = node;
         var links = new List<LinkRow>();
         foreach (var reference in await References.GetOutgoingAsync(node.NodeId))

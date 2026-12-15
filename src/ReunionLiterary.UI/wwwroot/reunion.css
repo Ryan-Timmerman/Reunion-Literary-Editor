@@ -2671,3 +2671,11 @@ del {
         grid-template-columns: 1fr;
     }
 }
+
+.rl-change-type {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.5rem 0;
+}

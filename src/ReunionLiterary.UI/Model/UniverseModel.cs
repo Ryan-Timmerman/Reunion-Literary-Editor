@@ -440,6 +440,27 @@ public sealed class UniverseModel
         return _removed = found;
     }
 
+    /// <summary>
+    /// The live types <paramref name="node"/> can change to (A.4 "Change type"): allowed under its parent with room, able to hold each
+    /// child it has, and with a document exactly when its own type has one. The write checks again, and also its links. Empty when read-only.
+    /// </summary>
+    public IReadOnlyList<NodeTypeInfo> TypesItCanBecome(NodeSnapshot node)
+    {
+        if (!CanWrite || node.ParentNodeId is not { } parentId || Node(parentId) is not { } parent)
+        {
+            return [];
+        }
+
+        var own = TypeOf(node);
+        var children = Children(node.NodeId).ToList();
+        return [.. Structure.NodeTypes
+            .Where(t => !t.IsArchived && t.Id != own.Id && t.Id != Root.NodeTypeId && t.HasDocument == own.HasDocument
+                && Rule(parent.NodeTypeId, t.Id) is { IsArchived: false } rule
+                && (rule.MaxChildren is not { } max || Children(parent.NodeId).Count(c => c.NodeTypeId == t.Id) < max)
+                && children.All(c => Rule(t.Id, c.NodeTypeId) is { IsArchived: false }))
+            .OrderBy(t => t.SortOrder).ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
+
     /// <summary>Whether <paramref name="node"/> or one of its ancestors is of a removed type, so no view shows it (it is on the removed-types page).</summary>
     public bool IsInRemoved(NodeSnapshot node)
     {
