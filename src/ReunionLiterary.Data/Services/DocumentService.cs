@@ -33,6 +33,56 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
         return rows.ToDictionary(r => r.NodeId, r => r.WordCount);
     }
 
+
+    /// <summary>
+    /// The historical library (F-92.1): every document that ever had text saved in the universe, deleted or not, in no particular
+    /// order (the viewer sorts and filters in C#). Each carries its latest name, who it belongs to, and how many revisions it has;
+    /// the text itself is not read here (F-92.2): the revisions come from <see cref="GetRevisionsAsync"/> and each one's content
+    /// from <see cref="GetRevisionAsync"/> when it is opened.
+    /// </summary>
+    public async Task<IReadOnlyList<LibraryDocument>> GetLibraryAsync(Guid universeId, CancellationToken ct = default)
+    {
+        await EnsureAsync(universeId, UniverseRole.Viewer, ct).ConfigureAwait(false);
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+
+        var saves = await db.DocumentRevisions.AsNoTracking().Where(r => r.UniverseId == universeId)
+            .Select(r => new { r.NodeId, r.ValidFrom, r.ValidTo, r.WordCount }).ToListAsync(ct).ConfigureAwait(false);
+        var perDocument = saves.GroupBy(s => s.NodeId).ToDictionary(g => g.Key, g => g.ToList());
+
+        // The latest metadata revision of every node (the open one, which is a tombstone for a deleted node) and its type.
+        var nodes = (await (
+            from r in db.NodeRevisions.AsNoTracking()
+            join n in db.Nodes on r.NodeId equals n.Id
+            where r.UniverseId == universeId && r.ValidTo == null
+            select new { r.NodeId, n.NodeTypeId, r.Name, r.ParentNodeId, r.IsDeleted }).ToListAsync(ct).ConfigureAwait(false))
+            .ToDictionary(n => n.NodeId);
+
+        var result = new List<LibraryDocument>(perDocument.Count);
+        foreach (var (nodeId, revisions) in perDocument)
+        {
+            if (!nodes.TryGetValue(nodeId, out var node))
+            {
+                continue;
+            }
+
+            LibraryOwner? owner = null;
+            if (node.ParentNodeId is { } parentId && nodes.TryGetValue(parentId, out var parent) && parent.ParentNodeId is not null)
+            {
+                // A parent that is the universe's root owns nothing worth naming: the document is at the top level.
+                owner = new LibraryOwner(parent.NodeId, parent.NodeTypeId, Unprotect(universeId, parent.Name), parent.IsDeleted);
+            }
+
+            var latest = revisions.OrderByDescending(r => r.ValidFrom).First();
+            result.Add(new LibraryDocument(
+                nodeId, node.NodeTypeId, Unprotect(universeId, node.Name), node.IsDeleted, owner,
+                revisions.Count, latest.WordCount,
+                DateTime.SpecifyKind(revisions.Min(r => r.ValidFrom), DateTimeKind.Utc),
+                DateTime.SpecifyKind(latest.ValidFrom, DateTimeKind.Utc)));
+        }
+
+        return result;
+    }
+
     /// <summary>One revision of a document with its content (F-47.4): any revision, current or not.</summary>
     public async Task<DocumentSnapshot> GetRevisionAsync(Guid revisionId, CancellationToken ct = default)
     {

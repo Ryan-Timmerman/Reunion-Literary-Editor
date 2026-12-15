@@ -32,7 +32,7 @@
             <RadzenIcon Icon="manage_search" />
         </a>
         <div class="rl-tools-menu">
-            <button type="button" class="rl-topbar-link @(ActiveTool is "delete-log" or "as-of" ? "active" : "")" title="Tools" aria-label="Tools" aria-haspopup="menu"
+            <button type="button" class="rl-topbar-link @(ActiveTool is "delete-log" or "as-of" or "library" ? "active" : "")" title="Tools" aria-label="Tools" aria-haspopup="menu"
                     @onclick="() => _tools = !_tools">
                 <RadzenIcon Icon="build" />
             </button>
@@ -42,6 +42,7 @@
                 <div class="rl-popup rl-menu-items rl-tools-items" role="menu" @onclick="() => _tools = false">
                     <a class="rl-menu-item" href="@($"universe/{Model.Universe.Id:D}/as-of")" role="menuitem">View as of a date</a>
                     <a class="rl-menu-item" href="@($"universe/{Model.Universe.Id:D}/delete-log")" role="menuitem">Delete log</a>
+                    <a class="rl-menu-item" href="@($"universe/{Model.Universe.Id:D}/library")" role="menuitem">Historical document library</a>
                 </div>
             }
         </div>
@@ -92,7 +93,7 @@
 
     [Parameter] public string? ActiveViewKey { get; set; }
 
-    /// <summary>The tool page showing (<c>"search"</c>, <c>"delete-log"</c>, <c>"as-of"</c>), so its button looks pressed; null on a view.</summary>
+    /// <summary>The tool page showing (<c>"search"</c>, <c>"delete-log"</c>, <c>"as-of"</c>, <c>"library"</c>), so its button looks pressed; null on a view.</summary>
     [Parameter] public string? ActiveTool { get; set; }
 
     private string Href(ViewInfo view) => $"universe/{Model.Universe.Id:D}/view/{Uri.EscapeDataString(view.Key)}";

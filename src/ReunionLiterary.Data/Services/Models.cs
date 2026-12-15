@@ -202,3 +202,30 @@ public enum PositionKind
     Before,
     After,
 }
+
+/// <summary>
+/// One document in the historical library (F-92): every document that ever existed, whether or not its node is deleted now.
+/// Name, parent and <see cref="IsDeleted"/> are the node's latest metadata revision (a tombstone keeps the name it had).
+/// </summary>
+/// <param name="NodeId">The document's node.</param>
+/// <param name="NodeTypeId">Its node type.</param>
+/// <param name="Name">Its latest name.</param>
+/// <param name="IsDeleted">Whether the node is deleted now.</param>
+/// <param name="Owner">The node it belongs to (its parent), or null for a document at the top level, which owns itself.</param>
+/// <param name="Revisions">How many revisions of its text were saved.</param>
+/// <param name="WordCount">Words in the latest revision.</param>
+/// <param name="FirstSaved">When its text was first saved, UTC.</param>
+/// <param name="LastSaved">When its text was last saved, UTC.</param>
+public sealed record LibraryDocument(
+    Guid NodeId,
+    Guid NodeTypeId,
+    string Name,
+    bool IsDeleted,
+    LibraryOwner? Owner,
+    int Revisions,
+    int WordCount,
+    DateTime FirstSaved,
+    DateTime LastSaved);
+
+/// <summary>The node a library document belongs to (F-92.1 "owning object"), as of its latest revision.</summary>
+public sealed record LibraryOwner(Guid NodeId, Guid NodeTypeId, string Name, bool IsDeleted);

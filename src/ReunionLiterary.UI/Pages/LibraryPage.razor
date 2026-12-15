@@ -1,0 +1,280 @@
+@page "/universe/{UniverseId:guid}/library"
+@using System.Globalization
+@using ReunionLiterary.Core.Access
+@inject UniverseLoader Loader
+@inject DocumentService Documents
+@inject SnapshotService Snapshots
+@inject UserService Users
+@inject SessionState Session
+@inject NavigationManager Navigation
+@inject EditorTimings Timings
+
+@* The historical document library (F-92): every document that ever had text in this universe, including those whose item is
+   deleted (which the version history page can't open). Three panes: the documents, the chosen document's saved revisions with the
+   name it had then, and a read-only view of one revision. Only the list is read up front; revisions are read when a document is
+   chosen and a revision's text when it is opened (F-92.2). The filter, the selection and the revision are in the address (F-103). *@
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else if (_model is null || _library is null)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <PageTitle>Historical document library · @_model.Universe.Name</PageTitle>
+    <UniverseTopBar Model="_model" ActiveTool="library" />
+    <main class="rl-library">
+        <h1>Historical document library</h1>
+        <p class="rl-hint">
+            Every document that ever had text in this universe: @_library.Total.ToString("N0", CultureInfo.CurrentCulture)
+            @(_library.Total == 1 ? "document" : "documents"), @_library.Deleted.ToString("N0", CultureInfo.CurrentCulture) deleted.
+            Nothing here can be changed.
+        </p>
+
+        <div class="rl-search-options">
+            <input type="search" aria-label="Find a document by name" placeholder="Find by name or owner" value="@_text" @oninput="OnTextInput" />
+            <label><input type="checkbox" checked="@_form.OnlyDeleted" @onchange="e => Go(_form with { OnlyDeleted = e.Value is true })" /> Only deleted</label>
+            <label>
+                Sort
+                <select @onchange="OnSort">
+                    <option value="recent" selected="@(_form.Sort == LibrarySort.Recent)">Recently saved</option>
+                    <option value="name" selected="@(_form.Sort == LibrarySort.Name)">Name</option>
+                </select>
+            </label>
+        </div>
+
+        <div class="rl-library-panes">
+            <section class="rl-library-documents" aria-label="Documents">
+                @if (_rows.Count == 0)
+                {
+                    <p class="rl-hint">@(_library.Total == 0 ? "No document has had text saved yet." : "No document matches.")</p>
+                }
+                else
+                {
+                    <ol class="rl-hits">
+                        @foreach (var row in _rows.Take(_take))
+                        {
+                            var selected = row.Document.NodeId == _form.NodeId;
+                            <li class="rl-hit rl-library-item @(selected ? "selected" : "")" @key="row.Document.NodeId">
+                                <div class="rl-hit-title">
+                                    <span class="rl-badge rl-hit-type">@row.TypeName</span>
+                                    <a class="rl-hit-name" href="@_form.WithDocument(row.Document.NodeId).ToUrl(UniverseId)"
+                                       aria-current="@(selected ? "true" : null)">@row.Document.Name</a>
+                                    @if (row.Document.IsDeleted)
+                                    {
+                                        <span class="rl-badge rl-deleted-badge">DELETED</span>
+                                    }
+                                </div>
+                                @if (row.OwnerText is not null)
+                                {
+                                    <div class="rl-hit-meta">Belongs to @row.OwnerText</div>
+                                }
+                                <div class="rl-hit-meta">
+                                    @row.Document.Revisions.ToString("N0", CultureInfo.CurrentCulture) @(row.Document.Revisions == 1 ? "revision" : "revisions"),
+                                    @row.Document.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, last saved @Formats.LocalDateTime(row.Document.LastSaved)
+                                </div>
+                            </li>
+                        }
+                    </ol>
+                    @if (_rows.Count > _take)
+                    {
+                        <button type="button" class="rl-link-button" @onclick="() => _take += LibraryModelPage">Show more (@(_rows.Count - _take) left)</button>
+                    }
+                }
+            </section>
+
+            <section class="rl-library-revisions" aria-label="Revisions">
+                @if (_document is null)
+                {
+                    <p class="rl-hint">@(_form.NodeId is null ? "Choose a document to see its saved revisions." : "That document isn't in the library.")</p>
+                }
+                else
+                {
+                    <h2>@_document.Document.Name</h2>
+                    <PathSteps Steps="_document.Where" Label="Where it is or was" Prefix="@(_document.Document.IsDeleted ? "Was in:" : "In:")" />
+                    @if (_document.OwnerText is not null)
+                    {
+                        <p class="rl-hit-meta">Belongs to @_document.OwnerText</p>
+                    }
+                    @if (!_document.Document.IsDeleted && _model.Node(_document.Document.NodeId) is not null)
+                    {
+                        <p class="rl-hit-meta">
+                            <DocumentLink UniverseId="UniverseId" DocumentNodeId="_document.Document.NodeId" Class="rl-link">Open it</DocumentLink> ·
+                            <a href="@DocumentUrls.History(UniverseId, _document.Document.NodeId)">Version history</a>
+                        </p>
+                    }
+
+                    <table class="rl-history-list">
+                        <thead><tr><th>Saved</th><th>Name then</th><th>Words</th><th>By</th></tr></thead>
+                        <tbody>
+                            @foreach (var revision in _revisions)
+                            {
+                                <tr class="@(revision.Info.RevisionId == _form.RevisionId ? "selected" : "")" @key="revision.Info.RevisionId">
+                                    <td>
+                                        <a href="@_form.WithRevision(revision.Info.RevisionId).ToUrl(UniverseId)"
+                                           aria-current="@(revision.Info.RevisionId == _form.RevisionId ? "true" : null)">@Formats.LocalDateTime(revision.Info.ValidFrom)</a>
+                                        @if (revision.Info.ValidTo is null)
+                                        {
+                                            <span class="rl-badge">Latest</span>
+                                        }
+                                    </td>
+                                    <td>@revision.NameThen</td>
+                                    <td>@revision.Info.WordCount.ToString("N0", CultureInfo.CurrentCulture)</td>
+                                    <td>@(_names.GetValueOrDefault(revision.Info.EditedBy) ?? "Someone")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+
+            <section class="rl-library-viewer" aria-label="Text of the selected revision">
+                @if (_shown is null)
+                {
+                    <p class="rl-hint">@(_document is null ? "" : "Choose a revision to read it.")</p>
+                }
+                else
+                {
+                    <p class="rl-hit-meta">
+                        Saved @Formats.LocalDateTime(_shown.ValidFrom) · @_shown.WordCount.ToString("N0", CultureInfo.CurrentCulture) words
+                    </p>
+                    @if (_shown.WordCount == 0)
+                    {
+                        <p class="rl-hint">This revision had no text.</p>
+                    }
+                    <div class="rl-doc-page rl-rendered" aria-label="@($"{_document?.Document.Name} as saved {Formats.LocalDateTime(_shown.ValidFrom)}")">@((MarkupString)_shown.ContentHtml)</div>
+                }
+            </section>
+        </div>
+    </main>
+}
+
+@code {
+    private const int LibraryModelPage = DocumentLibraryModel.PageSize;
+
+    private UniverseModel? _model;
+    private DocumentLibraryModel? _library;
+    private LibraryForm _form = new("", false, LibrarySort.Recent, null, null);
+    private IReadOnlyList<LibraryRow> _rows = [];
+    private LibraryRow? _document;
+    private IReadOnlyList<LibraryRevision> _revisions = [];
+    private IReadOnlyDictionary<Guid, string> _names = new Dictionary<Guid, string>();
+    private DocumentSnapshot? _shown;
+    private string? _problem;
+    private string _text = "";
+    private int _take = LibraryModelPage;
+    private Guid _loadedUniverse;
+    private Guid? _loadedDocument;
+    private CancellationTokenSource? _typing;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")] public string? Text { get; set; }
+
+    [SupplyParameterFromQuery(Name = "deleted")] public bool? OnlyDeleted { get; set; }
+
+    [SupplyParameterFromQuery(Name = "sort")] public string? Sort { get; set; }
+
+    [SupplyParameterFromQuery(Name = "node")] public Guid? NodeId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "revision")] public Guid? RevisionId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _problem = null;
+        try
+        {
+            if (_library is null || _loadedUniverse != UniverseId)
+            {
+                _model = await Loader.LoadAsync(UniverseId);
+                _library = new DocumentLibraryModel(_model, await Documents.GetLibraryAsync(UniverseId));
+                _loadedUniverse = UniverseId;
+                _loadedDocument = null;
+                Session.CurrentUniverse = UniverseId;
+            }
+
+            var form = LibraryForm.FromQuery(Text, OnlyDeleted, Sort, NodeId, RevisionId);
+            if (form.Text != _form.Text || form.OnlyDeleted != _form.OnlyDeleted || form.Sort != _form.Sort)
+            {
+                _take = LibraryModelPage;
+            }
+
+            _form = form;
+            _text = form.Text;
+            _rows = _library.Rows(form);
+            await LoadSelectionAsync();
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            _problem = "This universe doesn't exist, or it was deleted.";
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            _problem = "You don't have access to this universe.";
+        }
+    }
+
+    /// <summary>The selected document's revisions (once per document) and the selected revision's text (the newest when the address names none).</summary>
+    private async Task LoadSelectionAsync()
+    {
+        if (_form.NodeId is not { } nodeId || _library!.Find(nodeId) is not { } found)
+        {
+            _document = null;
+            _revisions = [];
+            _shown = null;
+            _loadedDocument = null;
+            return;
+        }
+
+        if (_loadedDocument != nodeId)
+        {
+            _document = _library.Row(found);
+            var saved = await Documents.GetRevisionsAsync(nodeId);
+            _revisions = DocumentLibraryModel.Revisions(saved, await Snapshots.GetHistoryAsync(nodeId));
+            _names = await Users.GetDisplayNamesAsync(saved.Select(r => r.EditedBy));
+            _loadedDocument = nodeId;
+            _shown = null;
+        }
+
+        var wanted = _form.RevisionId is { } id && _revisions.Any(r => r.Info.RevisionId == id) ? id : _revisions.FirstOrDefault()?.Info.RevisionId;
+        if (wanted is { } revisionId && _shown?.RevisionId != revisionId)
+        {
+            _shown = await Documents.GetRevisionAsync(revisionId);
+        }
+
+        // Keep the address naming what is shown, so a refresh or a copied link opens the same revision.
+        if (wanted != _form.RevisionId && wanted is not null)
+        {
+            _form = _form.WithRevision(wanted);
+        }
+    }
+
+    private void OnSort(ChangeEventArgs e) => Go(_form with { Sort = e.Value?.ToString() == "name" ? LibrarySort.Name : LibrarySort.Recent });
+
+    private void Go(LibraryForm form) => Navigation.NavigateTo(form.WithDocument(_form.NodeId).WithRevision(_form.RevisionId).ToUrl(UniverseId), replace: true);
+
+    /// <summary>The list follows the typing a moment after the last key (as search does), as a replacing navigation so Back isn't a key per step.</summary>
+    private async Task OnTextInput(ChangeEventArgs e)
+    {
+        _text = e.Value?.ToString() ?? "";
+        _typing?.Cancel();
+        _typing = new CancellationTokenSource();
+        var token = _typing.Token;
+        try
+        {
+            await Task.Delay(Timings.SearchDelay, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        Go(_form with { Text = _text.Trim() });
+    }
+}

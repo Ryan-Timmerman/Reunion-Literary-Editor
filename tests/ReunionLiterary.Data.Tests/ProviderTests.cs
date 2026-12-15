@@ -235,6 +235,7 @@ public abstract class AccessTests(IDatabaseProvider provider) : DataTestBase(pro
         await DeniedAsync(() => H.Snapshots.GetDeleteActionsAsync(u.Id));
         await DeniedAsync(() => H.Snapshots.GetEditTimelineAsync(u.Id));
         await DeniedAsync(() => H.Documents.GetWordCountsAsync(u.Id));
+        await DeniedAsync(() => H.Documents.GetLibraryAsync(u.Id));
         await DeniedAsync(() => H.Documents.GetAsync(document.NodeId));
         await DeniedAsync(() => H.Documents.GetHistoryAsync(document.NodeId));
         await DeniedAsync(() => H.Documents.GetAutoSaveAsync(document.NodeId));
