@@ -11,12 +11,13 @@ public sealed class EditTimeline
     private readonly TimeZoneInfo _zone;
 
     /// <param name="times">UTC, oldest first, no duplicates.</param>
-    /// <param name="zone">The viewer's time zone, for grouping by day; the machine's by default.</param>
-    public EditTimeline(IReadOnlyList<DateTime> times, TimeZoneInfo? zone = null)
+    /// <param name="zone">The viewer's time zone, for grouping by day.</param>
+    public EditTimeline(IReadOnlyList<DateTime> times, TimeZoneInfo zone)
     {
         ArgumentNullException.ThrowIfNull(times);
+        ArgumentNullException.ThrowIfNull(zone);
         _times = times;
-        _zone = zone ?? TimeZoneInfo.Local;
+        _zone = zone;
     }
 
     /// <summary>The viewer's time zone.</summary>
@@ -55,7 +56,7 @@ public sealed class EditTimeline
     public IReadOnlyList<EditDay> Days() =>
     [
         .. _times
-            .GroupBy(t => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(t, DateTimeKind.Utc), _zone)))
+            .GroupBy(t => DateOnly.FromDateTime(ViewerTimeZones.FromUtc(t, _zone) ?? DateTime.SpecifyKind(t, DateTimeKind.Utc)))
             .Select(g => new EditDay(g.Key, g.Max(), g.Count()))
             .OrderByDescending(d => d.Day),
     ];

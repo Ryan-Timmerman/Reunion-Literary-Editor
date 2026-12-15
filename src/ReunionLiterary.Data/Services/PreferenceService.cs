@@ -16,6 +16,9 @@ public static class PreferenceKeys
     /// <summary>The color theme the user picked (the UI's theme key).</summary>
     public const string Theme = "UiTheme";
 
+    /// <summary>The time zone the user reads times in (an IANA name such as "America/New_York"); unset means the browser's or the device's own.</summary>
+    public const string TimeZone = "TimeZone";
+
     /// <summary>The key of the view last open in a universe.</summary>
     public static string LastView(Guid universeId) => $"LastView:{universeId:D}";
 

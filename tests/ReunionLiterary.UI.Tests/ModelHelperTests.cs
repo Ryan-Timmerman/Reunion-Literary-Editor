@@ -103,7 +103,7 @@ public sealed class ModelHelperTests
     public void Times_read_as_how_long_ago(int secondsAgo, string text)
     {
         var now = new DateTime(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
-        Assert.Equal(text, Formats.Ago(now.AddSeconds(-secondsAgo), now));
+        Assert.Equal(text, Formats.Ago(now.AddSeconds(-secondsAgo), now, TimeZoneInfo.Utc));
     }
 
     [Theory]

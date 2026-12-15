@@ -78,7 +78,7 @@ else
                                 }
                                 <div class="rl-hit-meta">
                                     @row.Document.Revisions.ToString("N0", CultureInfo.CurrentCulture) @(row.Document.Revisions == 1 ? "revision" : "revisions"),
-                                    @row.Document.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, last saved @Formats.LocalDateTime(row.Document.LastSaved)
+                                    @row.Document.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, last saved @Formats.LocalDateTime(row.Document.LastSaved, Session.TimeZone)
                                 </div>
                             </li>
                         }
@@ -119,7 +119,7 @@ else
                                 <tr class="@(revision.Info.RevisionId == _form.RevisionId ? "selected" : "")" @key="revision.Info.RevisionId">
                                     <td>
                                         <a href="@_form.WithRevision(revision.Info.RevisionId).ToUrl(UniverseId)"
-                                           aria-current="@(revision.Info.RevisionId == _form.RevisionId ? "true" : null)">@Formats.LocalDateTime(revision.Info.ValidFrom)</a>
+                                           aria-current="@(revision.Info.RevisionId == _form.RevisionId ? "true" : null)">@Formats.LocalDateTime(revision.Info.ValidFrom, Session.TimeZone)</a>
                                         @if (revision.Info.ValidTo is null)
                                         {
                                             <span class="rl-badge">Latest</span>
@@ -143,13 +143,13 @@ else
                 else
                 {
                     <p class="rl-hit-meta">
-                        Saved @Formats.LocalDateTime(_shown.ValidFrom) · @_shown.WordCount.ToString("N0", CultureInfo.CurrentCulture) words
+                        Saved @Formats.LocalDateTime(_shown.ValidFrom, Session.TimeZone) · @_shown.WordCount.ToString("N0", CultureInfo.CurrentCulture) words
                     </p>
                     @if (_shown.WordCount == 0)
                     {
                         <p class="rl-hint">This revision had no text.</p>
                     }
-                    <div class="rl-doc-page rl-rendered" aria-label="@($"{_document?.Document.Name} as saved {Formats.LocalDateTime(_shown.ValidFrom)}")">@((MarkupString)_shown.ContentHtml)</div>
+                    <div class="rl-doc-page rl-rendered" aria-label="@($"{_document?.Document.Name} as saved {Formats.LocalDateTime(_shown.ValidFrom, Session.TimeZone)}")">@((MarkupString)_shown.ContentHtml)</div>
                 }
             </section>
         </div>

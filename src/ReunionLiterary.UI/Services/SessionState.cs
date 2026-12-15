@@ -49,6 +49,49 @@ public sealed class SessionState
     /// <summary>Raised when <see cref="Theme"/> changes, so the layout can switch stylesheets.</summary>
     public event Action? ThemeChanged;
 
+    private string? _savedZoneId;
+    private TimeZoneInfo? _detectedZone;
+    private TimeZoneInfo _zone = TimeZoneInfo.Utc;
+
+    /// <summary>
+    /// The time zone this session shows times in (F-108, "Timestamps (UTC)"): the one the user chose (the <c>TimeZone</c> preference), else the
+    /// browser's or the device's, else UTC. Per session, never static, so two people on one server each read their own clock.
+    /// </summary>
+    public TimeZoneInfo TimeZone => _zone;
+
+    /// <summary>The name the user saved, or null for "automatic".</summary>
+    public string? SavedTimeZoneId => _savedZoneId;
+
+    /// <summary>The browser's or the device's zone, or null when it could not be found out.</summary>
+    public TimeZoneInfo? DetectedTimeZone => _detectedZone;
+
+    /// <summary>Raised when <see cref="TimeZone"/> changes.</summary>
+    public event Action? TimeZoneChanged;
+
+    /// <summary>Sets the user's saved choice (an unknown or empty name means "automatic").</summary>
+    public void SetSavedTimeZone(string? id)
+    {
+        _savedZoneId = ViewerTimeZones.Find(id) is null ? null : id!.Trim();
+        Recompute();
+    }
+
+    /// <summary>Sets the zone the browser or device reports (null if it could not).</summary>
+    public void SetDetectedTimeZone(TimeZoneInfo? zone)
+    {
+        _detectedZone = zone;
+        Recompute();
+    }
+
+    private void Recompute()
+    {
+        var zone = ViewerTimeZones.Find(_savedZoneId) ?? _detectedZone ?? TimeZoneInfo.Utc;
+        if (!ReferenceEquals(zone, _zone) && zone.Id != _zone.Id)
+        {
+            _zone = zone;
+            TimeZoneChanged?.Invoke();
+        }
+    }
+
     /// <summary>
     /// The universe the page in front belongs to (set by the universe's pages), so Quick open and Quick add (F-48, F-25)
     /// know where to look. Null on the dashboard.

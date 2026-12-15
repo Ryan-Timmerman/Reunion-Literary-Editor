@@ -90,7 +90,7 @@
                     <span class="rl-card-meta">
                         @if (activity?.LastEditedAt is { } edited)
                         {
-                            <span>Edited @Formats.Ago(edited, Now)</span>
+                            <span>Edited @Formats.Ago(edited, Now, Session.TimeZone)</span>
                         }
                         @if (universe.IsArchived)
                         {
@@ -156,6 +156,11 @@
                 <Template Context="option">@AppThemes.Label((AppTheme)option)</Template>
                 <ValueTemplate Context="option">@AppThemes.Label((AppTheme)option)</ValueTemplate>
             </RadzenDropDown>
+        </div>
+        <div class="rl-info-row">
+            <RadzenLabel Text="Time zone" Component="timezone" />
+            <RadzenDropDown TValue="string" Data="ZoneOptions" Value="Session.SavedTimeZoneId ?? string.Empty" ValueChanged="SetTimeZoneAsync" Name="timezone"
+                            TextProperty="Label" ValueProperty="Id" AllowFiltering="true" Style="width: 20rem" />
         </div>
     </footer>
 </div>
@@ -231,6 +236,21 @@
         {
             _expanded.Add(universeId);
         }
+    }
+
+    private sealed record ZoneOption(string Id, string Label);
+
+    private static readonly IReadOnlyList<ZoneOption> ZoneChoices = [.. ViewerTimeZones.Choices().Select(c => new ZoneOption(c.Id, c.Id))];
+
+    // "Automatic" is the browser's zone on the web and the device's in the apps (F-108, "Timestamps (UTC)").
+    private IReadOnlyList<ZoneOption> ZoneOptions =>
+        [new(string.Empty, "Automatic (" + (Session.DetectedTimeZone is { } detected ? ViewerTimeZones.IdOf(detected) : "UTC") + ")"), .. ZoneChoices];
+
+    private async Task SetTimeZoneAsync(string id)
+    {
+        var chosen = string.IsNullOrEmpty(id) ? null : id;
+        Session.SetSavedTimeZone(chosen);
+        await Writes.TrySetPreferenceAsync(PreferenceKeys.TimeZone, chosen);
     }
 
     private async Task SetThemeAsync(AppTheme theme)

@@ -73,6 +73,7 @@ public static class ReunionUiServiceCollectionExtensions
         var localUser = new LocalCurrentUser();
 
         services.AddSingleton(localUser);
+        services.TryAddSingleton<IDeviceTimeZone, OperatingSystemTimeZone>(); // the window is on this device; the web host asks the browser instead
         services.AddSingleton(DatabaseLocation.SqliteFile(databasePath));
         services.TryAddSingleton(new ImportOptions { PauseWritesDuringImports = true });
         services.AddReunionSqlite(connectionString);

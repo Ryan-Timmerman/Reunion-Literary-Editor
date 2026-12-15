@@ -168,6 +168,29 @@ public sealed class AsOfPageTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_date_box_and_the_times_use_the_sessions_zone_not_the_servers_F108()
+    {
+        var timeline = await Get<SnapshotService>().GetEditTimelineAsync(_universe.Id);
+        var tokyo = ViewerTimeZones.Find("Asia/Tokyo")!;
+        var newYork = ViewerTimeZones.Find("America/New_York")!;
+
+        Get<SessionState>().SetSavedTimeZone("Asia/Tokyo");
+        var inTokyo = Open(timeline[^1]);
+        Assert.Equal(AsOfForm.ToLocalInput(timeline[^1], tokyo), inTokyo.Find("input[type=datetime-local]").GetAttribute("value"));
+
+        // Another person (a second circuit has its own SessionState) reads the same moment on their own clock.
+        Get<SessionState>().SetSavedTimeZone("America/New_York");
+        var inNewYork = Open(timeline[^1]);
+        Assert.Equal(AsOfForm.ToLocalInput(timeline[^1], newYork), inNewYork.Find("input[type=datetime-local]").GetAttribute("value"));
+        Assert.NotEqual(inTokyo.Find("input[type=datetime-local]").GetAttribute("value"), inNewYork.Find("input[type=datetime-local]").GetAttribute("value"));
+
+        // Typing a time means that time on the viewer's clock.
+        inNewYork.Find("input[type=datetime-local]").Change("2026-12-14T09:15");
+        var expected = new AsOfForm(AsOfForm.FromLocalInput("2026-12-14T09:15", newYork), null, null).ToUrl(_universe.Id);
+        Assert.EndsWith(expected, Services.GetRequiredService<NavigationManager>().Uri, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task The_arrows_step_between_changes_and_stop_at_the_ends_F1082()
     {
         var (_, early, late) = await SeriesWithRewrittenOutlineAsync();

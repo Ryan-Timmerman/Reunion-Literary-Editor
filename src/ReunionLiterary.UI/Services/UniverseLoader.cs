@@ -33,7 +33,7 @@ public sealed class UniverseLoader(
 
         var isProtected = (await settings.GetSettingsAsync(universeId, ct: ct)).GetValueOrDefault(UniverseSettingKeys.IsProtected) == "true";
         var readOnly = at is { } past
-            ? new ReadOnlyReason(ReadOnlyKind.AsOf, $"Historical view: {universe.Name} as it was on {Formats.LocalDateTime(past)}. Nothing here can be changed.")
+            ? new ReadOnlyReason(ReadOnlyKind.AsOf, $"Historical view: {universe.Name} as it was on {Formats.LocalDateTime(past, session.TimeZone)}. Nothing here can be changed.")
             : ReadOnlyFor(universe, isProtected);
         return UniverseModel.Create(universe, structure, nodes, palette, filterReferences, readOnly);
     }

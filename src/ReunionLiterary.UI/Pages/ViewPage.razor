@@ -519,7 +519,7 @@ else
             // Say who changed it, and keep the user's edit (W-04.6).
             var current = await Snapshots.GetNodeAsync(node.NodeId);
             var who = current is null ? null : (await Users.GetDisplayNamesAsync([current.EditedBy])).GetValueOrDefault(current.EditedBy);
-            var when = current is null ? "" : Formats.Ago(current.ValidFrom, Clock.GetUtcNow().UtcDateTime);
+            var when = current is null ? "" : Formats.Ago(current.ValidFrom, Clock.GetUtcNow().UtcDateTime, Session.TimeZone);
             if (current is null || current.IsDeleted)
             {
                 // Nothing to apply it to: say so where it stays visible, drop the edit, and let the click go on.

@@ -8,6 +8,8 @@
 @inject ReunionLiterary.Core.Access.ICurrentUser CurrentUser
 @inject NavigationManager Navigation
 @inject NotificationService Notifications
+@inject IJSRuntime Js
+@inject IServiceProvider Services
 
 @* The theme's stylesheets: Radzen's light or dark Material theme, then the app's own styles (which come last so
    they win). Both Radzen sheets stay on the page and the unused one is disabled, so switching doesn't reload. *@
@@ -34,7 +36,7 @@
         <RadzenButton Text="Try again" Click="StartAsync" />
     </div>
 }
-else if (!_started)
+else if (!_started || !_zoneKnown)
 {
     <div class="rl-message">Loading…</div>
 }
@@ -61,6 +63,41 @@ else
     private ErrorBoundary? _errors;
     private bool _narrow;
     private bool _medium;
+    private bool _zoneKnown;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // The browser's zone (no JavaScript file of ours: the browser's own Intl object, asked through interop). Pages are not drawn
+            // until this is known, so no page ever reads a date box or a time in the wrong zone and then redraws.
+            if (Services.GetService(typeof(IDeviceTimeZone)) is null)
+            {
+                await DetectBrowserZoneAsync();
+            }
+
+            if (!_zoneKnown)
+            {
+                _zoneKnown = true;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task DetectBrowserZoneAsync()
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await using var format = await Js.InvokeConstructorAsync("Intl.DateTimeFormat", timeout.Token, null);
+            var options = await format.InvokeAsync<System.Text.Json.JsonElement>("resolvedOptions", timeout.Token, null);
+            Session.SetDetectedTimeZone(ViewerTimeZones.Find(options.GetProperty("timeZone").GetString()));
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException or KeyNotFoundException)
+        {
+            // No browser zone: the saved choice, else UTC. Times are still right, just not on the viewer's clock.
+        }
+    }
 
     protected override Task OnInitializedAsync()
     {
@@ -76,6 +113,17 @@ else
         {
             await Startup.EnsureStartedAsync();
             Session.Theme = AppThemes.Parse(await Writes.TryGetPreferenceAsync(PreferenceKeys.Theme));
+            Session.SetSavedTimeZone(await Writes.TryGetPreferenceAsync(PreferenceKeys.TimeZone));
+            if (Services.GetService(typeof(IDeviceTimeZone)) is IDeviceTimeZone device)
+            {
+                Session.SetDetectedTimeZone(device.Zone); // a local app: the window is on this device
+                _zoneKnown = true;
+            }
+            else if (Session.SavedTimeZoneId is not null)
+            {
+                _zoneKnown = true; // the user's own choice needs no asking; the browser's is still read after the first render
+            }
+
             _started = true;
         }
         catch (Exception ex) when (ex is DataException or InvalidOperationException or IOException or Microsoft.Data.Sqlite.SqliteException)

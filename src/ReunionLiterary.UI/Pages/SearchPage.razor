@@ -433,7 +433,7 @@ else
         @PathLine(hit.NodeId)
         @ExcerptText(hit.Excerpt)
         <div class="rl-hit-meta">
-            Saved @Formats.LocalDateTime(hit.ValidFrom)
+            Saved @Formats.LocalDateTime(hit.ValidFrom, Session.TimeZone)
             @if (live)
             {
                 <text> · </text><a class="rl-hit-history" href="@DocumentUrls.History(UniverseId, hit.NodeId, hit.RevisionId)">@(hit.IsLatest ? "History" : "Open this version")</a>
@@ -472,7 +472,7 @@ else
         </div>
         @PathLine(hit.NodeId)
         @ExcerptText(hit.Excerpt)
-        <div class="rl-hit-meta">Saved @Formats.LocalDateTime(hit.ValidFrom)</div>
+        <div class="rl-hit-meta">Saved @Formats.LocalDateTime(hit.ValidFrom, Session.TimeZone)</div>
     </div>;
 
     /// <summary>

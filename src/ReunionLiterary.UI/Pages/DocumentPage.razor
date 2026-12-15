@@ -102,7 +102,7 @@ else
             <section class="rl-draft-offer" role="alert">
                 <h2>You have an unsaved draft of this document</h2>
                 <p>
-                    Saved at @Formats.LocalTime(_offer.Draft.SavedAt) (@Formats.Words(_offer.Draft.WordCount)).
+                    Saved at @Formats.LocalTime(_offer.Draft.SavedAt, Session.TimeZone) (@Formats.Words(_offer.Draft.WordCount)).
                     @if (_offer.NewerSave is not null)
                     {
                         <strong>@_offer.NewerSave</strong>
@@ -299,11 +299,11 @@ else
             if (IsDirty)
             {
                 return _draftSavedAt is { } draft && DocumentMetrics.SameContent(_html, _draftHtml)
-                    ? $"Draft saved {Formats.LocalTime(draft)}"
+                    ? $"Draft saved {Formats.LocalTime(draft, Session.TimeZone)}"
                     : "Unsaved changes";
             }
 
-            return _savedAt is { } saved ? $"Saved {Formats.LocalTime(saved)}" : "Saved";
+            return _savedAt is { } saved ? $"Saved {Formats.LocalTime(saved, Session.TimeZone)}" : "Saved";
         }
     }
 
@@ -542,7 +542,7 @@ else
             }
 
             var names = await Users.GetDisplayNamesAsync([current.EditedBy]);
-            newer = $"{names.GetValueOrDefault(current.EditedBy) ?? "Someone"} saved a newer version {Formats.Ago(current.ValidFrom, Clock.GetUtcNow().UtcDateTime)}, after you started this draft. Loading the draft keeps your text; saving it will show you both versions.";
+            newer = $"{names.GetValueOrDefault(current.EditedBy) ?? "Someone"} saved a newer version {Formats.Ago(current.ValidFrom, Clock.GetUtcNow().UtcDateTime, Session.TimeZone)}, after you started this draft. Loading the draft keeps your text; saving it will show you both versions.";
         }
 
         _offer = new DraftOffer(draft, newer);
@@ -798,7 +798,7 @@ else
         _conflict = new ConflictState(
             theirs,
             names.GetValueOrDefault(theirs.EditedBy) ?? "Someone",
-            Formats.Ago(theirs.ValidFrom, Clock.GetUtcNow().UtcDateTime),
+            Formats.Ago(theirs.ValidFrom, Clock.GetUtcNow().UtcDateTime, Session.TimeZone),
             await RevisionDiff.BetweenAsync(theirs.PlainText, HtmlText.ToPlainText(mine)));
     }
 

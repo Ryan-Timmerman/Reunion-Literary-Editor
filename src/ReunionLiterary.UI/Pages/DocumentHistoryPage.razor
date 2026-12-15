@@ -60,7 +60,7 @@ else
                         <tr class="@(revision.RevisionId == _selected?.RevisionId ? "selected" : "") @(label is not null ? "has-label" : "")"
                             @key="revision.RevisionId" @onclick="() => SelectAsync(revision.RevisionId)">
                             <td>
-                                <button type="button" class="rl-link-button" @onclick="() => SelectAsync(revision.RevisionId)" @onclick:stopPropagation>@Formats.LocalDateTime(revision.ValidFrom)</button>
+                                <button type="button" class="rl-link-button" @onclick="() => SelectAsync(revision.RevisionId)" @onclick:stopPropagation>@Formats.LocalDateTime(revision.ValidFrom, Session.TimeZone)</button>
                                 @if (revision.ValidTo is null)
                                 {
                                     <span class="rl-badge">Current</span>
@@ -279,7 +279,7 @@ else
             if (restored is not null)
             {
                 await SelectAsync(restored.RevisionId);
-                _done = $"Restored the version from {Formats.LocalDateTime(source.ValidFrom)}. It is now the current version.";
+                _done = $"Restored the version from {Formats.LocalDateTime(source.ValidFrom, Session.TimeZone)}. It is now the current version.";
             }
             else
             {

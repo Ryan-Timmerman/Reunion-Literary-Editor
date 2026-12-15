@@ -11,15 +11,18 @@ public sealed class DraftManagerModel
     private readonly UniverseModel _model;
     private readonly IReadOnlyList<AutoSaveInfo> _drafts;
     private readonly IReadOnlyDictionary<Guid, string> _names;
+    private readonly TimeZoneInfo _zone;
 
-    public DraftManagerModel(UniverseModel model, IReadOnlyList<AutoSaveInfo> drafts, IReadOnlyDictionary<Guid, string> userNames)
+    public DraftManagerModel(UniverseModel model, IReadOnlyList<AutoSaveInfo> drafts, IReadOnlyDictionary<Guid, string> userNames, TimeZoneInfo zone)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(drafts);
         ArgumentNullException.ThrowIfNull(userNames);
+        ArgumentNullException.ThrowIfNull(zone);
         _model = model;
         _drafts = drafts;
         _names = userNames;
+        _zone = zone;
         Rows = [.. drafts.Select(Row)];
     }
 
@@ -45,7 +48,7 @@ public sealed class DraftManagerModel
             _model.Type(draft.NodeTypeId).Name,
             DocumentLibraryModel.OwnerText(_model, draft.Owner),
             live ? _model.SearchPath(draft.NodeId) : _model.WhereDeletedFrom(draft.NodeTypeId, draft.Owner?.NodeId),
-            draft.IsOutdated ? $"Saved by {savedBy} on {Formats.LocalDateTime(draft.CurrentSavedAt)}, after this draft began." : null,
+            draft.IsOutdated ? $"Saved by {savedBy} on {Formats.LocalDateTime(draft.CurrentSavedAt, _zone)}, after this draft began." : null,
             CanOverwrite: live && _model.CanWrite,
             WhyNot: draft.IsDeleted ? "The document is deleted, so its draft can only be discarded." : null);
     }

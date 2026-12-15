@@ -71,7 +71,7 @@ else
                                     <div class="rl-hit-meta">Belongs to @row.OwnerText</div>
                                 }
                                 <div class="rl-hit-meta">
-                                    Draft of @row.Draft.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(row.Draft.SavedAt)
+                                    Draft of @row.Draft.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(row.Draft.SavedAt, Session.TimeZone)
                                 </div>
                                 @if (row.OutdatedText is not null)
                                 {
@@ -126,7 +126,7 @@ else
                             <article aria-label="The saved document">
                                 <h3>Saved now</h3>
                                 <p class="rl-hit-meta">
-                                    @_selected.Draft.CurrentWordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(_selected.Draft.CurrentSavedAt)
+                                    @_selected.Draft.CurrentWordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(_selected.Draft.CurrentSavedAt, Session.TimeZone)
                                 </p>
                                 @if (_selected.Draft.CurrentWordCount == 0)
                                 {
@@ -137,7 +137,7 @@ else
                             <article aria-label="The draft">
                                 <h3>Your draft</h3>
                                 <p class="rl-hit-meta">
-                                    @_selected.Draft.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(_selected.Draft.SavedAt)
+                                    @_selected.Draft.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(_selected.Draft.SavedAt, Session.TimeZone)
                                 </p>
                                 @if (_selected.Draft.WordCount == 0)
                                 {
@@ -193,7 +193,7 @@ else
             _model = await Loader.LoadAsync(UniverseId);
             Session.CurrentUniverse = UniverseId;
             var drafts = await Documents.GetAutoSavesAsync(UniverseId);
-            _drafts = new DraftManagerModel(_model, drafts, await Users.GetDisplayNamesAsync(DraftManagerModel.UserIds(drafts)));
+            _drafts = new DraftManagerModel(_model, drafts, await Users.GetDisplayNamesAsync(DraftManagerModel.UserIds(drafts)), Session.TimeZone);
         }
         catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
         {

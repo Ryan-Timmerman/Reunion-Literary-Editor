@@ -29,7 +29,7 @@ else if (_model is null || _timeline is null)
 }
 else
 {
-    <PageTitle>As of @Formats.LocalDateTime(_form.At!.Value) · @_model.Universe.Name</PageTitle>
+    <PageTitle>As of @Formats.LocalDateTime(_form.At!.Value, Session.TimeZone) · @_model.Universe.Name</PageTitle>
     <UniverseTopBar Model="_model" ActiveTool="as-of" />
     <main class="rl-asof">
         <h1>View as of a date</h1>
@@ -68,7 +68,7 @@ else
         }
 
         <p class="rl-asof-summary" role="status">
-            As of <strong>@Formats.LocalDateTime(_form.At!.Value)</strong>: @_model.ItemCount.ToString("N0", CultureInfo.CurrentCulture) @(_model.ItemCount == 1 ? "item" : "items"),
+            As of <strong>@Formats.LocalDateTime(_form.At!.Value, Session.TimeZone)</strong>: @_model.ItemCount.ToString("N0", CultureInfo.CurrentCulture) @(_model.ItemCount == 1 ? "item" : "items"),
             @_wordTotal.ToString("N0", CultureInfo.CurrentCulture) words in documents.
         </p>
 
@@ -129,7 +129,7 @@ else
                     }
 
                     <p class="rl-hit-meta">
-                        This version was saved @Formats.LocalDateTime(_selected.ValidFrom).
+                        This version was saved @Formats.LocalDateTime(_selected.ValidFrom, Session.TimeZone).
                         @if (_stillExists is true)
                         {
                             <a href="@_model.NodeUrl(_selected)">Open it now</a>
@@ -151,7 +151,7 @@ else
                             else
                             {
                                 <p class="rl-hit-meta">
-                                    @document.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(document.ValidFrom) ·
+                                    @document.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(document.ValidFrom, Session.TimeZone) ·
                                     <a href="@DocumentUrls.History(UniverseId, node.NodeId, document.RevisionId)">History</a>
                                 </p>
                                 <div class="rl-doc-page rl-rendered" aria-label="@($"{node.Name} as it was")">@((MarkupString)document.ContentHtml)</div>
@@ -217,7 +217,7 @@ else
         {
             if (_timeline is null || _loadedUniverse != UniverseId)
             {
-                var timeline = new EditTimeline(await Snapshots.GetEditTimelineAsync(UniverseId));
+                var timeline = new EditTimeline(await Snapshots.GetEditTimelineAsync(UniverseId), Session.TimeZone);
                 if (request != _request)
                 {
                     return;
@@ -234,8 +234,8 @@ else
             var effective = _timeline.Clamp(wanted);
             _notice = effective != wanted && asked.At is not null
                 ? effective == _timeline.First
-                    ? $"Nothing existed before {Formats.LocalDateTime(effective)}, so this shows the start."
-                    : $"Nothing changed after {Formats.LocalDateTime(effective)}, so this is the latest state."
+                    ? $"Nothing existed before {Formats.LocalDateTime(effective, Session.TimeZone)}, so this shows the start."
+                    : $"Nothing changed after {Formats.LocalDateTime(effective, Session.TimeZone)}, so this is the latest state."
                 : null;
             var form = asked with { At = effective };
 

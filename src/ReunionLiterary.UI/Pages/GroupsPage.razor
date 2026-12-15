@@ -103,7 +103,7 @@
                             @if (_inviteLink is not null && _inviteGroup == group.Id)
                             {
                                 <p class="rl-invite-link">
-                                    Send this link to the person. It works once and expires on @Formats.LocalTime(_inviteExpires):<br />
+                                    Send this link to the person. It works once and expires on @Formats.LocalDateTime(_inviteExpires, Session.TimeZone):<br />
                                     <input readonly class="rl-copy" value="@_inviteLink" aria-label="Invite link" />
                                 </p>
                             }

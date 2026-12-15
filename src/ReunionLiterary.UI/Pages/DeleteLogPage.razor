@@ -69,10 +69,10 @@ else
                         </div>
                         <PathSteps Steps="row.Where" Label="Where it was" Prefix="Was in:" />
                         <div class="rl-hit-meta">
-                            Deleted @Formats.LocalDateTime(row.Action.DeletedAt) by @row.DeletedBy
+                            Deleted @Formats.LocalDateTime(row.Action.DeletedAt, Session.TimeZone) by @row.DeletedBy
                             @if (row.Action.RestoredAt is { } restoredAt)
                             {
-                                <text> · Restored @Formats.LocalDateTime(restoredAt)@(row.RestoredBy is null ? "" : $" by {row.RestoredBy}")</text>
+                                <text> · Restored @Formats.LocalDateTime(restoredAt, Session.TimeZone)@(row.RestoredBy is null ? "" : $" by {row.RestoredBy}")</text>
                             }
                         </div>
                         @if (row.Contents is not null)

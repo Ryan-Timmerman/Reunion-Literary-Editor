@@ -63,21 +63,25 @@ public sealed record AsOfForm(DateTime? At, string? ViewKey, Guid? NodeId)
     public AsOfForm WithNode(Guid? nodeId) => this with { NodeId = nodeId };
 
     /// <summary>What a <c>datetime-local</c> box shows for a UTC time: the viewer's clock to the minute ("2026-12-14T14:03").</summary>
-    public static string ToLocalInput(DateTime utc, TimeZoneInfo? zone = null) =>
-        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone ?? TimeZoneInfo.Local).ToString(LocalInputFormat, CultureInfo.InvariantCulture);
+    public static string ToLocalInput(DateTime utc, TimeZoneInfo zone)
+    {
+        var utcTime = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        return (ViewerTimeZones.FromUtc(utcTime, zone) ?? utcTime).ToString(LocalInputFormat, CultureInfo.InvariantCulture);
+    }
 
     /// <summary>
     /// The UTC time a <c>datetime-local</c> box means: the <em>end</em> of that minute on the viewer's clock, so choosing 14:03 shows everything
     /// saved during 14:03. Null if the text isn't a date and time.
     /// </summary>
-    public static DateTime? FromLocalInput(string? text, TimeZoneInfo? zone = null)
+    public static DateTime? FromLocalInput(string? text, TimeZoneInfo zone)
     {
-        if (!DateTime.TryParseExact(text, LocalInputFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+        ArgumentNullException.ThrowIfNull(zone);
+        if (!DateTime.TryParseExact(text, LocalInputFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local) || local >= DateTime.MaxValue.AddMinutes(-1))
         {
             return null;
         }
 
-        var endOfMinute = DateTime.SpecifyKind(local.AddMinutes(1).AddTicks(-1), DateTimeKind.Unspecified);
-        return DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeToUtc(endOfMinute, zone ?? TimeZoneInfo.Local), DateTimeKind.Utc);
+        // A time the clocks skipped moves forward to the next valid one and a time they showed twice means the later one (ViewerTimeZones.ToUtc).
+        return ViewerTimeZones.ToUtc(local.AddMinutes(1).AddTicks(-1), zone);
     }
 }

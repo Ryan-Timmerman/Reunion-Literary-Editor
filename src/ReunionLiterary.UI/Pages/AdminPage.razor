@@ -46,7 +46,7 @@
         @if (_link is not null)
         {
             <section class="rl-panel rl-invite-link">
-                <p>@_linkWhat Send this link to the person. It works once and expires on @Formats.LocalTime(_linkExpires):</p>
+                <p>@_linkWhat Send this link to the person. It works once and expires on @Formats.LocalDateTime(_linkExpires, Session.TimeZone):</p>
                 <input readonly class="rl-copy" value="@_link" aria-label="Link" />
                 <RadzenButton Text="Done" Click="() => _link = null" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" />
             </section>
@@ -132,8 +132,8 @@
                     @foreach (var invite in _invites.Where(i => i.UsedAt is null && i.ExpiresAt > Now))
                     {
                         <li>
-                            @(invite.Kind == ReunionLiterary.Data.Entities.InviteKind.Invite ? "Invite" : "Password reset"), made @Formats.LocalTime(invite.CreatedAt),
-                            expires @Formats.LocalTime(invite.ExpiresAt)
+                            @(invite.Kind == ReunionLiterary.Data.Entities.InviteKind.Invite ? "Invite" : "Password reset"), made @Formats.LocalDateTime(invite.CreatedAt, Session.TimeZone),
+                            expires @Formats.LocalDateTime(invite.ExpiresAt, Session.TimeZone)
                             @if (invite.Groups.Count > 0)
                             {
                                 <span>· groups: @string.Join(", ", invite.Groups.Select(g => _groups.FirstOrDefault(x => x.Id == g.GroupId)?.Name ?? "?"))</span>
@@ -160,7 +160,7 @@
                             <td><a class="rl-link" href="@($"admin/universe/{universe.Id:D}")">@(universe.AdminLabel ?? "(no label)")</a>@(universe.ArchivedAt is null ? "" : " (archived)")</td>
                             <td>@universe.OwnerName</td>
                             <td>@(universe.Grants.Count == 0 ? "Private" : string.Join(", ", universe.Grants.Select(g => $"{g.AudienceName}: {g.Role}")))</td>
-                            <td>@Formats.LocalTime(universe.CreatedAt)</td>
+                            <td>@Formats.LocalDateTime(universe.CreatedAt, Session.TimeZone)</td>
                         </tr>
                     }
                     </tbody>
@@ -177,7 +177,7 @@
                 <ul>
                     @foreach (var entry in _grantLog)
                     {
-                        <li>@Formats.LocalTime(entry.ValidFrom): <b>@entry.EditedByName</b> gave <b>@entry.AudienceName</b> @entry.Role@(entry.IsAdminSelfGrant ? " (admin self-grant)" : "")@(entry.ValidTo is { } to ? $" — until {Formats.LocalTime(to)}" : "")</li>
+                        <li>@Formats.LocalDateTime(entry.ValidFrom, Session.TimeZone): <b>@entry.EditedByName</b> gave <b>@entry.AudienceName</b> @entry.Role@(entry.IsAdminSelfGrant ? " (admin self-grant)" : "")@(entry.ValidTo is { } to ? $" — until {Formats.LocalDateTime(to, Session.TimeZone)}" : "")</li>
                     }
                 </ul>
                 <h2>Group membership changes</h2>
@@ -185,7 +185,7 @@
                 <ul>
                     @foreach (var entry in _membershipLog)
                     {
-                        <li>@Formats.LocalTime(entry.ValidFrom): <b>@entry.EditedByName</b> put <b>@entry.UserName</b> in <b>@entry.GroupName</b> as @entry.Role@(entry.ValidTo is { } to ? $" — until {Formats.LocalTime(to)}" : "")</li>
+                        <li>@Formats.LocalDateTime(entry.ValidFrom, Session.TimeZone): <b>@entry.EditedByName</b> put <b>@entry.UserName</b> in <b>@entry.GroupName</b> as @entry.Role@(entry.ValidTo is { } to ? $" — until {Formats.LocalDateTime(to, Session.TimeZone)}" : "")</li>
                     }
                 </ul>
             }

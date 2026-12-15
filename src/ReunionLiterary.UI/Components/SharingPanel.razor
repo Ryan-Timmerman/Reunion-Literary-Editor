@@ -5,6 +5,7 @@
 @inject UiWrites Writes
 @inject ReunionLiterary.Core.Access.ICurrentUser User
 @inject TimeProvider Clock
+@inject SessionState Session
 
 @* Who a universe is shared with (W-03.3-W-03.6): the audited list of grants, add and change, and for the owner the admin
    label and ownership transfer. Used by the universe settings page (a Manager sees it) and by the administrator's view of a
@@ -152,10 +153,10 @@ else
                     @foreach (var entry in _history)
                     {
                         <li>
-                            @Formats.LocalTime(entry.ValidFrom): <b>@entry.EditedByName</b> gave <b>@entry.AudienceName</b> @RoleText(entry.Role)@(entry.IsAdminSelfGrant ? " (admin self-grant)" : "")
+                            @Formats.LocalDateTime(entry.ValidFrom, Session.TimeZone): <b>@entry.EditedByName</b> gave <b>@entry.AudienceName</b> @RoleText(entry.Role)@(entry.IsAdminSelfGrant ? " (admin self-grant)" : "")
                             @if (entry.ValidTo is { } to)
                             {
-                                <span class="rl-muted">— until @Formats.LocalTime(to)</span>
+                                <span class="rl-muted">— until @Formats.LocalDateTime(to, Session.TimeZone)</span>
                             }
                         </li>
                     }
