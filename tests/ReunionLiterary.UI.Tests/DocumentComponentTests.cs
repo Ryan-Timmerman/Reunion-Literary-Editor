@@ -376,7 +376,7 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
 
         var page = OpenHistory(first);
 
-        Assert.Contains("unsent draft", page.Find(".rl-history-detail .rl-hint").TextContent, StringComparison.Ordinal);
+        page.WaitForAssertion(() => Assert.Contains("unsent draft", page.Find(".rl-history-detail .rl-hint").TextContent, StringComparison.Ordinal)); // the detail loads after the list
     }
 
     [Fact]
