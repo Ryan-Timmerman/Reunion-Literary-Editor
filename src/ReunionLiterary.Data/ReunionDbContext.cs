@@ -73,6 +73,37 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
     protected internal virtual Task LockUniverseAsync(Guid universeId, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>
+    /// How much of a universe each node type and reference type is used by, for the structure editor's confirmations and refusals
+    /// (A.12). It counts rows and reads no content. PostgreSQL answers in a function that checks for itself that the caller administers
+    /// the server, because the policies hide a universe's nodes and links from an administrator who has no access to it (A.11).
+    /// </summary>
+    protected internal virtual async Task<StructureUsage> ReadStructureUsageAsync(Guid universeId, CancellationToken ct)
+    {
+        var anyNodes = await Nodes.AsNoTracking().Where(n => n.UniverseId == universeId).GroupBy(n => n.NodeTypeId)
+            .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct).ConfigureAwait(false);
+        var liveNodes = await (
+                from n in Nodes.AsNoTracking()
+                join r in NodeRevisions.AsNoTracking().Current() on n.Id equals r.NodeId
+                where n.UniverseId == universeId && !r.IsDeleted
+                group n by n.NodeTypeId into g
+                select new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Count, ct).ConfigureAwait(false);
+        var rootId = await Universes.AsNoTracking().Where(u => u.Id == universeId).Select(u => u.RootNodeId).SingleAsync(ct).ConfigureAwait(false);
+        var topLevel = await (
+                from n in Nodes.AsNoTracking()
+                join r in NodeRevisions.AsNoTracking().Current() on n.Id equals r.NodeId
+                where n.UniverseId == universeId && !r.IsDeleted && r.ParentNodeId == rootId
+                group n by n.NodeTypeId into g
+                select new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Count, ct).ConfigureAwait(false);
+        var anyLinks = await NodeReferences.AsNoTracking().Where(r => r.UniverseId == universeId).GroupBy(r => r.ReferenceTypeId)
+            .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct).ConfigureAwait(false);
+        var liveLinks = await NodeReferences.AsNoTracking().Current().Where(r => r.UniverseId == universeId).GroupBy(r => r.ReferenceTypeId)
+            .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct).ConfigureAwait(false);
+        return new StructureUsage(anyNodes, liveNodes, topLevel, anyLinks, liveLinks);
+    }
+
+    /// <summary>
     /// A transaction-scoped lock on one audience of grants: a group (<paramref name="audienceId"/>) or everyone (null). Whatever
     /// changes who is in the audience, or gives the audience its first grant, takes it before any universe lock, so the two can't
     /// each miss the other's uncommitted change and leave <c>UniverseAccess</c> stale (A.2). Always taken before universe locks.
@@ -274,7 +305,9 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
             SameUniverse<NodeReference, ReferenceType>(e, nameof(NodeReference.ReferenceTypeId));
             e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedBy);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.EndedBy);
-            e.HasIndex(x => new { x.SourceNodeId, x.TargetNodeId, x.ReferenceTypeId }).IsUnique().HasFilter(CurrentRowFilter)
+            // Not unique: a timed type allows a pair to be linked again for another period, and the dates are content that may be
+            // encrypted (A.13), so ReferenceService enforces "no live duplicate" under the universe lock.
+            e.HasIndex(x => new { x.SourceNodeId, x.TargetNodeId, x.ReferenceTypeId }).HasFilter(CurrentRowFilter)
                 .HasDatabaseName("IX_NodeReferences_Source_Target_Type_Current");
             e.HasIndex(x => new { x.SourceNodeId, x.ValidTo });
             e.HasIndex(x => new { x.TargetNodeId, x.ValidTo });
@@ -377,3 +410,16 @@ internal sealed class PendingSearchRows
         Nodes.Clear();
     }
 }
+
+/// <summary>Row counts per node type and reference type in one universe (see <see cref="ReunionDbContext.ReadStructureUsageAsync"/>).</summary>
+/// <param name="AnyNodes">Nodes of the type, deleted ones too.</param>
+/// <param name="LiveNodes">Nodes that aren't deleted.</param>
+/// <param name="TopLevelNodes">Live nodes directly under the universe's root, which only a view can reach.</param>
+/// <param name="AnyLinks">Links of the type, ended ones too.</param>
+/// <param name="LiveLinks">Links that haven't ended.</param>
+public sealed record StructureUsage(
+    IReadOnlyDictionary<Guid, int> AnyNodes,
+    IReadOnlyDictionary<Guid, int> LiveNodes,
+    IReadOnlyDictionary<Guid, int> TopLevelNodes,
+    IReadOnlyDictionary<Guid, int> AnyLinks,
+    IReadOnlyDictionary<Guid, int> LiveLinks);

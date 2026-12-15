@@ -9,7 +9,7 @@ public class Node
     public Guid Id { get; set; }
     public Guid UniverseId { get; set; }
 
-    /// <summary>Never changes.</summary>
+    /// <summary>Only <c>NodeService.ChangeTypeAsync</c> changes it (A.4 "Change type"); the node's other history is unaffected.</summary>
     public Guid NodeTypeId { get; set; }
 
     /// <summary>Equals the first revision's <c>ValidFrom</c>.</summary>
@@ -41,6 +41,15 @@ public class NodeRevision : IVersioned
     public int TagStroke { get; set; }
     public int TagBackground { get; set; }
 
+    /// <summary>
+    /// ISO 8601 start (<c>PartialDate</c>), or empty. Content column, protected like the dates on links (empty stays empty).
+    /// Kept even when the node's type no longer has dates (<c>NodeTypes.DateMode</c>): they are hidden, not lost.
+    /// </summary>
+    public string StartText { get; set; } = "";
+
+    /// <summary>ISO 8601 end, or empty; only types with a period use it. Content column.</summary>
+    public string EndText { get; set; } = "";
+
     /// <summary>Fractional key among siblings (A.6), compared ordinally.</summary>
     public required string Sort { get; set; }
 
@@ -64,6 +73,8 @@ public class NodeRevision : IVersioned
         TagFill = TagFill,
         TagStroke = TagStroke,
         TagBackground = TagBackground,
+        StartText = StartText,
+        EndText = EndText,
         Sort = Sort,
         IsDeleted = IsDeleted,
         ValidFrom = validFrom,
@@ -116,6 +127,16 @@ public class NodeReference : IVersioned
     public Guid SourceNodeId { get; set; }
     public Guid TargetNodeId { get; set; }
     public Guid ReferenceTypeId { get; set; }
+
+    /// <summary>
+    /// When a timed link begins in the family's own history (PartialDate text; "" = not known). Content: written and read only
+    /// through IContentProtector, and "" is stored as is. Not to be confused with <see cref="ValidFrom"/>, when the row was written.
+    /// </summary>
+    public string StartText { get; set; } = "";
+
+    /// <summary>When a timed link ends ("" = not known or still going). Content, like <see cref="StartText"/>.</summary>
+    public string EndText { get; set; } = "";
+
     public DateTime ValidFrom { get; set; }
     public DateTime? ValidTo { get; set; }
     public Guid CreatedBy { get; set; }

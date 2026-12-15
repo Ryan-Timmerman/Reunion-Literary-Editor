@@ -32,7 +32,7 @@
             <RadzenIcon Icon="manage_search" />
         </a>
         <div class="rl-tools-menu">
-            <button type="button" class="rl-topbar-link @(ActiveTool is "delete-log" or "as-of" or "library" or "drafts" ? "active" : "")" title="Tools" aria-label="Tools" aria-haspopup="menu"
+            <button type="button" class="rl-topbar-link @(ActiveTool is "delete-log" or "as-of" or "library" or "drafts" or "removed" ? "active" : "")" title="Tools" aria-label="Tools" aria-haspopup="menu"
                     @onclick="() => _tools = !_tools">
                 <RadzenIcon Icon="build" />
             </button>
@@ -44,6 +44,10 @@
                     <a class="rl-menu-item" href="@($"universe/{Model.Universe.Id:D}/delete-log")" role="menuitem">Delete log</a>
                     <a class="rl-menu-item" href="@($"universe/{Model.Universe.Id:D}/library")" role="menuitem">Historical document library</a>
                     <a class="rl-menu-item" href="@($"universe/{Model.Universe.Id:D}/drafts")" role="menuitem">Drafts</a>
+                    @if (Model.HasRemovedNodes)
+                    {
+                        <a class="rl-menu-item" href="@($"universe/{Model.Universe.Id:D}/removed")" role="menuitem">Removed types</a>
+                    }
                 </div>
             }
         </div>

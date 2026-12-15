@@ -40,9 +40,12 @@ public static partial class StructureValidator
         public const string TopLevelNotUnderRoot = "top-level-not-under-root";
         public const string EditButtonRule = "edit-button-rule";
         public const string MinMax = "min-max";
+        public const string OrderByDateWithoutDates = "order-by-date-without-dates";
         public const string AutoCreateCycle = "auto-create-cycle";
+        public const string AutoCreateSize = "auto-create-size";
         public const string NestedWithoutTree = "nested-without-tree";
         public const string MissingText = "missing-text";
+        public const string LabelsDiffer = "labels-differ";
         public const string BadColor = "bad-color";
         public const string Palette = "palette";
         public const string Version = "definition-version";
@@ -142,11 +145,24 @@ public static partial class StructureValidator
             }
         }
 
-        // Rule 3: every node type is reachable (has a view, or is the child in some rule).
-        var childKeys = structure.ChildRules.Select(r => r.ChildKey).ToHashSet();
-        foreach (var type in structure.NodeTypes.Where(t => t != root && t.ViewKey is null && !childKeys.Contains(t.Key)))
+        // Rule 3: every node type is reachable: some chain of child rules leads to it from the root. (A type that may only sit under
+        // itself, or under another type nothing leads to, has a rule but can never be made.)
+        if (root is not null)
         {
-            Error(Codes.Unreachable, $"Node type '{type.Key}' can never be created: it has no view and no rule makes it a child.");
+            var reachable = new HashSet<string> { root.Key };
+            var queue = new Queue<string>([root.Key]);
+            while (queue.TryDequeue(out var parentKey))
+            {
+                foreach (var rule in structure.ChildRules.Where(r => r.ParentKey == parentKey && reachable.Add(r.ChildKey)))
+                {
+                    queue.Enqueue(rule.ChildKey);
+                }
+            }
+
+            foreach (var type in structure.NodeTypes.Where(t => t != root && !reachable.Contains(t.Key)))
+            {
+                Error(Codes.Unreachable, $"Node type '{type.Key}' can never be created: no chain of child rules leads to it from the root.");
+            }
         }
 
         // A type with a view appears at the top level, as a child of the root, so the root must allow it.
@@ -170,6 +186,11 @@ public static partial class StructureValidator
                 Error(Codes.MinMax, $"Child rule {name} needs 0 <= min <= max and max >= 1 (min {rule.Min}, max {rule.Max?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unlimited"}).");
             }
 
+            if (rule.Ordering == ChildOrdering.ByDate && types.TryGetValue(rule.ChildKey, out var dated) && dated.DateMode == NodeDateMode.None)
+            {
+                Error(Codes.OrderByDateWithoutDates, $"Child rule {name} orders by date, so '{rule.ChildKey}' must have dates.");
+            }
+
             if (rule.ChildDisplay == ChildDisplay.EditButton)
             {
                 if (rule.Max != 1)
@@ -186,6 +207,7 @@ public static partial class StructureValidator
 
         // Rule 5: no auto-create cycles.
         CheckAutoCreateCycles(structure, Error);
+        CheckAutoCreateSize(structure, Error);
 
         // Rule 6: Nested rules only have an effect in Tree views.
         CheckNestedRules(structure, root, views, Warning);
@@ -256,6 +278,10 @@ public static partial class StructureValidator
             Require(r.Name, $"The name of reference type '{r.Key}'");
             Require(r.ForwardLabel, $"The forward label of reference type '{r.Key}'");
             Require(r.ReverseLabel, $"The reverse label of reference type '{r.Key}'");
+            if (!r.IsDirectional && r.ReverseLabel != r.ForwardLabel)
+            {
+                error(Codes.LabelsDiffer, $"Reference type '{r.Key}' reads the same from both ends, so its two labels must match.");
+            }
         }
     }
 
@@ -287,6 +313,49 @@ public static partial class StructureValidator
         for (var i = 0; i < s.TagPalette.Count; i++)
         {
             Check(s.TagPalette[i], $"Tag palette slot {i}", allowAlpha: false);
+        }
+    }
+
+    /// <summary>The most nodes one new node may bring with it through automatic child creation.</summary>
+    public const int MaxAutoCreated = 1000;
+
+    // A minimum of 5,000,000 passes every other check, and creating one such node would build them all in memory. The cycle check has
+    // run first; this counts what one new node of each type brings along (itself and everything its rules create), and stops at the limit.
+    private static void CheckAutoCreateSize(UniverseStructure s, Action<string, string> error)
+    {
+        var edges = s.ChildRules.Where(r => r.AutoCreate && r.Min > 0).GroupBy(r => r.ParentKey)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var memo = new Dictionary<string, long>();
+        var onPath = new HashSet<string>();
+
+        long Count(string key)
+        {
+            if (memo.TryGetValue(key, out var known))
+            {
+                return known;
+            }
+
+            if (!onPath.Add(key))
+            {
+                return 1; // a cycle, reported by its own check
+            }
+
+            var total = 1L;
+            foreach (var rule in edges.GetValueOrDefault(key) ?? [])
+            {
+                total = Math.Min(total + (long)rule.Min * Count(rule.ChildKey), long.MaxValue / 4);
+            }
+
+            onPath.Remove(key);
+            return memo[key] = total;
+        }
+
+        foreach (var type in s.NodeTypes)
+        {
+            if (Count(type.Key) > MaxAutoCreated)
+            {
+                error(Codes.AutoCreateSize, $"Creating one '{type.Key}' would create more than {MaxAutoCreated} nodes through automatic child creation.");
+            }
         }
     }
 

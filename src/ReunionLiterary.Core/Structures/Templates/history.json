@@ -1,0 +1,511 @@
+{
+  "name": "History and Politics",
+  "description": "People, factions and places, with a dated timeline of campaigns and events, and a biography document for each person. Relationships carry dates (membership, leadership, alliances), and events link to the people and factions involved.",
+  "structure": {
+    "definitionVersion": 1,
+    "views": [
+      {
+        "key": "main",
+        "name": "Timeline",
+        "sortOrder": 1,
+        "kind": "tree",
+        "filterReferenceTypeKey": "involvedIn"
+      },
+      {
+        "key": "peopleAndPlaces",
+        "name": "People and Places",
+        "sortOrder": 2,
+        "kind": "tabbedLists"
+      }
+    ],
+    "nodeTypes": [
+      {
+        "key": "universe",
+        "systemKey": "universe",
+        "isSystem": true,
+        "name": "Universe",
+        "pluralName": "Universes",
+        "defaultNewName": "",
+        "hasDocument": false,
+        "dateMode": "none",
+        "sortOrder": 0,
+        "defaultTag": {
+          "shape": "circle",
+          "fill": 0,
+          "stroke": 0,
+          "background": 0,
+          "hasHighlight": false
+        },
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "planningDocument",
+        "systemKey": "planningDocument",
+        "isSystem": true,
+        "name": "Planning Document",
+        "pluralName": "Planning Documents",
+        "defaultNewName": "New Document",
+        "hasDocument": true,
+        "dateMode": "none",
+        "sortOrder": 1,
+        "colorHex": "#D2B48C",
+        "defaultTag": {
+          "shape": "circle",
+          "fill": 0,
+          "stroke": 0,
+          "background": 0,
+          "hasHighlight": false
+        },
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "person",
+        "isSystem": false,
+        "name": "Person",
+        "pluralName": "People",
+        "defaultNewName": "New Person",
+        "hasDocument": false,
+        "dateMode": "period",
+        "viewKey": "peopleAndPlaces",
+        "sortOrder": 2,
+        "colorHex": "#2E7D32",
+        "defaultTag": {
+          "shape": "circle",
+          "fill": 0,
+          "stroke": 0,
+          "background": 0,
+          "hasHighlight": false
+        },
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "faction",
+        "isSystem": false,
+        "name": "Faction",
+        "pluralName": "Factions",
+        "defaultNewName": "New Faction",
+        "hasDocument": false,
+        "dateMode": "period",
+        "viewKey": "peopleAndPlaces",
+        "sortOrder": 3,
+        "colorHex": "#1565C0",
+        "defaultTag": {
+          "shape": "circle",
+          "fill": 0,
+          "stroke": 0,
+          "background": 0,
+          "hasHighlight": false
+        },
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "place",
+        "isSystem": false,
+        "name": "Place",
+        "pluralName": "Places",
+        "defaultNewName": "New Place",
+        "hasDocument": false,
+        "dateMode": "none",
+        "viewKey": "peopleAndPlaces",
+        "sortOrder": 4,
+        "colorHex": "#8D6E63",
+        "defaultTag": {
+          "shape": "circle",
+          "fill": 0,
+          "stroke": 0,
+          "background": 0,
+          "hasHighlight": false
+        },
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "campaign",
+        "isSystem": false,
+        "name": "Campaign",
+        "pluralName": "Campaigns",
+        "defaultNewName": "New Campaign",
+        "hasDocument": false,
+        "dateMode": "period",
+        "viewKey": "main",
+        "sortOrder": 5,
+        "colorHex": "#6A1B9A",
+        "defaultTag": {
+          "shape": "circle",
+          "fill": 0,
+          "stroke": 0,
+          "background": 0,
+          "hasHighlight": false
+        },
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "event",
+        "isSystem": false,
+        "name": "Event",
+        "pluralName": "Events",
+        "defaultNewName": "New Event",
+        "hasDocument": false,
+        "dateMode": "period",
+        "viewKey": "main",
+        "sortOrder": 6,
+        "colorHex": "#C62828",
+        "defaultTag": {
+          "shape": "circle",
+          "fill": 0,
+          "stroke": 0,
+          "background": 0,
+          "hasHighlight": false
+        },
+        "manuscriptRole": "none"
+      },
+      {
+        "key": "biography",
+        "isSystem": false,
+        "name": "Biography",
+        "pluralName": "Biographies",
+        "defaultNewName": "Biography",
+        "hasDocument": true,
+        "dateMode": "none",
+        "sortOrder": 7,
+        "colorHex": "#9E9E9E",
+        "defaultTag": {
+          "shape": "circle",
+          "fill": 0,
+          "stroke": 0,
+          "background": 0,
+          "hasHighlight": false
+        },
+        "manuscriptRole": "none"
+      }
+    ],
+    "childRules": [
+      {
+        "parentKey": "campaign",
+        "childKey": "event",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "byDate",
+        "childDisplay": "nested"
+      },
+      {
+        "parentKey": "campaign",
+        "childKey": "planningDocument",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel"
+      },
+      {
+        "parentKey": "event",
+        "childKey": "event",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "byDate",
+        "childDisplay": "nested",
+        "createLabel": "Add a step or phase"
+      },
+      {
+        "parentKey": "event",
+        "childKey": "planningDocument",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel"
+      },
+      {
+        "parentKey": "faction",
+        "childKey": "planningDocument",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel"
+      },
+      {
+        "parentKey": "person",
+        "childKey": "biography",
+        "min": 1,
+        "max": 1,
+        "autoCreate": true,
+        "ordering": "manual",
+        "childDisplay": "editButton"
+      },
+      {
+        "parentKey": "person",
+        "childKey": "planningDocument",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel"
+      },
+      {
+        "parentKey": "place",
+        "childKey": "planningDocument",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "campaign",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "byDate",
+        "childDisplay": "nested"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "event",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "byDate",
+        "childDisplay": "nested"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "faction",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "alphabetical",
+        "childDisplay": "nested",
+        "createLabel": "Add a faction"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "person",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "alphabetical",
+        "childDisplay": "nested",
+        "createLabel": "Add a person"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "place",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "alphabetical",
+        "childDisplay": "nested",
+        "createLabel": "Add a place"
+      },
+      {
+        "parentKey": "universe",
+        "childKey": "planningDocument",
+        "min": 0,
+        "autoCreate": false,
+        "ordering": "manual",
+        "childDisplay": "documentsPanel",
+        "createLabel": "Create New Planning Document"
+      }
+    ],
+    "referenceTypes": [
+      {
+        "key": "alliedWith",
+        "name": "Allied with",
+        "forwardLabel": "allied with",
+        "reverseLabel": "allied with",
+        "isDirectional": false,
+        "isTimed": true
+      },
+      {
+        "key": "basedAt",
+        "name": "Based at",
+        "forwardLabel": "was based at",
+        "reverseLabel": "was the base of",
+        "isDirectional": true,
+        "isTimed": true
+      },
+      {
+        "key": "commanded",
+        "name": "Commanded",
+        "forwardLabel": "commanded",
+        "reverseLabel": "commanded by",
+        "isDirectional": true,
+        "isTimed": false
+      },
+      {
+        "key": "crossReference",
+        "systemKey": "crossReference",
+        "name": "Cross-reference",
+        "forwardLabel": "references",
+        "reverseLabel": "referenced by",
+        "isDirectional": true,
+        "isTimed": false
+      },
+      {
+        "key": "involvedIn",
+        "name": "Involved in",
+        "forwardLabel": "involved in",
+        "reverseLabel": "involving",
+        "isDirectional": true,
+        "isTimed": false
+      },
+      {
+        "key": "leaderOf",
+        "name": "Leader of",
+        "forwardLabel": "leader of",
+        "reverseLabel": "led by",
+        "isDirectional": true,
+        "isTimed": true
+      },
+      {
+        "key": "ledTo",
+        "name": "Led to",
+        "forwardLabel": "led to",
+        "reverseLabel": "resulted from",
+        "isDirectional": true,
+        "isTimed": false
+      },
+      {
+        "key": "memberOf",
+        "name": "Member of",
+        "forwardLabel": "member of",
+        "reverseLabel": "members",
+        "isDirectional": true,
+        "isTimed": true
+      },
+      {
+        "key": "opposedTo",
+        "name": "Opposed to",
+        "forwardLabel": "opposed to",
+        "reverseLabel": "opposed to",
+        "isDirectional": false,
+        "isTimed": true
+      },
+      {
+        "key": "tookPlaceAt",
+        "name": "Took place at",
+        "forwardLabel": "took place at",
+        "reverseLabel": "site of",
+        "isDirectional": true,
+        "isTimed": false
+      }
+    ],
+    "referenceRules": [
+      {
+        "referenceTypeKey": "alliedWith",
+        "sourceTypeKey": "faction",
+        "targetTypeKey": "faction"
+      },
+      {
+        "referenceTypeKey": "alliedWith",
+        "sourceTypeKey": "person",
+        "targetTypeKey": "person"
+      },
+      {
+        "referenceTypeKey": "basedAt",
+        "sourceTypeKey": "faction",
+        "targetTypeKey": "place"
+      },
+      {
+        "referenceTypeKey": "basedAt",
+        "sourceTypeKey": "person",
+        "targetTypeKey": "place"
+      },
+      {
+        "referenceTypeKey": "commanded",
+        "sourceTypeKey": "person",
+        "targetTypeKey": "campaign"
+      },
+      {
+        "referenceTypeKey": "commanded",
+        "sourceTypeKey": "person",
+        "targetTypeKey": "event"
+      },
+      {
+        "referenceTypeKey": "crossReference",
+        "sourceTypeKey": "planningDocument"
+      },
+      {
+        "referenceTypeKey": "involvedIn",
+        "sourceTypeKey": "faction",
+        "targetTypeKey": "campaign"
+      },
+      {
+        "referenceTypeKey": "involvedIn",
+        "sourceTypeKey": "faction",
+        "targetTypeKey": "event"
+      },
+      {
+        "referenceTypeKey": "involvedIn",
+        "sourceTypeKey": "person",
+        "targetTypeKey": "campaign"
+      },
+      {
+        "referenceTypeKey": "involvedIn",
+        "sourceTypeKey": "person",
+        "targetTypeKey": "event"
+      },
+      {
+        "referenceTypeKey": "leaderOf",
+        "sourceTypeKey": "person",
+        "targetTypeKey": "faction"
+      },
+      {
+        "referenceTypeKey": "ledTo",
+        "sourceTypeKey": "campaign",
+        "targetTypeKey": "campaign"
+      },
+      {
+        "referenceTypeKey": "ledTo",
+        "sourceTypeKey": "campaign",
+        "targetTypeKey": "event"
+      },
+      {
+        "referenceTypeKey": "ledTo",
+        "sourceTypeKey": "event",
+        "targetTypeKey": "campaign"
+      },
+      {
+        "referenceTypeKey": "ledTo",
+        "sourceTypeKey": "event",
+        "targetTypeKey": "event"
+      },
+      {
+        "referenceTypeKey": "memberOf",
+        "sourceTypeKey": "person",
+        "targetTypeKey": "faction"
+      },
+      {
+        "referenceTypeKey": "opposedTo",
+        "sourceTypeKey": "faction",
+        "targetTypeKey": "faction"
+      },
+      {
+        "referenceTypeKey": "opposedTo",
+        "sourceTypeKey": "person",
+        "targetTypeKey": "person"
+      },
+      {
+        "referenceTypeKey": "tookPlaceAt",
+        "sourceTypeKey": "campaign",
+        "targetTypeKey": "place"
+      },
+      {
+        "referenceTypeKey": "tookPlaceAt",
+        "sourceTypeKey": "event",
+        "targetTypeKey": "place"
+      }
+    ],
+    "tagPalette": [
+      "#FFFFFF",
+      "#FF0000",
+      "#FF9900",
+      "#FFFF00",
+      "#00CC00",
+      "#0000FF",
+      "#9900FF",
+      "#FF00FF",
+      "#777777",
+      "#000000"
+    ],
+    "settings": {
+      "IsProtected": "false",
+      "ManuscriptAuthorName": "",
+      "SearchLanguage": "english",
+      "TypicalBookLength": "100000",
+      "WordsPerMinute": "357",
+      "WordsPerPage": "350"
+    }
+  }
+}

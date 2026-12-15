@@ -30,7 +30,9 @@ internal sealed class UniverseRules
     public NodeType Type(Guid id) =>
         Types.TryGetValue(id, out var type) ? type : throw new DataException(DataErrorCode.NotFound, $"The node type {id} isn't in this universe.");
 
-    public NodeTypeChildRule? Rule(Guid parentTypeId, Guid childTypeId) => _rules.GetValueOrDefault((parentTypeId, childTypeId));
+    /// <summary>The live rule for this pair; null if there is none or it is archived (A.12), because an archived rule allows nothing new.</summary>
+    public NodeTypeChildRule? Rule(Guid parentTypeId, Guid childTypeId) =>
+        _rules.GetValueOrDefault((parentTypeId, childTypeId)) is { IsArchived: false } rule ? rule : null;
 
     /// <summary>The rule allowing <paramref name="childTypeId"/> under <paramref name="parentTypeId"/>, or <see cref="DataErrorCode.ChildNotAllowed"/>.</summary>
     public NodeTypeChildRule RequireRule(Guid parentTypeId, Guid childTypeId) =>
@@ -38,9 +40,12 @@ internal sealed class UniverseRules
             DataErrorCode.ChildNotAllowed,
             $"A {Type(childTypeId).Name} can't be placed under a {Type(parentTypeId).Name}.");
 
+    /// <summary>The live rules of what a node of this type may hold.</summary>
+    public IEnumerable<NodeTypeChildRule> RulesOf(Guid parentTypeId) => _rules.Values.Where(r => !r.IsArchived && r.ParentNodeTypeId == parentTypeId);
+
     /// <summary>Rules that create children automatically under a new node of this type (A.4 "Create node").</summary>
     public IEnumerable<NodeTypeChildRule> AutoCreateRules(Guid parentTypeId) =>
-        _rules.Values.Where(r => r.ParentNodeTypeId == parentTypeId && r.AutoCreate && r.MinChildren > 0)
+        _rules.Values.Where(r => !r.IsArchived && r.ParentNodeTypeId == parentTypeId && r.AutoCreate && r.MinChildren > 0)
             .OrderBy(r => Type(r.ChildNodeTypeId).SortOrder);
 }
 
@@ -69,6 +74,8 @@ internal static class StructureRows
             Name = d.Name,
             ForwardLabel = d.ForwardLabel,
             ReverseLabel = d.ReverseLabel,
+            IsDirectional = d.IsDirectional,
+            IsTimed = d.IsTimed,
             ColorHex = d.ColorHex,
             Icon = d.Icon,
         }).ToList();
@@ -98,6 +105,7 @@ internal static class StructureRows
             PluralName = d.PluralName,
             DefaultNewName = d.DefaultNewName,
             HasDocument = d.HasDocument,
+            DateMode = d.DateMode,
             ViewId = d.ViewKey is { } k ? viewIds[k] : null,
             SortOrder = d.SortOrder,
             ColorHex = d.ColorHex ?? "",
@@ -140,7 +148,7 @@ internal static class StructureRows
 
     /// <summary>
     /// A universe's structure as a <see cref="UniverseStructure"/>, for copying it or saving it as a
-    /// template. Archived views and types are left out, with every rule that mentions them. Lists are
+    /// template. Archived views, types and rules are left out, with every rule that mentions an archived type. Lists are
     /// in a fixed order (sort order, then key), not necessarily the original template's order.
     /// </summary>
     public static UniverseStructure ToStructure(Rows rows, IReadOnlyList<string> palette, IReadOnlyDictionary<string, string> settings)
@@ -172,6 +180,7 @@ internal static class StructureRows
                 PluralName = t.PluralName,
                 DefaultNewName = t.DefaultNewName,
                 HasDocument = t.HasDocument,
+                DateMode = t.DateMode,
                 ViewKey = t.ViewId is { } v ? viewKeys.GetValueOrDefault(v) : null,
                 SortOrder = t.SortOrder,
                 ColorHex = t.ColorHex.Length == 0 ? null : t.ColorHex,
@@ -180,7 +189,7 @@ internal static class StructureRows
                 ManuscriptRole = t.ManuscriptRole,
             })],
             ChildRules = [.. rows.ChildRules
-                .Where(r => typeKeys.ContainsKey(r.ParentNodeTypeId) && typeKeys.ContainsKey(r.ChildNodeTypeId))
+                .Where(r => !r.IsArchived && typeKeys.ContainsKey(r.ParentNodeTypeId) && typeKeys.ContainsKey(r.ChildNodeTypeId))
                 .Select(r => new ChildRuleDefinition
                 {
                     ParentKey = typeKeys[r.ParentNodeTypeId],
@@ -202,11 +211,13 @@ internal static class StructureRows
                 Name = r.Name,
                 ForwardLabel = r.ForwardLabel,
                 ReverseLabel = r.ReverseLabel,
+                IsDirectional = r.IsDirectional,
+                IsTimed = r.IsTimed,
                 ColorHex = r.ColorHex,
                 Icon = r.Icon,
             })],
             ReferenceRules = [.. rows.ReferenceRules
-                .Where(r => referenceKeys.ContainsKey(r.ReferenceTypeId)
+                .Where(r => !r.IsArchived && referenceKeys.ContainsKey(r.ReferenceTypeId)
                     && (r.SourceNodeTypeId is not { } s || typeKeys.ContainsKey(s))
                     && (r.TargetNodeTypeId is not { } t || typeKeys.ContainsKey(t)))
                 .Select(r => new ReferenceRuleDefinition

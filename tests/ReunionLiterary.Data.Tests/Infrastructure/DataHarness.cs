@@ -44,6 +44,7 @@ public sealed class DataHarness : IAsyncDisposable
     public SettingsService Settings => Get<SettingsService>();
     public SnapshotService Snapshots => Get<SnapshotService>();
     public TemplateService Templates => Get<TemplateService>();
+    public StructureService Structures => Get<StructureService>();
     public UserService Users => Get<UserService>();
     public ImportService Imports => Get<ImportService>();
     public SearchService Search => Get<SearchService>();

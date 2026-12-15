@@ -1,5 +1,7 @@
 @* New universe (F-01, F-110): a name, and a template or another universe's structure to start from, and on a server
-   who can see it (W-03.5): private unless you choose otherwise. Advanced settings come in Phase 8. *@
+   who can see it (W-03.5): private unless you choose otherwise. Advanced settings (F-110.3) edit the chosen structure for this
+   universe only; they are never saved back to the template. *@
+@using ReunionLiterary.UI.Model
 @using ReunionLiterary.Core.Access
 @inject SharingService Sharing
 @inject GroupService Groups
@@ -20,11 +22,16 @@
         <RadzenTextArea Name="newDescription" @bind-Value="_description" Rows="2" />
 
         <RadzenLabel Text="Start from" Component="startFrom" />
-        <RadzenDropDown Name="startFrom" TValue="string" Data="_sources" TextProperty="Text" ValueProperty="Key" @bind-Value="_source" Style="width: 100%" />
+        <RadzenDropDown Name="startFrom" TValue="string" Data="_sources" TextProperty="Text" ValueProperty="Key" @bind-Value="_source" Change="LoadDraftAsync" Style="width: 100%" />
         @if (_sources.FirstOrDefault(s => s.Key == _source) is { Description.Length: > 0 } chosen)
         {
             <p class="rl-hint">@chosen.Description</p>
         }
+
+        <label class="rl-check">
+            <input type="checkbox" checked="@_advanced" @onchange="OnAdvancedChangedAsync" aria-label="Advanced settings" />
+            Advanced settings: change the views, types and rules for this universe only
+        </label>
 
         @if (Account.HasAccounts)
         {
@@ -52,12 +59,20 @@
             <p class="rl-hint">You can change this later on the universe's settings page.</p>
         }
     </div>
+    @if (_advanced && _draft is not null)
+    {
+        <StructureEditor Draft="_draft" OnChanged="() => StateHasChanged()" />
+        @if (!_draft.Validate().IsValid)
+        {
+            <p class="rl-hint">Fix the problems above to create the universe.</p>
+        }
+    }
     @if (_error is not null)
     {
         <p class="rl-error">@_error</p>
     }
     <div class="rl-actions">
-        <RadzenButton Text="Create" Icon="check" Click="CreateAsync" Disabled="_busy || string.IsNullOrWhiteSpace(_name) || _source is null" ButtonStyle="ButtonStyle.Primary" />
+        <RadzenButton Text="Create" Icon="check" Click="CreateAsync" Disabled="_busy || string.IsNullOrWhiteSpace(_name) || _source is null || (_advanced && (_draft is null || _draftSource != _source || !_draft.Validate().IsValid))" ButtonStyle="ButtonStyle.Primary" />
         <RadzenButton Text="Cancel" Click="OnCancel" ButtonStyle="ButtonStyle.Light" />
     </div>
 </section>
@@ -71,6 +86,9 @@
     private string _description = "";
     private string? _error;
     private bool _busy;
+    private bool _advanced;
+    private StructureDraft? _draft;
+    private string? _draftSource;
     private static class Visibility
     {
         public const string Private = "private";
@@ -101,14 +119,46 @@
         }
     }
 
+    private async Task OnAdvancedChangedAsync(ChangeEventArgs e)
+    {
+        _advanced = e.Value is true;
+        await LoadDraftAsync();
+    }
+
+    /// <summary>Loads the chosen source's structure for editing; picking another source starts again from it.</summary>
+    private async Task LoadDraftAsync()
+    {
+        if (!_advanced || _source is null || _draftSource == _source)
+        {
+            return;
+        }
+
+        var id = Guid.Parse(_source[2..]);
+        var source = _source;
+        _draft = null; // never keep the structure of a source that is no longer chosen
+        _draftSource = null;
+        _error = await Writes.RunAsync(async () =>
+        {
+            var structure = source.StartsWith("t:", StringComparison.Ordinal)
+                ? await Templates.GetStructureAsync(id)
+                : await UniverseService.GetStructureAsync(id);
+            _draft = StructureDraft.From(structure);
+            _draftSource = source;
+        });
+    }
+
     private async Task CreateAsync()
     {
         _busy = true;
         UniverseSummary? created = null;
         var id = Guid.Parse(_source![2..]);
-        _error = await Writes.RunAsync(async () => created = _source.StartsWith("t:", StringComparison.Ordinal)
-            ? await UniverseService.CreateFromTemplateAsync(id, _name.Trim(), _description)
-            : await UniverseService.CreateFromUniverseAsync(id, _name.Trim(), _description));
+        var fromTemplate = _source.StartsWith("t:", StringComparison.Ordinal);
+        _error = await Writes.RunAsync(async () => created = (_advanced && _draft is not null && _draftSource == _source)
+            ? await UniverseService.CreateAsync(_name.Trim(), _draft.ToStructure(), _description,
+                fromTemplate ? id : null, fromTemplate ? null : id)
+            : fromTemplate
+                ? await UniverseService.CreateFromTemplateAsync(id, _name.Trim(), _description)
+                : await UniverseService.CreateFromUniverseAsync(id, _name.Trim(), _description));
         if (created is not null && _visibility != Visibility.Private)
         {
             // The universe exists and is private; if sharing fails the creator is told and can share from the settings page.

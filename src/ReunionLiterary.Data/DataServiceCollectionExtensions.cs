@@ -34,6 +34,7 @@ public static class DataServiceCollectionExtensions
         services.TryAddScoped<UserService>();
         services.TryAddScoped<TemplateService>();
         services.TryAddScoped<UniverseService>();
+        services.TryAddScoped<StructureService>();
         services.TryAddScoped<NodeService>();
         services.TryAddScoped<DocumentService>();
         services.TryAddScoped<ReferenceService>();

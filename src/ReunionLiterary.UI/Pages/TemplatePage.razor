@@ -1,0 +1,156 @@
+@page "/admin/templates/{TemplateId:guid}"
+@inject TemplateService Templates
+@inject UiWrites Writes
+@inject ReunionLiterary.Core.Access.ICurrentUser User
+@inject NavigationManager Navigation
+
+@* One universe template in the structure editor (F-110.3, F-111.3): its name, description and structure. Saving is explicit, checks
+   that nobody changed the template since it was opened, and is refused while the structure has problems (F-111.5). A built-in
+   template is shown read-only, with Duplicate to make a copy that can be changed (F-111.4). *@
+<PageTitle>@(_template?.Name ?? "Template")</PageTitle>
+<div class="rl-settings rl-template-page">
+    <p><a class="rl-link" href="admin/templates">← Universe templates</a></p>
+
+    @if (!User.IsServerAdmin)
+    {
+        <p class="rl-error">Only a server administrator can open this page.</p>
+    }
+    else if (_template is null)
+    {
+        <p>@(_missing ? "That template doesn't exist." : "Loading…")</p>
+    }
+    else
+    {
+        <h1>@_template.Name@if (_template.IsBuiltIn) { <span class="rl-badge">built in</span> }</h1>
+
+        @if (_template.IsBuiltIn)
+        {
+            <p class="rl-hint">Built-in templates are read-only, so app updates can refresh them. Duplicate it to make a copy you can change.</p>
+            <RadzenButton Text="Duplicate" Icon="content_copy" Click="DuplicateAsync" ButtonStyle="ButtonStyle.Primary" />
+        }
+
+        <section class="rl-panel">
+            <div class="rl-form">
+                <RadzenLabel Text="Name" Component="tName" />
+                <RadzenTextBox Name="tName" Value="@_name" ValueChanged="(string v) => { _name = v; _dirty = true; }" MaxLength="200" Disabled="_template.IsBuiltIn" />
+                <RadzenLabel Text="Description" Component="tDescription" />
+                <RadzenTextArea Name="tDescription" Value="@_description" ValueChanged="(string v) => { _description = v; _dirty = true; }" Rows="2" Disabled="_template.IsBuiltIn" />
+            </div>
+        </section>
+
+        <NavigationLock ConfirmExternalNavigation="_dirty" OnBeforeInternalNavigation="BeforeNavigate" />
+        <StructureEditor Draft="_draft!" ReadOnly="_template.IsBuiltIn || _busy" OnChanged="() => { _dirty = true; _saved = false; }" />
+
+        @if (_problem is not null)
+        {
+            <p class="rl-error" role="alert">@_problem</p>
+        }
+        else if (_saved)
+        {
+            <p class="rl-message-done" role="status">Saved.</p>
+        }
+
+        @if (!_template.IsBuiltIn)
+        {
+            <div class="rl-actions">
+                <RadzenButton Text="Save" Icon="check" Click="SaveAsync" Disabled="!CanSave || _busy" ButtonStyle="@(_dirty ? ButtonStyle.Warning : ButtonStyle.Light)" />
+                <RadzenButton Text="Discard changes" Click="ReloadAsync" Disabled="!_dirty" ButtonStyle="ButtonStyle.Light" />
+                @if (_dirty && _draft!.Validate().IsValid is false)
+                {
+                    <span class="rl-hint">Fix the problems above to save.</span>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private TemplateDetail? _template;
+    private StructureDraft? _draft;
+    private bool _busy;
+    private string _name = "";
+    private string _description = "";
+    private bool _dirty;
+    private bool _saved;
+    private bool _missing;
+    private string? _problem;
+
+    [Parameter] public Guid TemplateId { get; set; }
+
+    private bool CanSave => _dirty && !string.IsNullOrWhiteSpace(_name) && _draft!.Validate().IsValid;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (User.IsServerAdmin)
+        {
+            await ReloadAsync();
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        _problem = null;
+        try
+        {
+            _template = await Templates.GetAsync(TemplateId);
+        }
+        catch (DataException)
+        {
+            _template = null;
+            _missing = true;
+            return;
+        }
+
+        _draft = StructureDraft.From(_template.Structure);
+        _name = _template.Name;
+        _description = _template.Description;
+        _dirty = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        // The editor is read-only while this runs, so nothing typed is marked as saved when it wasn't.
+        _busy = true;
+        try
+        {
+            _saved = false;
+            TemplateDetail? saved = null;
+            _problem = await Writes.RunAsync(async () =>
+                saved = await Templates.UpdateAsync(TemplateId, _name, _description, _draft!.ToStructure(), _template!.UpdatedAt));
+            if (saved is not null)
+            {
+                _template = saved;
+                _dirty = false;
+                _saved = true;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void BeforeNavigate(LocationChangingContext context)
+    {
+        if (_dirty)
+        {
+            _problem = "You have changes that aren't saved. Save or discard them first.";
+            context.PreventNavigation();
+        }
+    }
+
+    private async Task DuplicateAsync()
+    {
+        TemplateDetail? created = null;
+        _problem = await Writes.RunAsync(async () => created = await Templates.DuplicateAsync(TemplateId, $"Copy of {_template!.Name}"));
+        if (created is not null)
+        {
+            Navigation.NavigateTo($"admin/templates/{created.Id:D}");
+        }
+    }
+}

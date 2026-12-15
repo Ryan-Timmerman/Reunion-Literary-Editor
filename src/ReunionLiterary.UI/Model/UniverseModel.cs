@@ -96,7 +96,14 @@ public sealed class UniverseModel
 
     public NodeSnapshot? Node(Guid nodeId) => _nodes.GetValueOrDefault(nodeId);
 
+    /// <summary>
+    /// The rule for this pair, archived or not: it says how existing nodes appear (A.12). Anything that adds or moves a node
+    /// must also check <see cref="ChildRuleInfo.IsArchived"/>, because an archived rule allows nothing new.
+    /// </summary>
     public ChildRuleInfo? Rule(Guid parentTypeId, Guid childTypeId) => _rules.GetValueOrDefault((parentTypeId, childTypeId));
+
+    /// <summary>The reference rules that allow new references (archived ones don't, A.12).</summary>
+    private IEnumerable<ReferenceRuleInfo> LiveReferenceRules => Structure.ReferenceRules.Where(r => !r.IsArchived);
 
     /// <summary>How <paramref name="node"/> appears under its parent; the root's own children use the root's rules.</summary>
     public ChildRuleInfo? RuleOf(NodeSnapshot node) =>
@@ -136,7 +143,7 @@ public sealed class UniverseModel
 
     /// <summary>The types whose nodes appear at the top level of <paramref name="view"/>: their <c>ViewId</c> is the view and the root may hold them.</summary>
     public IReadOnlyList<NodeTypeInfo> TopLevelTypes(ViewInfo view) =>
-        [.. Structure.NodeTypes.Where(t => t.ViewId == view.Id && Rule(Root.NodeTypeId, t.Id) is not null)];
+        [.. Structure.NodeTypes.Where(t => !t.IsArchived && t.ViewId == view.Id && Rule(Root.NodeTypeId, t.Id) is not null)];
 
     /// <summary>The top-level nodes of a view, optionally of one type, ordered by their rule.</summary>
     public IReadOnlyList<NodeSnapshot> TopLevelNodes(ViewInfo view, Guid? nodeTypeId = null)
@@ -147,22 +154,22 @@ public sealed class UniverseModel
 
     /// <summary>The children shown under <paramref name="node"/> with <paramref name="display"/> (e.g. tree children for <see cref="ChildDisplay.Nested"/>).</summary>
     public IReadOnlyList<NodeSnapshot> ChildrenShown(NodeSnapshot node, ChildDisplay display) =>
-        Ordered(node, Children(node.NodeId).Where(c => Rule(node.NodeTypeId, c.NodeTypeId)?.ChildDisplay == display));
+        Ordered(node, Children(node.NodeId).Where(c => !TypeOf(c).IsArchived && Rule(node.NodeTypeId, c.NodeTypeId)?.ChildDisplay == display));
 
     /// <summary>The child types that can be created under <paramref name="node"/> with <paramref name="display"/>, and their rules.</summary>
     public IReadOnlyList<ChildChoice> ChildChoices(NodeSnapshot node, ChildDisplay display) =>
         !CanWrite ? [] : [.. Structure.ChildRules
-            .Where(r => r.ParentNodeTypeId == node.NodeTypeId && r.ChildDisplay == display && !Type(r.ChildNodeTypeId).IsArchived)
+            .Where(r => !r.IsArchived && r.ParentNodeTypeId == node.NodeTypeId && r.ChildDisplay == display && !Type(r.ChildNodeTypeId).IsArchived)
             .Select(r => new ChildChoice(r, Type(r.ChildNodeTypeId)))
             .OrderBy(c => c.Type.SortOrder)];
 
     /// <summary>The view's top-level create buttons ("+ Series", F-11.1), one per top-level type.</summary>
     public IReadOnlyList<ChildChoice> TopLevelChoices(ViewInfo view) =>
-        !CanWrite ? [] : [.. TopLevelTypes(view).Where(t => !t.IsArchived).Select(t => new ChildChoice(Rule(Root.NodeTypeId, t.Id)!, t)).OrderBy(c => c.Type.SortOrder)];
+        !CanWrite ? [] : [.. TopLevelTypes(view).Where(t => !t.IsArchived && Rule(Root.NodeTypeId, t.Id) is { IsArchived: false }).Select(t => new ChildChoice(Rule(Root.NodeTypeId, t.Id)!, t)).OrderBy(c => c.Type.SortOrder)];
 
     /// <summary>Whether a new child of <paramref name="nodeTypeId"/> fits under <paramref name="parent"/> (its rule and <c>MaxChildren</c>).</summary>
     public bool HasRoomFor(NodeSnapshot parent, Guid nodeTypeId) =>
-        Rule(parent.NodeTypeId, nodeTypeId) is { } rule
+        Rule(parent.NodeTypeId, nodeTypeId) is { IsArchived: false } rule
         && (rule.MaxChildren is not { } max || Children(parent.NodeId).Count(c => c.NodeTypeId == nodeTypeId) < max);
 
     /// <summary>The view a node belongs to: its own type's view, or the view of its nearest ancestor that has one.</summary>
@@ -186,14 +193,23 @@ public sealed class UniverseModel
     private List<NodeSnapshot> Ordered(NodeSnapshot parent, IEnumerable<NodeSnapshot> children)
     {
         var list = children.ToList();
-        var manual = list.Where(c => !IsAlphabetical(parent, c)).ToList();
-        var alphabetical = list.Where(c => IsAlphabetical(parent, c))
+        var manual = list.Where(c => OrderingOf(parent, c) == ChildOrdering.Manual).ToList();
+        var alphabetical = list.Where(c => OrderingOf(parent, c) == ChildOrdering.Alphabetical)
             .OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(c => c.NodeId);
-        return [.. manual, .. alphabetical];
+        // By date: ISO text compares in date order (compared in C#, A.13 rule 3); a node with no date goes after the dated ones.
+        var dated = list.Where(c => OrderingOf(parent, c) == ChildOrdering.ByDate)
+            .OrderBy(c => c.Start.Length == 0).ThenBy(c => c.Start, DateOrder).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(c => c.NodeId);
+        return [.. manual, .. alphabetical, .. dated];
     }
 
-    private bool IsAlphabetical(NodeSnapshot parent, NodeSnapshot child) =>
-        Rule(parent.NodeTypeId, child.NodeTypeId)?.Ordering == ChildOrdering.Alphabetical;
+    /// <summary>ISO 8601 dates of different precision in time order: the common part decides, then the shorter (less precise) first.</summary>
+    private static readonly IComparer<string> DateOrder = Comparer<string>.Create((a, b) =>
+        PartialDate.IsAfter(a, b) ? 1 : PartialDate.IsAfter(b, a) ? -1 : a.Length.CompareTo(b.Length));
+
+    private bool IsSelfOrdered(NodeSnapshot parent, NodeSnapshot child) => OrderingOf(parent, child) != ChildOrdering.Manual;
+
+    private ChildOrdering OrderingOf(NodeSnapshot parent, NodeSnapshot child) =>
+        Rule(parent.NodeTypeId, child.NodeTypeId)?.Ordering ?? ChildOrdering.Manual;
 
     /// <summary>
     /// The filter targets in <paramref name="ids"/> that <paramref name="view"/> still offers: a deleted target
@@ -232,13 +248,13 @@ public sealed class UniverseModel
             return true;
         }
 
-        if (!HasRoomFor(newParent, node.NodeTypeId))
+        if (rule.IsArchived || !HasRoomFor(newParent, node.NodeTypeId))
         {
             return false;
         }
 
         var oldParent = Node(oldParentId)!;
-        return Rule(oldParent.NodeTypeId, node.NodeTypeId) is not { MinChildren: > 0 } oldRule
+        return Rule(oldParent.NodeTypeId, node.NodeTypeId) is not { MinChildren: > 0, IsArchived: false } oldRule
             || Children(oldParentId).Count(c => c.NodeTypeId == node.NodeTypeId) - 1 >= oldRule.MinChildren;
     }
 
@@ -264,15 +280,15 @@ public sealed class UniverseModel
             return null;
         }
 
-        // Alphabetical children have no place to choose: next to a sibling under the same parent changes nothing
+        // Children ordered by name or date have no place to choose: next to a sibling under the same parent changes nothing
         // (so it's no move at all), and under another parent it means "into" that parent.
-        if (IsAlphabetical(parent, node))
+        if (IsSelfOrdered(parent, node))
         {
             return node.ParentNodeId == parentId ? null : new NodeMove(node, parentId, NodePosition.Last);
         }
 
-        // Next to an alphabetical sibling, the order shown is by name, so a place among the keys means nothing either.
-        if (IsAlphabetical(parent, target))
+        // Next to a sibling ordered by name or date, the order shown follows that, so a place among the keys means nothing either.
+        if (IsSelfOrdered(parent, target))
         {
             return node.ParentNodeId == parentId ? null : new NodeMove(node, parentId, NodePosition.Last);
         }
@@ -324,9 +340,14 @@ public sealed class UniverseModel
             return [];
         }
 
-        var targetTypes = Structure.ReferenceRules
-            .Where(r => r.ReferenceTypeId == referenceTypeId && r.TargetNodeTypeId is not null)
-            .Select(r => r.TargetNodeTypeId!.Value).ToHashSet();
+        var referenceType = Structure.ReferenceTypes.FirstOrDefault(t => t.Id == referenceTypeId);
+        var rules = LiveReferenceRules.Where(r => r.ReferenceTypeId == referenceTypeId).ToList();
+        var targetTypes = rules.Where(r => r.TargetNodeTypeId is not null).Select(r => r.TargetNodeTypeId!.Value).ToHashSet();
+        if (referenceType is { IsDirectional: false })
+        {
+            targetTypes.UnionWith(rules.Where(r => r.SourceNodeTypeId is not null).Select(r => r.SourceNodeTypeId!.Value));
+        }
+
         return [.. TreeOrder().Where(n => targetTypes.Contains(n.NodeTypeId))];
     }
 
@@ -341,7 +362,9 @@ public sealed class UniverseModel
             return true;
         }
 
-        return FilterReferences.Any(r => r.ReferenceTypeId == referenceTypeId && r.SourceNodeId == node.NodeId && r.ValidTo is null && selected.Contains(r.TargetNodeId));
+        var bothWays = Structure.ReferenceTypes.Any(t => t.Id == referenceTypeId && !t.IsDirectional);
+        return FilterReferences.Any(r => r.ReferenceTypeId == referenceTypeId && r.ValidTo is null
+            && ((r.SourceNodeId == node.NodeId && selected.Contains(r.TargetNodeId)) || (bothWays && r.TargetNodeId == node.NodeId && selected.Contains(r.SourceNodeId))));
     }
 
     /// <summary>
@@ -354,7 +377,20 @@ public sealed class UniverseModel
         var kinds = new List<LinkKind>();
         foreach (var type in Structure.ReferenceTypes.Where(t => !t.IsArchived))
         {
-            var rules = Structure.ReferenceRules.Where(r => r.ReferenceTypeId == type.Id && r.SourceNodeTypeId is not null && r.TargetNodeTypeId is not null).ToList();
+            var rules = LiveReferenceRules.Where(r => r.ReferenceTypeId == type.Id && r.SourceNodeTypeId is not null && r.TargetNodeTypeId is not null).ToList();
+            if (!type.IsDirectional)
+            {
+                // One list for both ends: the types at the other end of any rule that has this node's type at either end.
+                var others = rules.SelectMany(r => new[] { (From: r.SourceNodeTypeId!.Value, To: r.TargetNodeTypeId!.Value), (From: r.TargetNodeTypeId!.Value, To: r.SourceNodeTypeId!.Value) })
+                    .Where(p => p.From == node.NodeTypeId).Select(p => p.To).Distinct().ToList();
+                if (others.Count > 0)
+                {
+                    kinds.Add(new LinkKind(type, IsForward: true, [.. others.Select(Type).OrderBy(t => t.SortOrder)]));
+                }
+
+                continue;
+            }
+
             var targets = rules.Where(r => r.SourceNodeTypeId == node.NodeTypeId).Select(r => r.TargetNodeTypeId!.Value).Distinct().ToList();
             if (targets.Count > 0)
             {
@@ -377,6 +413,141 @@ public sealed class UniverseModel
         var types = nodeTypeIds.ToHashSet();
         return [.. TreeOrder().Where(n => types.Contains(n.NodeTypeId))];
     }
+
+    // ---- Removed types (A.12 "Decided in Phase 8 planning") ----
+
+    private IReadOnlyList<RemovedNode>? _removed;
+
+    /// <summary>
+    /// What the views no longer show because its type was archived: every node of an archived type that isn't inside another one, with
+    /// everything below it (a node of a live type under a removed one is unreachable from the views too), in tree order. Nothing is
+    /// lost: a removed type's nodes keep their documents, links and history, and are read here.
+    /// </summary>
+    public IReadOnlyList<RemovedNode> RemovedNodes()
+    {
+        if (_removed is not null)
+        {
+            return _removed;
+        }
+
+        var found = new List<RemovedNode>();
+        void Collect(NodeSnapshot node, int depth, bool inside)
+        {
+            var removed = TypeOf(node).IsArchived;
+            if (removed || inside)
+            {
+                found.Add(new RemovedNode(node, depth, removed));
+            }
+
+            foreach (var child in Ordered(node, Children(node.NodeId)))
+            {
+                Collect(child, removed || inside ? depth + 1 : 0, removed || inside);
+            }
+        }
+
+        Collect(Root, 0, inside: false);
+        return _removed = found;
+    }
+
+    /// <summary>
+    /// The live types <paramref name="node"/> can change to where it is (A.4 "Change type"): allowed under its parent with room, able to
+    /// hold each child it has (within each rule's maximum, with each minimum already met), and with a document exactly when its own type
+    /// has one. The write checks again, and also its links. Empty when read-only.
+    /// </summary>
+    public IReadOnlyList<NodeTypeInfo> TypesItCanBecome(NodeSnapshot node)
+    {
+        if (!CanWrite || node.ParentNodeId is not { } parentId || Node(parentId) is not { } parent)
+        {
+            return [];
+        }
+
+        return [.. BecomeCandidates(node).Where(t => CanBecomeUnder(node, t, parent))];
+    }
+
+    /// <summary>
+    /// The live types <paramref name="node"/> can only become by moving to another parent in the same step: what an administrator's
+    /// removal of a type together with the type it sat under leaves behind. Empty when read-only.
+    /// </summary>
+    public IReadOnlyList<NodeTypeInfo> TypesItCanBecomeElsewhere(NodeSnapshot node)
+    {
+        if (!CanWrite || node.ParentNodeId is null)
+        {
+            return [];
+        }
+
+        var inPlace = TypesItCanBecome(node).Select(t => t.Id).ToHashSet();
+        return [.. BecomeCandidates(node).Where(t => !inPlace.Contains(t.Id) && ParentsFor(node, t).Count > 0)];
+    }
+
+    /// <summary>The live nodes <paramref name="node"/> could be moved under as it becomes <paramref name="type"/>.</summary>
+    public IReadOnlyList<NodeSnapshot> ParentsFor(NodeSnapshot node, NodeTypeInfo type)
+    {
+        var below = TreeOrderFrom(node).Select(n => n.NodeId).ToHashSet();
+        return [.. TreeOrder().Where(p => !below.Contains(p.NodeId) && !TypeOf(p).IsArchived && !IsInRemoved(p) && CanBecomeUnder(node, type, p))];
+    }
+
+    private IEnumerable<NodeTypeInfo> BecomeCandidates(NodeSnapshot node)
+    {
+        var own = TypeOf(node);
+        return Structure.NodeTypes
+            .Where(t => !t.IsArchived && t.Id != own.Id && t.Id != Root.NodeTypeId && t.HasDocument == own.HasDocument)
+            .OrderBy(t => t.SortOrder).ThenBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase);
+    }
+
+    private bool CanBecomeUnder(NodeSnapshot node, NodeTypeInfo type, NodeSnapshot parent)
+    {
+        if (Rule(parent.NodeTypeId, type.Id) is not { IsArchived: false } rule
+            || (rule.MaxChildren is { } max && Children(parent.NodeId).Count(c => c.NodeTypeId == type.Id && c.NodeId != node.NodeId) >= max))
+        {
+            return false;
+        }
+
+        var children = Children(node.NodeId).ToList();
+        foreach (var kind in children.GroupBy(c => c.NodeTypeId))
+        {
+            if (Rule(type.Id, kind.Key) is not { IsArchived: false } childRule || (childRule.MaxChildren is { } most && kind.Count() > most))
+            {
+                return false;
+            }
+        }
+
+        return Structure.ChildRules.Where(r => r.ParentNodeTypeId == type.Id && !r.IsArchived && r.MinChildren > 0)
+            .All(r => children.Count(c => c.NodeTypeId == r.ChildNodeTypeId) >= r.MinChildren);
+    }
+
+    private IEnumerable<NodeSnapshot> TreeOrderFrom(NodeSnapshot start)
+    {
+        var stack = new Stack<NodeSnapshot>([start]);
+        while (stack.TryPop(out var node))
+        {
+            yield return node;
+            foreach (var child in Children(node.NodeId))
+            {
+                stack.Push(child);
+            }
+        }
+    }
+
+    /// <summary>Whether <paramref name="node"/> or one of its ancestors is of a removed type, so no view shows it (it is on the removed-types page).</summary>
+    public bool IsInRemoved(NodeSnapshot node)
+    {
+        for (NodeSnapshot? n = node; n is not null && n.NodeId != Root.NodeId; n = n.ParentNodeId is { } p ? Node(p) : null)
+        {
+            if (TypeOf(n).IsArchived)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether any node's type has been removed, so the Tools menu offers the list.</summary>
+    public bool HasRemovedNodes => RemovedNodes().Count > 0;
+
+    /// <summary>The documents a node has: its own, if its type has one, and those of its children (a biography, planning documents).</summary>
+    public IReadOnlyList<NodeSnapshot> DocumentsOf(NodeSnapshot node) =>
+        [.. (IsDocument(node) ? [node] : Enumerable.Empty<NodeSnapshot>()).Concat(Children(node.NodeId).Where(IsDocument))];
 
     private IEnumerable<NodeSnapshot> TreeOrder()
     {
@@ -569,7 +740,7 @@ public sealed class UniverseModel
     {
         foreach (var type in Structure.ReferenceTypes.Where(t => !t.IsArchived))
         {
-            if (Structure.ReferenceRules.Any(r => r.ReferenceTypeId == type.Id && r.TargetNodeTypeId is null
+            if (LiveReferenceRules.Any(r => r.ReferenceTypeId == type.Id && r.TargetNodeTypeId is null
                 && (r.SourceNodeTypeId is null || r.SourceNodeTypeId == document.NodeTypeId)))
             {
                 return type;
@@ -651,11 +822,14 @@ public enum DropPosition
     After,
 }
 
+/// <summary>A node the views no longer show (<see cref="UniverseModel.RemovedNodes"/>): its depth below the removed node it hangs from, and whether its own type was removed.</summary>
+public sealed record RemovedNode(NodeSnapshot Node, int Depth, bool TypeRemoved);
+
 /// <summary>A kind of link a node can have (F-24): a reference type, its direction from the node, and the types at the other end.</summary>
 public sealed record LinkKind(ReferenceTypeInfo ReferenceType, bool IsForward, IReadOnlyList<NodeTypeInfo> OtherTypes)
 {
     /// <summary>Identifies the kind across model reloads (the record itself holds a list, so it compares by reference).</summary>
-    public string Key => $"{ReferenceType.Id:N}:{(IsForward ? "out" : "in")}";
+    public string Key => $"{ReferenceType.Id:N}:{(!ReferenceType.IsDirectional ? "both" : IsForward ? "out" : "in")}";
 
     /// <summary>"Appears in" from a person; "Features" from a book.</summary>
     public string Label

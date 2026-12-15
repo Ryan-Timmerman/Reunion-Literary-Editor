@@ -31,6 +31,19 @@ public enum ChildOrdering
     Manual = 0,
     /// <summary>By name; sort keys are ignored.</summary>
     Alphabetical = 1,
+    /// <summary>By the child's start date (earliest first, undated last, then by name); the child type must have dates.</summary>
+    ByDate = 2,
+}
+
+/// <summary>Whether nodes of a type carry dates (<c>NodeTypes.DateMode</c>): ISO 8601 text, see <c>PartialDate</c>.</summary>
+public enum NodeDateMode
+{
+    /// <summary>No dates.</summary>
+    None = 0,
+    /// <summary>A start only: a point in time (a battle, a birth).</summary>
+    Point = 1,
+    /// <summary>A start and an optional end (a reign, a war).</summary>
+    Period = 2,
 }
 
 /// <summary>How children of a type appear under their parent (<c>NodeTypeChildRules.ChildDisplay</c>).</summary>

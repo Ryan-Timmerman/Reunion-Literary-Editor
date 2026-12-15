@@ -32,6 +32,22 @@ public class PostgresReunionDbContext(DbContextOptions<PostgresReunionDbContext>
         await Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({name}, 0))", ct).ConfigureAwait(false);
     }
 
+    /// <summary>Counts in the <c>reunion_structure_usage</c> function, which checks for itself that the caller administers the server (A.11).</summary>
+    protected override async Task<StructureUsage> ReadStructureUsageAsync(Guid universeId, CancellationToken ct)
+    {
+        var rows = await Database.SqlQuery<UsageRow>($"SELECT out_kind AS \"Kind\", out_id AS \"Id\", out_count AS \"Count\" FROM reunion_structure_usage({universeId})")
+            .ToListAsync(ct).ConfigureAwait(false);
+        Dictionary<Guid, int> Of(string kind) => rows.Where(r => r.Kind == kind).ToDictionary(r => r.Id, r => r.Count);
+        return new StructureUsage(Of("nodes"), Of("liveNodes"), Of("topLevel"), Of("links"), Of("liveLinks"));
+    }
+
+    private sealed class UsageRow
+    {
+        public string Kind { get; set; } = "";
+        public Guid Id { get; set; }
+        public int Count { get; set; }
+    }
+
     /// <summary>Deletes a universe in the <c>reunion_delete_universe</c> function, which checks for itself that the caller administers the server (A.11).</summary>
     protected override async Task<bool> TryDeleteUniverseRowsAsync(
         Guid universeId, string filterKey, string viewKey, string selectionPrefix, string lastUniverseKey, CancellationToken ct)

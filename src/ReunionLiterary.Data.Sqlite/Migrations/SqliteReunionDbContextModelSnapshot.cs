@@ -15,7 +15,7 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215044014_SearchIndexVersion";
+    public override string LastMigrationId => "20261215170703_NodeDates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -192,6 +192,10 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CreatedBy")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("EndText")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<Guid?>("EndedBy")
                     .HasColumnType("TEXT");
 
@@ -199,6 +203,10 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<Guid>("SourceNodeId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("StartText")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<Guid>("TargetNodeId")
@@ -233,7 +241,6 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UniverseId", "ValidTo");
 
                 b.HasIndex("SourceNodeId", "TargetNodeId", "ReferenceTypeId")
-                    .IsUnique()
                     .HasDatabaseName("IX_NodeReferences_Source_Target_Type_Current")
                     .HasFilter("\"ValidTo\" IS NULL");
 
@@ -252,6 +259,10 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("EditedBy")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("EndText")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("INTEGER");
 
@@ -266,6 +277,10 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Sort")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("StartText")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
@@ -321,6 +336,9 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ColorHex")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<int>("DateMode")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("DefaultNewName")
                     .IsRequired()
@@ -419,6 +437,9 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Icon")
                     .HasColumnType("TEXT");
 
+                b.Property<bool>("IsArchived")
+                    .HasColumnType("INTEGER");
+
                 b.Property<int?>("MaxChildren")
                     .HasColumnType("INTEGER");
 
@@ -461,6 +482,12 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsArchived")
                     .HasColumnType("INTEGER");
 
+                b.Property<bool>("IsDirectional")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsTimed")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("Key")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -495,6 +522,9 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("IsArchived")
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("ReferenceTypeId")
                     .HasColumnType("TEXT");
@@ -593,6 +623,9 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<int>("SearchIndexVersion")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("StructureVersion")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("Id");

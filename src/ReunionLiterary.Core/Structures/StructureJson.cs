@@ -39,6 +39,8 @@ public static class StructureJson
         options.Converters.Add(new JsonStringEnumConverter<ViewKind>(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         options.Converters.Add(new JsonStringEnumConverter<ManuscriptRole>(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         options.Converters.Add(new JsonStringEnumConverter<ChildOrdering>(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
+        // Written as text like the other enums; a number, which templates saved before this was added hold, is still read.
+        options.Converters.Add(new JsonStringEnumConverter<NodeDateMode>(JsonNamingPolicy.CamelCase, allowIntegerValues: true));
         options.Converters.Add(new JsonStringEnumConverter<ChildDisplay>(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         options.Converters.Add(new JsonStringEnumConverter<Tags.TagShape>(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         options.MakeReadOnly();

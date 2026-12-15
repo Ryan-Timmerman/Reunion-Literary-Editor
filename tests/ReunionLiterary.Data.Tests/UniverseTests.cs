@@ -197,7 +197,7 @@ public abstract class UniverseTests(IDatabaseProvider provider) : DataTestBase(p
 
         Assert.Equal(1, await H.Templates.RefreshBuiltInsAsync());
         var templates = await H.Templates.ListAsync();
-        Assert.Equal(2, templates.Count);
+        Assert.Equal(BuiltInTemplates.All.Count, templates.Count);
         Assert.Contains(templates, t => t.Id == BuiltInTemplates.BlankId && t.Name == BuiltInTemplates.Blank.Name);
     }
 }

@@ -13,10 +13,12 @@ public static class BuiltInTemplates
 {
     public const string TrwEdit3ClassicKey = "trwedit3Classic";
     public const string BlankKey = "blank";
+    public const string HistoryKey = "history";
 
     // Never change these: stored template rows are matched by them.
     public static readonly Guid TrwEdit3ClassicId = new("0193f0a0-0000-7000-8000-000000000001");
     public static readonly Guid BlankId = new("0193f0a0-0000-7000-8000-000000000002");
+    public static readonly Guid HistoryId = new("0193f0a0-0000-7000-8000-000000000003");
 
     private static readonly Lazy<IReadOnlyList<BuiltInTemplate>> s_all = new(LoadAll);
 
@@ -25,6 +27,9 @@ public static class BuiltInTemplates
 
     /// <summary>Blank: a starting point for building a structure in Advanced settings.</summary>
     public static BuiltInTemplate Blank => Get(BlankKey);
+
+    /// <summary>History and Politics: people, factions and places, and a dated timeline of campaigns and events.</summary>
+    public static BuiltInTemplate History => Get(HistoryKey);
 
     public static IReadOnlyList<BuiltInTemplate> All => s_all.Value;
 
@@ -35,6 +40,7 @@ public static class BuiltInTemplates
     [
         Load(TrwEdit3ClassicId, TrwEdit3ClassicKey),
         Load(BlankId, BlankKey),
+        Load(HistoryId, HistoryKey),
     ];
 
     private static BuiltInTemplate Load(Guid id, string key)

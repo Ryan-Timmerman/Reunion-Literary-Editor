@@ -460,15 +460,15 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
                 .Select(t => new NodeTypeInfo(
                     t.Id, t.Key, t.SystemKey, t.IsSystem, t.Name, t.PluralName, t.DefaultNewName, t.HasDocument, t.ViewId, t.SortOrder,
                     t.ColorHex, t.Icon, new Tag((TagShape)t.DefaultTagShape, t.DefaultTagFill, t.DefaultTagStroke, t.DefaultTagBackground),
-                    t.ManuscriptRole, t.IsArchived))],
+                    t.ManuscriptRole, t.IsArchived, t.DateMode))],
             [.. rows.ChildRules.OrderBy(r => r.Id)
                 .Select(r => new ChildRuleInfo(
                     r.Id, r.ParentNodeTypeId, r.ChildNodeTypeId, r.MinChildren, r.MaxChildren, r.AutoCreate, r.ChildrenOrdering,
-                    r.ChildDisplay, r.CreateLabel, r.ColorHex, r.Icon))],
+                    r.ChildDisplay, r.CreateLabel, r.ColorHex, r.Icon, r.IsArchived))],
             [.. rows.ReferenceTypes.OrderBy(t => t.Key, StringComparer.Ordinal)
-                .Select(t => new ReferenceTypeInfo(t.Id, t.Key, t.SystemKey, t.Name, t.ForwardLabel, t.ReverseLabel, t.ColorHex, t.Icon, t.IsArchived))],
+                .Select(t => new ReferenceTypeInfo(t.Id, t.Key, t.SystemKey, t.Name, t.ForwardLabel, t.ReverseLabel, t.ColorHex, t.Icon, t.IsArchived, t.IsDirectional, t.IsTimed))],
             [.. rows.ReferenceRules.OrderBy(r => r.Id)
-                .Select(r => new ReferenceRuleInfo(r.Id, r.ReferenceTypeId, r.SourceNodeTypeId, r.TargetNodeTypeId))]);
+                .Select(r => new ReferenceRuleInfo(r.Id, r.ReferenceTypeId, r.SourceNodeTypeId, r.TargetNodeTypeId, r.IsArchived))]);
     }
 
     private async Task SetArchivedAsync(Guid universeId, bool archive, CancellationToken ct)

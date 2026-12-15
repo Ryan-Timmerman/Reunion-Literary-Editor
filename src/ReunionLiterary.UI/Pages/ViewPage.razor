@@ -282,7 +282,7 @@ else
     // ---- Selection and navigation ----
 
     /// <summary>Whether a node is shown in this view (so the URL may select it here).</summary>
-    private bool BelongsHere(NodeSnapshot node) => node.NodeId != _model!.Root.NodeId && _model.ViewOf(node)?.Id == _view!.Id;
+    private bool BelongsHere(NodeSnapshot node) => node.NodeId != _model!.Root.NodeId && !_model.IsInRemoved(node) && _model.ViewOf(node)?.Id == _view!.Id;
 
     private string? TypeKeyFor(NodeSnapshot node) =>
         _view!.Kind == ViewKind.TabbedLists ? _model!.TypeOf(node).Key : null;
@@ -509,6 +509,7 @@ else
         }
 
         var node = _editor.Node!;
+        _editor.DateMode = _model!.TypeOf(node).DateMode;
         var edit = _editor.ToEdit();
         try
         {

@@ -1,0 +1,490 @@
+@* The structure editor (F-110.3, F-111): views, node types, child rules, reference types and rules, and the tag colors of one
+   UniverseStructure. It draws a StructureDraft and changes it through the draft's own methods, which keep keys unique and rules
+   pointing at parts that exist; the A.12 check runs on every change and its problems are listed, so what shows no problem can
+   be saved. Hosts: the template page now, Advanced settings and the admin page for an existing universe next. *@
+
+<div class="rl-structure">
+    @if (Issues.Count > 0)
+    {
+        <section class="rl-panel rl-issues" aria-label="Problems">
+            @if (Issues.Any(i => i.Severity == IssueSeverity.Error))
+            {
+                <p class="rl-error">This structure can't be saved yet:</p>
+                <ul>
+                    @foreach (var issue in Issues.Where(i => i.Severity == IssueSeverity.Error))
+                    {
+                        <li class="rl-error">@issue.Message</li>
+                    }
+                </ul>
+            }
+
+            @if (Issues.Any(i => i.Severity == IssueSeverity.Warning))
+            {
+                <p class="rl-hint">Worth a look:</p>
+                <ul>
+                    @foreach (var issue in Issues.Where(i => i.Severity == IssueSeverity.Warning))
+                    {
+                        <li class="rl-hint">@issue.Message</li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+
+    <nav class="rl-subtab-list" role="tablist">
+        @foreach (var (key, text) in Tabs)
+        {
+            <button type="button" role="tab" class="rl-subtab @(_tab == key ? "active" : "")" @onclick="() => _tab = key">@text</button>
+        }
+    </nav>
+
+    <fieldset class="rl-fieldset" disabled="@ReadOnly">
+        @if (_tab == "views")
+        {
+            <p class="rl-hint">Each view is one tab of the universe. A <b>tree</b> shows a hierarchy you can rearrange, <b>tabbed lists</b> gives each type its own sub-tab, and a <b>list</b> shows one flat grid.</p>
+            @foreach (var view in Draft.Views)
+            {
+                <div class="rl-struct-card" data-view="@view.Key">
+                    <div class="rl-struct-fields">
+                        <label>Name <input class="rl-select" aria-label="View name" value="@view.Name" @onchange="e => Set(() => view.Name = Text(e))" /></label>
+                        <label>
+                            Kind
+                            <select class="rl-select" aria-label="View kind" @onchange="e => Set(() => view.Kind = Enum.Parse<ViewKind>(Text(e)))">
+                                @foreach (var kind in Enum.GetValues<ViewKind>())
+                                {
+                                    <option value="@kind" selected="@(view.Kind == kind)">@KindText(kind)</option>
+                                }
+                            </select>
+                        </label>
+                        <label>
+                            Filter by
+                            <select class="rl-select" aria-label="Filter by reference type" @onchange="e => Set(() => view.FilterReferenceTypeKey = NullIfEmpty(Text(e)))">
+                                <option value="" selected="@(view.FilterReferenceTypeKey is null)">No filter</option>
+                                @foreach (var reference in Draft.ReferenceTypes)
+                                {
+                                    <option value="@reference.Key" selected="@(view.FilterReferenceTypeKey == reference.Key)">@reference.Name</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                    <p class="rl-hint">
+                        @if (Draft.Types.Where(t => t.ViewKey == view.Key).ToList() is { Count: > 0 } here)
+                        {
+                            <text>Shows: @string.Join(", ", here.Select(t => t.PluralName))</text>
+                        }
+                        else
+                        {
+                            <text>No type is shown in this view yet. Choose it on a type's “Appears in” list.</text>
+                        }
+                    </p>
+                    <div class="rl-row-actions">
+                        <RadzenButton Icon="arrow_upward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" title="Move earlier" Click="() => Set(() => Draft.MoveView(view, -1))" />
+                        <RadzenButton Icon="arrow_downward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" title="Move later" Click="() => Set(() => Draft.MoveView(view, 1))" />
+                        <ConfirmButton Text="Remove" Size="ButtonSize.Small" OnConfirm="() => Set(() => Draft.RemoveView(view))" />
+                    </div>
+                </div>
+            }
+
+            <div class="rl-struct-add">
+                <input class="rl-select" aria-label="New view name" placeholder="New view, e.g. Family Timeline" @bind="_newView" @bind:event="oninput" />
+                <RadzenButton Text="Add view" Icon="add" Click="AddView" Disabled="string.IsNullOrWhiteSpace(_newView)" ButtonStyle="ButtonStyle.Light" />
+            </div>
+        }
+        else if (_tab == "types")
+        {
+            <p class="rl-hint">A node type is a kind of thing in the universe: a Person, an Event. The first type is the universe itself, which every structure has.</p>
+            @foreach (var type in Draft.Types)
+            {
+                <div class="rl-struct-card" data-type="@type.Key">
+                    <h3>@(type.Name.Length == 0 ? "(no name)" : type.Name)@if (type.IsSystem) { <span class="rl-badge">system</span> }</h3>
+                    <div class="rl-struct-fields">
+                        <label>Name <input class="rl-select" aria-label="Type name" value="@type.Name" @onchange="e => Set(() => type.Name = Text(e))" /></label>
+                        <label>Plural <input class="rl-select" aria-label="Plural name" value="@type.PluralName" @onchange="e => Set(() => type.PluralName = Text(e))" /></label>
+                        @if (!type.IsRoot)
+                        {
+                            <label>New one is called <input class="rl-select" aria-label="Name of a new one" value="@type.DefaultNewName" @onchange="e => Set(() => type.DefaultNewName = Text(e))" /></label>
+                            <label>
+                                Appears in
+                                <select class="rl-select" aria-label="Appears in view" @onchange="e => Set(() => Draft.SetView(type, NullIfEmpty(Text(e))))">
+                                    <option value="" selected="@(type.ViewKey is null)">Only inside other types</option>
+                                    @foreach (var view in Draft.Views)
+                                    {
+                                        <option value="@view.Key" selected="@(type.ViewKey == view.Key)">@view.Name</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>Color <input type="color" class="rl-color" aria-label="Type color" value="@ColorInput(type.ColorHex)" @onchange="e => Set(() => type.ColorHex = Text(e).ToUpperInvariant())" /></label>
+                            <label>
+                                Default tag
+                                <span class="rl-struct-tag">
+                                    <select class="rl-select" aria-label="Tag shape" @onchange="e => Set(() => type.Shape = Enum.Parse<TagShape>(Text(e)))">
+                                        @foreach (var shape in TagShapes.All)
+                                        {
+                                            <option value="@shape" selected="@(type.Shape == shape)">@TagShapes.Name(shape)</option>
+                                        }
+                                    </select>
+                                    <select class="rl-select" aria-label="Tag fill color" title="Fill" @onchange="e => Set(() => type.Fill = int.Parse(Text(e), CultureInfo.InvariantCulture))">
+                                        @for (var slot = 0; slot < Draft.TagPalette.Count; slot++)
+                                        {
+                                            <option value="@slot" selected="@(type.Fill == slot)">Fill @slot</option>
+                                        }
+                                    </select>
+                                    <select class="rl-select" aria-label="Tag outline color" title="Outline" @onchange="e => Set(() => type.Stroke = int.Parse(Text(e), CultureInfo.InvariantCulture))">
+                                        @for (var slot = 0; slot < Draft.TagPalette.Count; slot++)
+                                        {
+                                            <option value="@slot" selected="@(type.Stroke == slot)">Outline @slot</option>
+                                        }
+                                    </select>
+                                </span>
+                            </label>
+                            <label class="rl-struct-check">
+                                <input type="checkbox" checked="@type.HasDocument" @onchange="e => Set(() => type.HasDocument = (bool)e.Value!)" />
+                                Has a document (rich text)
+                            </label>
+                            <label>
+                                Dates
+                                <select class="rl-select" aria-label="Dates" @onchange="e => Set(() => type.DateMode = Enum.Parse<NodeDateMode>(Text(e)))">
+                                    <option value="@NodeDateMode.None" selected="@(type.DateMode == NodeDateMode.None)">None</option>
+                                    <option value="@NodeDateMode.Point" selected="@(type.DateMode == NodeDateMode.Point)">A date</option>
+                                    <option value="@NodeDateMode.Period" selected="@(type.DateMode == NodeDateMode.Period)">A start and an end</option>
+                                </select>
+                            </label>
+                            <label>
+                                In a manuscript
+                                <select class="rl-select" aria-label="Manuscript role" @onchange="e => Set(() => type.ManuscriptRole = Enum.Parse<ManuscriptRole>(Text(e)))">
+                                    @foreach (var role in Enum.GetValues<ManuscriptRole>())
+                                    {
+                                        <option value="@role" selected="@(type.ManuscriptRole == role)">@RoleText(role)</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                    </div>
+                    @if (!type.IsRoot)
+                    {
+                        <div class="rl-row-actions">
+                            <RadzenButton Icon="arrow_upward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" title="Move earlier" Click="() => Set(() => Draft.MoveType(type, -1))" />
+                            <RadzenButton Icon="arrow_downward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" title="Move later" Click="() => Set(() => Draft.MoveType(type, 1))" />
+                            @if (StructureDraft.CanRemove(type))
+                            {
+                                <ConfirmButton Text="Remove" Size="ButtonSize.Small" OnConfirm="() => Set(() => Draft.RemoveType(type))" />
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            <div class="rl-struct-add">
+                <input class="rl-select" aria-label="New type name" placeholder="New type, e.g. Person" @bind="_newType" @bind:event="oninput" />
+                <select class="rl-select" aria-label="New type appears in" @bind="_newTypeView">
+                    <option value="">Only inside other types</option>
+                    @foreach (var view in Draft.Views)
+                    {
+                        <option value="@view.Key">Appears in @view.Name</option>
+                    }
+                </select>
+                <label class="rl-struct-check"><input type="checkbox" @bind="_newTypeDocument" /> Has a document</label>
+                <RadzenButton Text="Add type" Icon="add" Click="AddType" Disabled="string.IsNullOrWhiteSpace(_newType)" ButtonStyle="ButtonStyle.Light" />
+            </div>
+        }
+        else if (_tab == "rules")
+        {
+            <p class="rl-hint">A rule lets one type sit under another. A type that appears in a view also needs a rule under the universe. “Nested” children show in the tree under their parent; “documents panel” and “edit button” children open from their parent's side panel.</p>
+            @foreach (var parent in Draft.Types)
+            {
+                var rules = Draft.ChildRules.Where(r => r.ParentKey == parent.Key).ToList();
+                if (rules.Count == 0)
+                {
+                    continue;
+                }
+
+                <div class="rl-struct-card" data-parent="@parent.Key">
+                    <h3>Under @parent.Name</h3>
+                    @foreach (var rule in rules)
+                    {
+                        var child = Draft.Type(rule.ChildKey);
+                        <div class="rl-struct-rule" data-rule="@rule.ParentKey>@rule.ChildKey">
+                            <b>@(child?.Name ?? rule.ChildKey)</b>
+                            <label>
+                                Shown as
+                                <select class="rl-select" aria-label="How children are shown" @onchange="e => Set(() => StructureDraft.SetDisplay(rule, Enum.Parse<ChildDisplay>(Text(e))))">
+                                    @foreach (var display in Enum.GetValues<ChildDisplay>())
+                                    {
+                                        <option value="@display" selected="@(rule.ChildDisplay == display)">@DisplayText(display)</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>
+                                Order
+                                <select class="rl-select" aria-label="Order" @onchange="e => Set(() => rule.Ordering = Enum.Parse<ChildOrdering>(Text(e)))">
+                                    <option value="@ChildOrdering.Manual" selected="@(rule.Ordering == ChildOrdering.Manual)">As arranged</option>
+                                    <option value="@ChildOrdering.Alphabetical" selected="@(rule.Ordering == ChildOrdering.Alphabetical)">By name</option>
+                                    @if (rule.Ordering == ChildOrdering.ByDate || ChildHasDates(rule))
+                                    {
+                                        <option value="@ChildOrdering.ByDate" selected="@(rule.Ordering == ChildOrdering.ByDate)">By date</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>At least <input type="number" min="0" class="rl-select rl-number" aria-label="Minimum" value="@rule.Min" @onchange="e => Set(() => rule.Min = Number(e) ?? 0)" /></label>
+                            <label>At most <input type="number" min="1" class="rl-select rl-number" aria-label="Maximum" placeholder="any" value="@rule.Max" @onchange="e => Set(() => rule.Max = Number(e))" /></label>
+                            <label class="rl-struct-check"><input type="checkbox" checked="@rule.AutoCreate" @onchange="e => Set(() => rule.AutoCreate = (bool)e.Value!)" /> Create the minimum automatically</label>
+                            <label>Button text <input class="rl-select" aria-label="Create button text" placeholder="default" value="@rule.CreateLabel" @onchange="e => Set(() => rule.CreateLabel = NullIfEmpty(Text(e)))" /></label>
+                            <ConfirmButton Text="Remove rule" Size="ButtonSize.Small" OnConfirm="() => Set(() => Draft.RemoveChildRule(rule))" />
+                        </div>
+                    }
+                </div>
+            }
+
+            <div class="rl-struct-add">
+                <select class="rl-select" aria-label="Parent type" @bind="_ruleParent">
+                    <option value="">Under…</option>
+                    @foreach (var type in Draft.Types)
+                    {
+                        <option value="@type.Key">@type.Name</option>
+                    }
+                </select>
+                <select class="rl-select" aria-label="Child type" @bind="_ruleChild">
+                    <option value="">can hold…</option>
+                    @foreach (var type in Draft.Types.Where(t => !t.IsRoot))
+                    {
+                        <option value="@type.Key">@type.Name</option>
+                    }
+                </select>
+                <select class="rl-select" aria-label="Shown as" @bind="_ruleDisplay">
+                    @foreach (var display in Enum.GetValues<ChildDisplay>())
+                    {
+                        <option value="@display">@DisplayText(display)</option>
+                    }
+                </select>
+                <RadzenButton Text="Add rule" Icon="add" Click="AddRule" Disabled="_ruleParent.Length == 0 || _ruleChild.Length == 0" ButtonStyle="ButtonStyle.Light" />
+            </div>
+            @if (_ruleMessage is not null)
+            {
+                <p class="rl-error">@_ruleMessage</p>
+            }
+        }
+        else if (_tab == "references")
+        {
+            <p class="rl-hint">A reference type links one node to another, such as an Event that involves a Person. Each has a label for each end, and rules for which types it may join (none means any).</p>
+            @foreach (var reference in Draft.ReferenceTypes)
+            {
+                <div class="rl-struct-card" data-reference="@reference.Key">
+                    <div class="rl-struct-fields">
+                        <label>Name <input class="rl-select" aria-label="Reference name" value="@reference.Name" @onchange="e => Set(() => reference.Name = Text(e))" /></label>
+                        <label>Direction
+                            <select class="rl-select" aria-label="Direction" value="@DirectionValue(reference)"
+                                    @onchange="e => Set(() => Draft.SetDirectional(reference, IsOneWay(Text(e))))">
+                                <option value="one">One way (parent of / child of)</option>
+                                <option value="both">Both ways (married to)</option>
+                            </select>
+                        </label>
+                        <label>Lasts
+                            <select class="rl-select" aria-label="Lasts" value="@LastsValue(reference)"
+                                    @onchange="e => Set(() => reference.IsTimed = Text(e) == PeriodValue)">
+                                <option value="always">Always (child of)</option>
+                                <option value="period">For a period (married 1955–1980)</option>
+                            </select>
+                        </label>
+                        <label>@ForwardCaption(reference) <input class="rl-select" aria-label="Forward label" value="@reference.ForwardLabel" @onchange="e => Set(() => StructureDraft.SetForwardLabel(reference, Text(e)))" /></label>
+                        @if (reference.IsDirectional)
+                        {
+                            <label>To side reads <input class="rl-select" aria-label="Reverse label" value="@reference.ReverseLabel" @onchange="e => Set(() => reference.ReverseLabel = Text(e))" /></label>
+                        }
+                    </div>
+                    <ul class="rl-struct-list">
+                        @foreach (var rule in Draft.ReferenceRules.Where(r => r.ReferenceTypeKey == reference.Key).ToList())
+                        {
+                            <li>
+                                @(Draft.Type(rule.SourceTypeKey)?.Name ?? "Any type") <span class="rl-hint">@RuleLabel(reference)</span> @(Draft.Type(rule.TargetTypeKey)?.Name ?? "any type")
+                                <ConfirmButton Text="Remove" Size="ButtonSize.ExtraSmall" OnConfirm="() => Set(() => Draft.RemoveReferenceRule(rule))" />
+                            </li>
+                        }
+                    </ul>
+                    <div class="rl-struct-add">
+                        <select class="rl-select" aria-label="From type" @onchange="e => _referenceFrom[reference.Key] = Text(e)">
+                            <option value="">Any type</option>
+                            @foreach (var type in Draft.Types)
+                            {
+                                <option value="@type.Key">@type.Name</option>
+                            }
+                        </select>
+                        <span>@Arrow(reference)</span>
+                        <select class="rl-select" aria-label="To type" @onchange="e => _referenceTo[reference.Key] = Text(e)">
+                            <option value="">Any type</option>
+                            @foreach (var type in Draft.Types)
+                            {
+                                <option value="@type.Key">@type.Name</option>
+                            }
+                        </select>
+                        <RadzenButton Text="Allow" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="() => AddReferenceRule(reference)" />
+                        <ConfirmButton Text="Remove reference type" Size="ButtonSize.Small" OnConfirm="() => Set(() => Draft.RemoveReferenceType(reference))" />
+                    </div>
+                </div>
+            }
+
+            <div class="rl-struct-add">
+                <input class="rl-select" aria-label="New reference name" placeholder="New reference type, e.g. Involves" @bind="_newReference" @bind:event="oninput" />
+                <input class="rl-select" aria-label="New forward label" placeholder="reads, e.g. involves" @bind="_newForward" @bind:event="oninput" />
+                <select class="rl-select" aria-label="New direction" @bind="_newDirection">
+                    <option value="one">One way</option>
+                    <option value="both">Both ways</option>
+                </select>
+                <select class="rl-select" aria-label="New lasts" @bind="_newLasts">
+                    <option value="always">Always</option>
+                    <option value="period">For a period</option>
+                </select>
+                @if (IsOneWay(_newDirection))
+                {
+                    <input class="rl-select" aria-label="New reverse label" placeholder="reads, e.g. involved in" @bind="_newReverse" @bind:event="oninput" />
+                }
+                <RadzenButton Text="Add reference type" Icon="add" Click="AddReference" ButtonStyle="ButtonStyle.Light"
+                              Disabled="string.IsNullOrWhiteSpace(_newReference) || string.IsNullOrWhiteSpace(_newForward) || (IsOneWay(_newDirection) && string.IsNullOrWhiteSpace(_newReverse))" />
+            </div>
+        }
+        else
+        {
+            <p class="rl-hint">The ten colors tags are drawn with. Color 0 as a background means “no highlight”. This only sets the colors a new universe starts with.</p>
+            <div class="rl-palette">
+                @for (var slot = 0; slot < Draft.TagPalette.Count; slot++)
+                {
+                    var index = slot;
+                    <div class="rl-palette-slot">
+                        <span class="rl-palette-number">@index</span>
+                        <input type="color" value="@ColorInput(Draft.TagPalette[index])" aria-label="@($"Color {index}")"
+                               @onchange="e => Set(() => Draft.TagPalette[index] = Text(e).ToUpperInvariant())" />
+                    </div>
+                }
+            </div>
+        }
+    </fieldset>
+</div>
+
+@code {
+    private static readonly (string Key, string Text)[] Tabs =
+        [("views", "Views"), ("types", "Types"), ("rules", "What goes where"), ("references", "References"), ("colors", "Tag colors")];
+
+    private string _tab = "views";
+    private string _newView = "";
+    private string _newType = "";
+    private string _newTypeView = "";
+    private bool _newTypeDocument;
+    private string _ruleParent = "";
+    private string _ruleChild = "";
+    private ChildDisplay _ruleDisplay = ChildDisplay.Nested;
+    private string? _ruleMessage;
+    private string _newReference = "";
+    private string _newForward = "";
+    private string _newReverse = "";
+    private const string OneWayValue = "one";
+    private const string PeriodValue = "period";
+    private string _newDirection = OneWayValue;
+    private string _newLasts = "always";
+
+    private static bool IsOneWay(string value) => value == OneWayValue;
+
+    private static string DirectionValue(ReferenceTypeDraft type) => type.IsDirectional ? OneWayValue : "both";
+
+    private static string LastsValue(ReferenceTypeDraft type) => type.IsTimed ? PeriodValue : "always";
+
+    private static string Arrow(ReferenceTypeDraft type) => type.IsDirectional ? "→" : "↔";
+
+    private static string RuleLabel(ReferenceTypeDraft type) => type.IsDirectional ? type.ForwardLabel : "↔ " + type.ForwardLabel;
+
+    private static string ForwardCaption(ReferenceTypeDraft type) => type.IsDirectional ? "From side reads" : "Reads";
+    private readonly Dictionary<string, string> _referenceFrom = [];
+    private readonly Dictionary<string, string> _referenceTo = [];
+
+    [Parameter, EditorRequired] public StructureDraft Draft { get; set; } = default!;
+
+    /// <summary>Raised after every change, so the host can mark its page as having unsaved changes.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    /// <summary>Shows the structure without letting it be changed (a built-in template, F-111.4).</summary>
+    [Parameter] public bool ReadOnly { get; set; }
+
+    private IReadOnlyList<StructureIssue> Issues => Draft.Validate().Issues;
+
+    private void Set(Action change)
+    {
+        change();
+        _ = OnChanged.InvokeAsync();
+    }
+
+    private void AddView()
+    {
+        Set(() => Draft.AddView(_newView));
+        _newView = "";
+    }
+
+    private void AddType()
+    {
+        Set(() => Draft.AddType(_newType, NullIfEmpty(_newTypeView), _newTypeDocument));
+        _newType = "";
+        _newTypeView = "";
+        _newTypeDocument = false;
+    }
+
+    private void AddRule()
+    {
+        _ruleMessage = null;
+        if (Draft.ChildRules.Any(r => r.ParentKey == _ruleParent && r.ChildKey == _ruleChild))
+        {
+            _ruleMessage = "That rule already exists.";
+            return;
+        }
+
+        Set(() => Draft.AddChildRule(_ruleParent, _ruleChild, _ruleDisplay));
+    }
+
+    private void AddReference()
+    {
+        Set(() => Draft.AddReferenceType(_newReference, _newForward, _newReverse, IsOneWay(_newDirection), _newLasts == PeriodValue));
+        _newReference = _newForward = _newReverse = "";
+        _newDirection = OneWayValue;
+        _newLasts = "always";
+    }
+
+    private void AddReferenceRule(ReferenceTypeDraft reference) =>
+        Set(() => Draft.AddReferenceRule(
+            reference.Key,
+            NullIfEmpty(_referenceFrom.GetValueOrDefault(reference.Key)),
+            NullIfEmpty(_referenceTo.GetValueOrDefault(reference.Key))));
+
+    private bool ChildHasDates(ChildRuleDraft rule) => Draft.Types.Any(t => t.Key == rule.ChildKey && t.DateMode != NodeDateMode.None);
+
+    private static string Text(ChangeEventArgs e) => e.Value as string ?? "";
+
+    private static string? NullIfEmpty(string? text) => string.IsNullOrWhiteSpace(text) ? null : text;
+
+    private static int? Number(ChangeEventArgs e) => int.TryParse(Text(e), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
+
+    // <input type="color"> takes only #rrggbb, so an #AARRGGBB color shows without its alpha.
+    private static string ColorInput(string? stored) => string.IsNullOrEmpty(stored) ? "#808080" : CssColors.ToCss(stored, 0xFF).ToLowerInvariant();
+
+    private static string KindText(ViewKind kind) => kind switch
+    {
+        ViewKind.Tree => "Tree",
+        ViewKind.TabbedLists => "Tabbed lists",
+        ViewKind.List => "List",
+        _ => kind.ToString(),
+    };
+
+    private static string RoleText(ManuscriptRole role) => role switch
+    {
+        ManuscriptRole.None => "Not part of one",
+        ManuscriptRole.Manuscript => "The manuscript itself",
+        ManuscriptRole.Chapter => "A chapter (new page)",
+        ManuscriptRole.Section => "A section (separated by #)",
+        ManuscriptRole.Text => "Text (contributes its document)",
+        _ => role.ToString(),
+    };
+
+    private static string DisplayText(ChildDisplay display) => display switch
+    {
+        ChildDisplay.Nested => "Nested in the tree",
+        ChildDisplay.DocumentsPanel => "In the documents panel",
+        ChildDisplay.EditButton => "Edit button (one document)",
+        ChildDisplay.Hidden => "Hidden",
+        _ => display.ToString(),
+    };
+}

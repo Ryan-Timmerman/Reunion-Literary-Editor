@@ -1,0 +1,95 @@
+@* A date as far as it is known (F-24 timed links): year, then month, then day, then time, each waiting for the one before.
+   It holds and gives ISO 8601 text (PartialDate); the rules are in DateEntry. It shows as plain text, with a pencil that
+   opens the controls (the space-consuming part), and Done closes them again. *@
+
+@if (!_open)
+{
+    <span class="rl-date-summary" data-date="@Label">
+        <span class="rl-date-label">@Label</span>
+        @if (Value.Length == 0)
+        {
+            <span class="rl-hint rl-date-text">not set</span>
+        }
+        else
+        {
+            <span class="rl-date-text">@Value</span>
+        }
+        @if (!Disabled)
+        {
+            <button type="button" class="rl-link-button rl-date-edit" aria-label="@("Edit " + Label)" title="@("Edit " + Label)" @onclick="() => _open = true">✎</button>
+        }
+    </span>
+}
+else
+{
+<span class="rl-date-input" role="group" aria-label="@Label">
+    <input type="number" class="rl-select rl-date-year" aria-label="@AriaYear" placeholder="Year" min="1" max="9999"
+           value="@_entry.Year" disabled="@Disabled" @onchange="e => ChangeAsync(() => _entry.Year = Str(e))" />
+    <select class="rl-select" aria-label="@AriaMonth" disabled="@(Disabled || !_entry.CanPickMonth)"
+            @onchange="e => ChangeAsync(() => _entry.Month = Number(e))">
+        <option value="0" selected="@(_entry.Month == 0)">Month</option>
+        @for (var month = 1; month <= 12; month++)
+        {
+            var m = month;
+            <option value="@m" selected="@(_entry.Month == m)">@MonthName(m)</option>
+        }
+    </select>
+    <select class="rl-select" aria-label="@AriaDay" disabled="@(Disabled || !_entry.CanPickDay)"
+            @onchange="e => ChangeAsync(() => _entry.Day = Number(e))">
+        <option value="0" selected="@(_entry.Day == 0)">Day</option>
+        @for (var day = 1; day <= _entry.DaysInMonth; day++)
+        {
+            var d = day;
+            <option value="@d" selected="@(_entry.Day == d)">@d</option>
+        }
+    </select>
+    <input type="time" class="rl-select rl-date-time" aria-label="@AriaTime" value="@_entry.Time"
+           disabled="@(Disabled || !_entry.CanPickTime)" @onchange="e => ChangeAsync(() => _entry.Time = Str(e))" />
+    <button type="button" class="rl-link-button rl-date-done" aria-label="@("Done with " + Label)" @onclick="() => _open = false">Done</button>
+</span>
+}
+
+@code {
+    private DateEntry _entry = new();
+    private bool _open;
+
+    /// <summary>Names the controls for assistive technology and tests: "Start" gives "Start year", "Start month", …</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>The ISO 8601 text, or "" for unknown.</summary>
+    [Parameter] public string Value { get; set; } = "";
+
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        // Take the value from outside unless it is what the controls already make (a half-typed year makes "").
+        if (Value != _entry.ToText())
+        {
+            _entry = DateEntry.From(Value);
+        }
+    }
+
+    private string AriaYear => Label + " year";
+
+    private string AriaMonth => Label + " month";
+
+    private string AriaDay => Label + " day";
+
+    private string AriaTime => Label + " time";
+
+    private static string Str(ChangeEventArgs e) => e.Value?.ToString() ?? "";
+
+    private static int Number(ChangeEventArgs e) => int.TryParse(Str(e), out var n) ? n : 0;
+
+    private static string MonthName(int month) => CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month);
+
+    private async Task ChangeAsync(Action change)
+    {
+        change();
+        _entry.Normalize();
+        await ValueChanged.InvokeAsync(_entry.ToText());
+    }
+}

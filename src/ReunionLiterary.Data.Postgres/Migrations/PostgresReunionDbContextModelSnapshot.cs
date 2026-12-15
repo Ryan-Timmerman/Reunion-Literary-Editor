@@ -17,7 +17,7 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215044016_SearchIndexVersion";
+    public override string LastMigrationId => "20261215170705_NodeDates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -316,6 +316,10 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CreatedBy")
                     .HasColumnType("uuid");
 
+                b.Property<string>("EndText")
+                    .IsRequired()
+                    .HasColumnType("text");
+
                 b.Property<Guid?>("EndedBy")
                     .HasColumnType("uuid");
 
@@ -324,6 +328,10 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("SourceNodeId")
                     .HasColumnType("uuid");
+
+                b.Property<string>("StartText")
+                    .IsRequired()
+                    .HasColumnType("text");
 
                 b.Property<Guid>("TargetNodeId")
                     .HasColumnType("uuid");
@@ -356,7 +364,6 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UniverseId", "ValidTo");
 
                 b.HasIndex("SourceNodeId", "TargetNodeId", "ReferenceTypeId")
-                    .IsUnique()
                     .HasDatabaseName("IX_NodeReferences_Source_Target_Type_Current")
                     .HasFilter("\"ValidTo\" IS NULL");
 
@@ -374,6 +381,10 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("EditedBy")
                     .HasColumnType("uuid");
+
+                b.Property<string>("EndText")
+                    .IsRequired()
+                    .HasColumnType("text");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -395,6 +406,10 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text")
                     .UseCollation("C");
+
+                b.Property<string>("StartText")
+                    .IsRequired()
+                    .HasColumnType("text");
 
                 b.Property<int>("TagBackground")
                     .HasColumnType("integer");
@@ -452,6 +467,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ColorHex")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<int>("DateMode")
+                    .HasColumnType("integer");
 
                 b.Property<string>("DefaultNewName")
                     .IsRequired()
@@ -550,6 +568,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Icon")
                     .HasColumnType("text");
 
+                b.Property<bool>("IsArchived")
+                    .HasColumnType("boolean");
+
                 b.Property<int?>("MaxChildren")
                     .HasColumnType("integer");
 
@@ -592,6 +613,12 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsArchived")
                     .HasColumnType("boolean");
 
+                b.Property<bool>("IsDirectional")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("IsTimed")
+                    .HasColumnType("boolean");
+
                 b.Property<string>("Key")
                     .IsRequired()
                     .HasColumnType("text");
@@ -626,6 +653,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
+
+                b.Property<bool>("IsArchived")
+                    .HasColumnType("boolean");
 
                 b.Property<Guid>("ReferenceTypeId")
                     .HasColumnType("uuid");
@@ -756,6 +786,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.Property<int>("SearchIndexVersion")
+                    .HasColumnType("integer");
+
+                b.Property<int>("StructureVersion")
                     .HasColumnType("integer");
 
                 b.HasKey("Id");

@@ -123,7 +123,14 @@ public abstract class DataServiceBase(DataServiceDependencies deps)
         r.Id,
         r.ValidFrom,
         r.ValidTo,
-        r.EditedBy);
+        r.EditedBy,
+        UnprotectDate(r.UniverseId, r.StartText),
+        UnprotectDate(r.UniverseId, r.EndText));
+
+    /// <summary>Dates are protected content, but empty stays empty (so unset needs no encryption).</summary>
+    protected string ProtectDate(Guid universeId, string text) => text.Length == 0 ? "" : Protect(universeId, text);
+
+    protected string UnprotectDate(Guid universeId, string stored) => stored.Length == 0 ? "" : Unprotect(universeId, stored);
 
     protected DocumentSnapshot ToSnapshot(DocumentRevision r) => new(
         r.NodeId,

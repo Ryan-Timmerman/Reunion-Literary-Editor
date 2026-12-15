@@ -145,6 +145,12 @@
                 </form>
             </div>
         }
+        @if (User.IsServerAdmin)
+        {
+            <div class="rl-info-row">
+                <a class="rl-link" href="admin/templates">Universe templates</a>
+            </div>
+        }
         <div class="rl-info-row">
             <span class="rl-label">@Database.Kind</span>
             <span class="rl-path">@Database.Where</span>

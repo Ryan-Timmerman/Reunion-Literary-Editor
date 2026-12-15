@@ -1,3 +1,4 @@
+using ReunionLiterary.Core.Structures;
 using ReunionLiterary.Core.Tags;
 using ReunionLiterary.Data.Services;
 
@@ -19,11 +20,22 @@ public sealed class NodeEditor
 
     public Tag Tag { get; set; } = Tag.Default;
 
+    /// <summary>The dates as typed (ISO 8601 text, empty for none); only types with dates show them.</summary>
+    public string Start { get; set; } = "";
+
+    public string End { get; set; } = "";
+
+    /// <summary>
+    /// What the node's type says about dates, set by the page before it applies: with <see cref="NodeDateMode.None"/> the edit
+    /// names no dates, so any the node still has (hidden) are kept.
+    /// </summary>
+    public NodeDateMode DateMode { get; set; }
+
     /// <summary>Why the last apply failed (a conflict names who changed the node), until the next load.</summary>
     public string? Problem { get; set; }
 
     /// <summary>Whether the fields differ from the loaded node, so Apply is needed.</summary>
-    public bool IsDirty => Node is { } n && (Name != n.Name || Description != n.Description || Tag != n.Tag);
+    public bool IsDirty => Node is { } n && (Name != n.Name || Description != n.Description || Tag != n.Tag || Start != n.Start || End != n.End);
 
     /// <summary>Starts editing <paramref name="node"/>, dropping any pending edit.</summary>
     public void Load(NodeSnapshot? node)
@@ -32,6 +44,8 @@ public sealed class NodeEditor
         Name = node?.Name ?? "";
         Description = node?.Description ?? "";
         Tag = node?.Tag ?? Tag.Default;
+        Start = node?.Start ?? "";
+        End = node?.End ?? "";
         Problem = null;
     }
 
@@ -59,8 +73,13 @@ public sealed class NodeEditor
         Problem = problem;
     }
 
-    /// <summary>The edit to send: the name trimmed, the rest as typed.</summary>
-    public NodeEdit ToEdit() => new(Name.Trim(), Description, Tag);
+    /// <summary>
+    /// The edit to send: the name trimmed, the rest as typed. A type with no dates, or a single date, names no end, so a node
+    /// that had one (its type was changed from "start and end") keeps it hidden instead of losing it on the next rename.
+    /// </summary>
+    public NodeEdit ToEdit() => DateMode == NodeDateMode.None
+        ? new(Name.Trim(), Description, Tag)
+        : new(Name.Trim(), Description, Tag, Start, DateMode == NodeDateMode.Period ? End : null);
 
     /// <summary>A name is required.</summary>
     public bool IsValid => !string.IsNullOrWhiteSpace(Name);

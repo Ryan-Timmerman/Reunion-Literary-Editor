@@ -102,6 +102,65 @@ internal static class RowLevelSecuritySql
         return sql.ToString();
     }
 
+    /// <summary>
+    /// Tables whose structure-like configuration an administrator reads in every universe (F-111.1, decided in Phase 8 planning):
+    /// the structure tables, the tag palette and the settings. Never a content table: content still needs the audited self-grant.
+    /// </summary>
+    private static readonly string[] AdminReadableTables = [.. StructureTables, "TagPalette", "UniverseSettings"];
+
+    /// <summary>The <c>AdminStructureRead</c> migration: administrators read configuration without access to the universe.</summary>
+    public static string AdminStructureReadUp() => ReplaceReadPolicies($"reunion_is_admin() OR {Readable}");
+
+    /// <summary>Puts the read policies back as the <c>RowLevelSecurity</c> migration made them.</summary>
+    public static string AdminStructureReadDown() => ReplaceReadPolicies(Readable);
+
+    private static string ReplaceReadPolicies(string condition)
+    {
+        var sql = new System.Text.StringBuilder();
+        foreach (var table in AdminReadableTables)
+        {
+            sql.Append("DROP POLICY rl_read ON \"").Append(table).Append("\";\n").Append(Policy(table, "read", "SELECT", $"USING ({condition})"));
+        }
+
+        return sql.ToString();
+    }
+
+    /// <summary>The <c>StructureUsage</c> migration: counts the structure editor needs, which the policies hide from an administrator.</summary>
+    public static string StructureUsageUp() => """
+        -- How many nodes and links each type has, never their content. The structure editor's confirmations and refusals depend on it,
+        -- and an administrator who has no access to a universe can't see its rows (W-03.6), so it runs here and checks for itself.
+        CREATE FUNCTION reunion_structure_usage(p_universe uuid)
+        RETURNS TABLE (out_kind text, out_id uuid, out_count integer)
+        LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+        BEGIN
+            IF NOT reunion_is_admin() THEN
+                RAISE EXCEPTION 'Only a server administrator can read a universe''s structure usage.' USING ERRCODE = '42501';
+            END IF;
+
+            RETURN QUERY
+            SELECT 'nodes'::text, n."NodeTypeId", count(*)::integer FROM "Nodes" n WHERE n."UniverseId" = p_universe GROUP BY n."NodeTypeId"
+            UNION ALL
+            SELECT 'liveNodes'::text, n."NodeTypeId", count(*)::integer FROM "Nodes" n
+                JOIN "NodeRevisions" r ON r."NodeId" = n."Id" AND r."ValidTo" IS NULL AND NOT r."IsDeleted"
+                WHERE n."UniverseId" = p_universe GROUP BY n."NodeTypeId"
+            UNION ALL
+            SELECT 'topLevel'::text, n."NodeTypeId", count(*)::integer FROM "Nodes" n
+                JOIN "NodeRevisions" r ON r."NodeId" = n."Id" AND r."ValidTo" IS NULL AND NOT r."IsDeleted"
+                JOIN "Universes" u ON u."Id" = n."UniverseId" AND r."ParentNodeId" = u."RootNodeId"
+                WHERE n."UniverseId" = p_universe GROUP BY n."NodeTypeId"
+            UNION ALL
+            SELECT 'links'::text, x."ReferenceTypeId", count(*)::integer FROM "NodeReferences" x WHERE x."UniverseId" = p_universe GROUP BY x."ReferenceTypeId"
+            UNION ALL
+            SELECT 'liveLinks'::text, x."ReferenceTypeId", count(*)::integer FROM "NodeReferences" x
+                WHERE x."UniverseId" = p_universe AND x."ValidTo" IS NULL GROUP BY x."ReferenceTypeId";
+        END
+        $fn$;
+        REVOKE EXECUTE ON FUNCTION reunion_structure_usage(uuid) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION reunion_structure_usage(uuid) TO reunion_app;
+        """;
+
+    public static string StructureUsageDown() => "DROP FUNCTION IF EXISTS reunion_structure_usage(uuid);";
+
     private static string Enable(string table) => $"ALTER TABLE \"{table}\" ENABLE ROW LEVEL SECURITY;\n";
 
     private static string Policy(string table, string name, string command, string clause) =>
