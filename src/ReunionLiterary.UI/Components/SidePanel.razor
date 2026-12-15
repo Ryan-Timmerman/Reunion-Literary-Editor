@@ -53,6 +53,17 @@
             <TagPicker Value="Editor.Tag" ValueChanged="tag => Editor.Tag = tag" Model="Model" />
             <RadzenTextBox @bind-Value="Editor.Name" Immediate="true" Placeholder="Name" class="rl-editor-name" aria-label="Name" MaxLength="500" />
         </div>
+        @if (Model.TypeOf(Node).DateMode != NodeDateMode.None)
+        {
+            var period = Model.TypeOf(Node).DateMode == NodeDateMode.Period;
+            <div class="rl-editor-dates">
+                <PartialDateInput Label="@(period ? "Start" : "Date")" Value="@Editor.Start" ValueChanged="v => Editor.Start = v" Disabled="!Model.CanWrite" />
+                @if (period)
+                {
+                    <PartialDateInput Label="End" Value="@Editor.End" ValueChanged="v => Editor.End = v" Disabled="!Model.CanWrite" />
+                }
+            </div>
+        }
         <RadzenTextArea @bind-Value="Editor.Description" Immediate="true" Placeholder="Description" Rows="3" class="rl-editor-description" aria-label="Description" />
         @if (Editor.Problem is not null)
         {

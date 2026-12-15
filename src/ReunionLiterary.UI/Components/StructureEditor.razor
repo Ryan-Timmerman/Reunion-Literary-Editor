@@ -142,6 +142,14 @@
                                 Has a document (rich text)
                             </label>
                             <label>
+                                Dates
+                                <select class="rl-select" aria-label="Dates" @onchange="e => Set(() => type.DateMode = Enum.Parse<NodeDateMode>(Text(e)))">
+                                    <option value="@NodeDateMode.None" selected="@(type.DateMode == NodeDateMode.None)">None</option>
+                                    <option value="@NodeDateMode.Point" selected="@(type.DateMode == NodeDateMode.Point)">A date</option>
+                                    <option value="@NodeDateMode.Period" selected="@(type.DateMode == NodeDateMode.Period)">A start and an end</option>
+                                </select>
+                            </label>
+                            <label>
                                 In a manuscript
                                 <select class="rl-select" aria-label="Manuscript role" @onchange="e => Set(() => type.ManuscriptRole = Enum.Parse<ManuscriptRole>(Text(e)))">
                                     @foreach (var role in Enum.GetValues<ManuscriptRole>())
@@ -211,6 +219,10 @@
                                 <select class="rl-select" aria-label="Order" @onchange="e => Set(() => rule.Ordering = Enum.Parse<ChildOrdering>(Text(e)))">
                                     <option value="@ChildOrdering.Manual" selected="@(rule.Ordering == ChildOrdering.Manual)">As arranged</option>
                                     <option value="@ChildOrdering.Alphabetical" selected="@(rule.Ordering == ChildOrdering.Alphabetical)">By name</option>
+                                    @if (rule.Ordering == ChildOrdering.ByDate || ChildHasDates(rule))
+                                    {
+                                        <option value="@ChildOrdering.ByDate" selected="@(rule.Ordering == ChildOrdering.ByDate)">By date</option>
+                                    }
                                 </select>
                             </label>
                             <label>At least <input type="number" min="0" class="rl-select rl-number" aria-label="Minimum" value="@rule.Min" @onchange="e => Set(() => rule.Min = Number(e) ?? 0)" /></label>
@@ -437,6 +449,8 @@
             reference.Key,
             NullIfEmpty(_referenceFrom.GetValueOrDefault(reference.Key)),
             NullIfEmpty(_referenceTo.GetValueOrDefault(reference.Key))));
+
+    private bool ChildHasDates(ChildRuleDraft rule) => Draft.Types.Any(t => t.Key == rule.ChildKey && t.DateMode != NodeDateMode.None);
 
     private static string Text(ChangeEventArgs e) => e.Value as string ?? "";
 

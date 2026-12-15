@@ -59,7 +59,8 @@ public sealed record NodeTypeInfo(
     string? Icon,
     Tag DefaultTag,
     ManuscriptRole ManuscriptRole,
-    bool IsArchived);
+    bool IsArchived,
+    NodeDateMode DateMode = NodeDateMode.None);
 
 public sealed record ChildRuleInfo(
     Guid Id,
@@ -96,13 +97,15 @@ public sealed record NodeSnapshot(
     Guid RevisionId,
     DateTime ValidFrom,
     DateTime? ValidTo,
-    Guid EditedBy);
+    Guid EditedBy,
+    string Start = "",
+    string End = "");
 
 /// <summary>A node in a subtree, with its depth below the subtree's root (0 = the root).</summary>
 public sealed record TreeNode(NodeSnapshot Node, int Depth);
 
 /// <summary>New metadata for a node (A.4 "Edit metadata").</summary>
-public sealed record NodeEdit(string Name, string Description, Tag Tag);
+public sealed record NodeEdit(string Name, string Description, Tag Tag, string? Start = null, string? End = null);
 
 /// <summary>One document revision.</summary>
 public sealed record DocumentSnapshot(

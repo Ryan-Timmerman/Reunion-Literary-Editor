@@ -136,7 +136,7 @@ public sealed class StructureService(DataServiceDependencies deps) : DataService
             create: d => new NodeType
             {
                 Id = NewId(), UniverseId = universeId, Key = d.Key, SystemKey = d.SystemKey, IsSystem = d.IsSystem,
-                Name = d.Name, PluralName = d.PluralName, DefaultNewName = d.DefaultNewName, ColorHex = d.ColorHex ?? "", HasDocument = d.HasDocument,
+                Name = d.Name, PluralName = d.PluralName, DefaultNewName = d.DefaultNewName, ColorHex = d.ColorHex ?? "", HasDocument = d.HasDocument, DateMode = d.DateMode,
             },
             update: (t, d) =>
             {
@@ -144,6 +144,7 @@ public sealed class StructureService(DataServiceDependencies deps) : DataService
                 t.PluralName = d.PluralName;
                 t.DefaultNewName = d.DefaultNewName;
                 t.HasDocument = d.HasDocument;
+                t.DateMode = d.DateMode;
                 t.ViewId = d.ViewKey is { } k ? viewKeyIds[k] : null;
                 t.SortOrder = d.SortOrder;
                 t.ColorHex = d.ColorHex ?? "";

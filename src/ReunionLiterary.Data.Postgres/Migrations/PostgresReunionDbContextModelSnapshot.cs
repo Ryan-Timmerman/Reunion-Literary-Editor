@@ -17,7 +17,7 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215152831_ReferencePeriods";
+    public override string LastMigrationId => "20261215170705_NodeDates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -382,6 +382,10 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("EditedBy")
                     .HasColumnType("uuid");
 
+                b.Property<string>("EndText")
+                    .IsRequired()
+                    .HasColumnType("text");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -402,6 +406,10 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text")
                     .UseCollation("C");
+
+                b.Property<string>("StartText")
+                    .IsRequired()
+                    .HasColumnType("text");
 
                 b.Property<int>("TagBackground")
                     .HasColumnType("integer");
@@ -459,6 +467,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ColorHex")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<int>("DateMode")
+                    .HasColumnType("integer");
 
                 b.Property<string>("DefaultNewName")
                     .IsRequired()

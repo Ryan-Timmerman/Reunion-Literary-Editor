@@ -37,6 +37,9 @@ public class NodeType
     public required string DefaultNewName { get; set; }
     public bool HasDocument { get; set; }
 
+    /// <summary>Whether nodes of this type have dates (their revisions' <c>StartText</c>/<c>EndText</c>).</summary>
+    public NodeDateMode DateMode { get; set; }
+
     /// <summary>The view where nodes of this type appear at the top level; null if only nested.</summary>
     public Guid? ViewId { get; set; }
 

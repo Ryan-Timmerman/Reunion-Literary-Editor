@@ -15,7 +15,7 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215152829_ReferencePeriods";
+    public override string LastMigrationId => "20261215170703_NodeDates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -259,6 +259,10 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("EditedBy")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("EndText")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("INTEGER");
 
@@ -273,6 +277,10 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Sort")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("StartText")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
@@ -328,6 +336,9 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ColorHex")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<int>("DateMode")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("DefaultNewName")
                     .IsRequired()

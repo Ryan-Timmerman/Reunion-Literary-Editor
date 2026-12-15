@@ -40,6 +40,7 @@ public static partial class StructureValidator
         public const string TopLevelNotUnderRoot = "top-level-not-under-root";
         public const string EditButtonRule = "edit-button-rule";
         public const string MinMax = "min-max";
+        public const string OrderByDateWithoutDates = "order-by-date-without-dates";
         public const string AutoCreateCycle = "auto-create-cycle";
         public const string NestedWithoutTree = "nested-without-tree";
         public const string MissingText = "missing-text";
@@ -169,6 +170,11 @@ public static partial class StructureValidator
             if (rule.Min < 0 || (rule.Max is { } max && (max < 1 || rule.Min > max)))
             {
                 Error(Codes.MinMax, $"Child rule {name} needs 0 <= min <= max and max >= 1 (min {rule.Min}, max {rule.Max?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unlimited"}).");
+            }
+
+            if (rule.Ordering == ChildOrdering.ByDate && types.TryGetValue(rule.ChildKey, out var dated) && dated.DateMode == NodeDateMode.None)
+            {
+                Error(Codes.OrderByDateWithoutDates, $"Child rule {name} orders by date, so '{rule.ChildKey}' must have dates.");
             }
 
             if (rule.ChildDisplay == ChildDisplay.EditButton)

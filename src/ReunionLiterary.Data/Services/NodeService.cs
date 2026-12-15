@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Ordering;
+using ReunionLiterary.Core.Structures;
 using ReunionLiterary.Data.Entities;
 
 namespace ReunionLiterary.Data.Services;
@@ -86,10 +87,13 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
 
         var node = await FindNodeAsync(db, current.NodeId, ct).ConfigureAwait(false);
 
+        var (startText, endText) = await CheckDatesAsync(db, node, current, edit, ct).ConfigureAwait(false);
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         var now = WriteTime(current.ValidFrom);
         await CloseAsync(db.NodeRevisions, current.Id, now, ct).ConfigureAwait(false);
         var next = current.CopyAsNext(NewId(), now, UserId);
+        next.StartText = ProtectDate(current.UniverseId, startText);
+        next.EndText = ProtectDate(current.UniverseId, endText);
         next.Name = Protect(current.UniverseId, edit.Name);
         next.Description = Protect(current.UniverseId, edit.Description);
         next.TagShape = (int)edit.Tag.Shape;
@@ -107,6 +111,41 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         await FlushSearchAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return ToSnapshot(next, node.NodeTypeId);
+    }
+
+    /// <summary>
+    /// The dates a node's revision will carry. An edit that names none (null) keeps what the node has, even hidden ones
+    /// (<see cref="NodeDateMode"/>). Naming a date needs a type with dates; each must be a valid <see cref="PartialDate"/>,
+    /// a point has no end, an end needs a start, and the start can't be after the end.
+    /// </summary>
+    private async Task<(string Start, string End)> CheckDatesAsync(ReunionDbContext db, Node node, NodeRevision current, NodeEdit edit, CancellationToken ct)
+    {
+        var start = edit.Start?.Trim() ?? UnprotectDate(current.UniverseId, current.StartText);
+        var end = edit.End?.Trim() ?? UnprotectDate(current.UniverseId, current.EndText);
+        var changed = (edit.Start is not null && start != UnprotectDate(current.UniverseId, current.StartText))
+            || (edit.End is not null && end != UnprotectDate(current.UniverseId, current.EndText));
+        if (!changed)
+        {
+            return (start, end);
+        }
+
+        var type = await db.NodeTypes.AsNoTracking().SingleAsync(t => t.Id == node.NodeTypeId, ct).ConfigureAwait(false);
+        if (type.DateMode == NodeDateMode.None)
+        {
+            throw new DataException(DataErrorCode.Invalid, $"{type.PluralName} don't have dates.");
+        }
+
+        if (!PartialDate.IsValid(start) || !PartialDate.IsValid(end))
+        {
+            throw new DataException(DataErrorCode.Invalid, "Dates are written as a year (1955), a month (1955-06) or a day (1955-06-12), with an optional time.");
+        }
+
+        if (end.Length > 0 && (type.DateMode == NodeDateMode.Point || start.Length == 0))
+        {
+            throw new DataException(DataErrorCode.Invalid, type.DateMode == NodeDateMode.Point ? $"A {type.Name} has one date, no end." : "A period needs a start before it has an end.");
+        }
+
+        return PartialDate.IsAfter(start, end) ? throw new DataException(DataErrorCode.Invalid, "A period can't start after it ends.") : (start, end);
     }
 
     /// <summary>

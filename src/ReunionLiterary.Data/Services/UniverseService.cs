@@ -460,7 +460,7 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
                 .Select(t => new NodeTypeInfo(
                     t.Id, t.Key, t.SystemKey, t.IsSystem, t.Name, t.PluralName, t.DefaultNewName, t.HasDocument, t.ViewId, t.SortOrder,
                     t.ColorHex, t.Icon, new Tag((TagShape)t.DefaultTagShape, t.DefaultTagFill, t.DefaultTagStroke, t.DefaultTagBackground),
-                    t.ManuscriptRole, t.IsArchived))],
+                    t.ManuscriptRole, t.IsArchived, t.DateMode))],
             [.. rows.ChildRules.OrderBy(r => r.Id)
                 .Select(r => new ChildRuleInfo(
                     r.Id, r.ParentNodeTypeId, r.ChildNodeTypeId, r.MinChildren, r.MaxChildren, r.AutoCreate, r.ChildrenOrdering,

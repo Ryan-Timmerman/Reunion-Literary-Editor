@@ -193,14 +193,23 @@ public sealed class UniverseModel
     private List<NodeSnapshot> Ordered(NodeSnapshot parent, IEnumerable<NodeSnapshot> children)
     {
         var list = children.ToList();
-        var manual = list.Where(c => !IsAlphabetical(parent, c)).ToList();
-        var alphabetical = list.Where(c => IsAlphabetical(parent, c))
+        var manual = list.Where(c => OrderingOf(parent, c) == ChildOrdering.Manual).ToList();
+        var alphabetical = list.Where(c => OrderingOf(parent, c) == ChildOrdering.Alphabetical)
             .OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(c => c.NodeId);
-        return [.. manual, .. alphabetical];
+        // By date: ISO text compares in date order (compared in C#, A.13 rule 3); a node with no date goes after the dated ones.
+        var dated = list.Where(c => OrderingOf(parent, c) == ChildOrdering.ByDate)
+            .OrderBy(c => c.Start.Length == 0).ThenBy(c => c.Start, DateOrder).ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(c => c.NodeId);
+        return [.. manual, .. alphabetical, .. dated];
     }
 
-    private bool IsAlphabetical(NodeSnapshot parent, NodeSnapshot child) =>
-        Rule(parent.NodeTypeId, child.NodeTypeId)?.Ordering == ChildOrdering.Alphabetical;
+    /// <summary>ISO 8601 dates of different precision in time order: the common part decides, then the shorter (less precise) first.</summary>
+    private static readonly IComparer<string> DateOrder = Comparer<string>.Create((a, b) =>
+        PartialDate.IsAfter(a, b) ? 1 : PartialDate.IsAfter(b, a) ? -1 : a.Length.CompareTo(b.Length));
+
+    private bool IsSelfOrdered(NodeSnapshot parent, NodeSnapshot child) => OrderingOf(parent, child) != ChildOrdering.Manual;
+
+    private ChildOrdering OrderingOf(NodeSnapshot parent, NodeSnapshot child) =>
+        Rule(parent.NodeTypeId, child.NodeTypeId)?.Ordering ?? ChildOrdering.Manual;
 
     /// <summary>
     /// The filter targets in <paramref name="ids"/> that <paramref name="view"/> still offers: a deleted target
@@ -271,15 +280,15 @@ public sealed class UniverseModel
             return null;
         }
 
-        // Alphabetical children have no place to choose: next to a sibling under the same parent changes nothing
+        // Children ordered by name or date have no place to choose: next to a sibling under the same parent changes nothing
         // (so it's no move at all), and under another parent it means "into" that parent.
-        if (IsAlphabetical(parent, node))
+        if (IsSelfOrdered(parent, node))
         {
             return node.ParentNodeId == parentId ? null : new NodeMove(node, parentId, NodePosition.Last);
         }
 
-        // Next to an alphabetical sibling, the order shown is by name, so a place among the keys means nothing either.
-        if (IsAlphabetical(parent, target))
+        // Next to a sibling ordered by name or date, the order shown follows that, so a place among the keys means nothing either.
+        if (IsSelfOrdered(parent, target))
         {
             return node.ParentNodeId == parentId ? null : new NodeMove(node, parentId, NodePosition.Last);
         }

@@ -69,6 +69,9 @@ public sealed record NodeTypeDefinition
 
     public bool HasDocument { get; init; }
 
+    /// <summary>Whether nodes of this type have dates. Turning it off hides the dates nodes already have; they are kept (turning it back on shows them).</summary>
+    public NodeDateMode DateMode { get; init; }
+
     /// <summary>The view where nodes of this type appear at the top level; null for types that only appear under others.</summary>
     public string? ViewKey { get; init; }
 

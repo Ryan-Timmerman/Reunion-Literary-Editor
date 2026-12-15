@@ -170,10 +170,6 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
         }
     }
 
-    private string ProtectDate(Guid universeId, string text) => text.Length == 0 ? "" : Protect(universeId, text);
-
-    private string UnprotectDate(Guid universeId, string stored) => stored.Length == 0 ? "" : Unprotect(universeId, stored);
-
     /// <summary>Ends a live reference (A.4 "Remove reference"): closes it and records who removed it.</summary>
     public async Task RemoveAsync(Guid referenceId, CancellationToken ct = default)
     {

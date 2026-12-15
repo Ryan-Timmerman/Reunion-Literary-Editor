@@ -41,6 +41,15 @@ public class NodeRevision : IVersioned
     public int TagStroke { get; set; }
     public int TagBackground { get; set; }
 
+    /// <summary>
+    /// ISO 8601 start (<c>PartialDate</c>), or empty. Content column, protected like the dates on links (empty stays empty).
+    /// Kept even when the node's type no longer has dates (<c>NodeTypes.DateMode</c>): they are hidden, not lost.
+    /// </summary>
+    public string StartText { get; set; } = "";
+
+    /// <summary>ISO 8601 end, or empty; only types with a period use it. Content column.</summary>
+    public string EndText { get; set; } = "";
+
     /// <summary>Fractional key among siblings (A.6), compared ordinally.</summary>
     public required string Sort { get; set; }
 
@@ -64,6 +73,8 @@ public class NodeRevision : IVersioned
         TagFill = TagFill,
         TagStroke = TagStroke,
         TagBackground = TagBackground,
+        StartText = StartText,
+        EndText = EndText,
         Sort = Sort,
         IsDeleted = IsDeleted,
         ValidFrom = validFrom,

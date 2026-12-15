@@ -24,6 +24,8 @@ public sealed class TypeDraft
     public string PluralName { get; set; } = "";
     public string DefaultNewName { get; set; } = "";
     public bool HasDocument { get; set; }
+
+    public NodeDateMode DateMode { get; set; }
     public string? ViewKey { get; set; }
     public string? ColorHex { get; set; }
     public string? Icon { get; set; }
@@ -124,7 +126,7 @@ public sealed class StructureDraft
         draft.Types.AddRange(types.Select(t => new TypeDraft
         {
             Key = t.Key, SystemKey = t.SystemKey, IsSystem = t.IsSystem, Name = t.Name, PluralName = t.PluralName,
-            DefaultNewName = t.DefaultNewName, HasDocument = t.HasDocument, ViewKey = t.ViewKey, ColorHex = t.ColorHex, Icon = t.Icon,
+            DefaultNewName = t.DefaultNewName, HasDocument = t.HasDocument, DateMode = t.DateMode, ViewKey = t.ViewKey, ColorHex = t.ColorHex, Icon = t.Icon,
             Shape = t.DefaultTag.Shape, Fill = t.DefaultTag.Fill, Stroke = t.DefaultTag.Stroke, Background = t.DefaultTag.Background,
             ManuscriptRole = t.ManuscriptRole,
         }));
@@ -162,7 +164,7 @@ public sealed class StructureDraft
             NodeTypes = [.. Types.Select((t, i) => new NodeTypeDefinition
             {
                 Key = t.Key, SystemKey = t.SystemKey, IsSystem = t.IsSystem, Name = t.Name.Trim(), PluralName = t.PluralName.Trim(),
-                DefaultNewName = t.DefaultNewName.Trim(), HasDocument = t.HasDocument, ViewKey = t.ViewKey, SortOrder = typeOrders[i],
+                DefaultNewName = t.DefaultNewName.Trim(), HasDocument = t.HasDocument, DateMode = t.DateMode, ViewKey = t.ViewKey, SortOrder = typeOrders[i],
                 ColorHex = t.IsRoot ? null : Blank(t.ColorHex), Icon = Blank(t.Icon),
                 DefaultTag = new Tag(t.Shape, t.Fill, t.Stroke, t.Background), ManuscriptRole = t.ManuscriptRole,
             })],
@@ -222,7 +224,7 @@ public sealed class StructureDraft
     /// Adds a type. With a view it appears at the top level there, so the root gets the rule that allows it
     /// (<see cref="StructureValidator.Codes.TopLevelNotUnderRoot"/>).
     /// </summary>
-    public TypeDraft AddType(string name, string? viewKey = null, bool hasDocument = false)
+    public TypeDraft AddType(string name, string? viewKey = null, bool hasDocument = false, NodeDateMode dateMode = NodeDateMode.None)
     {
         var trimmed = name.Trim();
         var type = new TypeDraft
@@ -232,6 +234,7 @@ public sealed class StructureDraft
             PluralName = Plural(trimmed),
             DefaultNewName = $"New {trimmed}",
             HasDocument = hasDocument,
+            DateMode = dateMode,
             ColorHex = "#808080",
         };
         Types.Add(type);

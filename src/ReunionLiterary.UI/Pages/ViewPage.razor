@@ -509,6 +509,7 @@ else
         }
 
         var node = _editor.Node!;
+        _editor.DateMode = _model!.TypeOf(node).DateMode;
         var edit = _editor.ToEdit();
         try
         {
