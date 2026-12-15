@@ -228,6 +228,82 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
             : new AutoSaveSnapshot(draft.NodeId, draft.BaseDocumentRevisionId, Unprotect(draft.UniverseId, draft.ContentHtml), draft.WordCount, draft.SavedAt);
     }
 
+    /// <summary>
+    /// The current user's pending drafts in a universe (F-90.1), newest first, without their text. Drafts are private to their author
+    /// (W-04.2), so this never lists anyone else's, whatever the caller's role. Each carries the document's latest name, owner and deleted state
+    /// and its current saved revision, so the manager can say a draft is out of date.
+    /// </summary>
+    public async Task<IReadOnlyList<AutoSaveInfo>> GetAutoSavesAsync(Guid universeId, CancellationToken ct = default)
+    {
+        await EnsureAsync(universeId, UniverseRole.Viewer, ct).ConfigureAwait(false);
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var userId = UserId;
+        var drafts = await db.DocumentAutoSaves.AsNoTracking().Where(a => a.UniverseId == universeId && a.UserId == userId)
+            .Select(a => new { a.NodeId, a.BaseDocumentRevisionId, a.WordCount, a.SavedAt }).ToListAsync(ct).ConfigureAwait(false);
+        if (drafts.Count == 0)
+        {
+            return [];
+        }
+
+        var nodeIds = drafts.Select(d => d.NodeId).ToList();
+        var documents = (await IdChunks.LoadAsync(nodeIds, chunk =>
+                db.DocumentRevisions.AsNoTracking().Where(r => r.ValidTo == null && chunk.Contains(r.NodeId))
+                    .Select(r => new { r.NodeId, r.Id, r.WordCount, r.ValidFrom, r.EditedBy }).ToListAsync(ct)).ConfigureAwait(false))
+            .ToDictionary(r => r.NodeId);
+        var nodes = (await IdChunks.LoadAsync(nodeIds, chunk => NodesAsync(db, chunk, ct)).ConfigureAwait(false)).ToDictionary(n => n.NodeId);
+        var parents = (await IdChunks.LoadAsync(nodes.Values.Where(n => n.ParentNodeId is not null).Select(n => n.ParentNodeId!.Value).Distinct(),
+            chunk => NodesAsync(db, chunk, ct)).ConfigureAwait(false)).ToDictionary(n => n.NodeId);
+
+        var result = new List<AutoSaveInfo>(drafts.Count);
+        foreach (var draft in drafts)
+        {
+            if (!documents.TryGetValue(draft.NodeId, out var document) || !nodes.TryGetValue(draft.NodeId, out var node))
+            {
+                continue;
+            }
+
+            LibraryOwner? owner = null;
+            if (node.ParentNodeId is { } parentId && parents.TryGetValue(parentId, out var parent) && parent.ParentNodeId is not null)
+            {
+                owner = new LibraryOwner(parent.NodeId, parent.NodeTypeId, Unprotect(universeId, parent.Name), parent.IsDeleted);
+            }
+
+            result.Add(new AutoSaveInfo(
+                draft.NodeId, node.NodeTypeId, Unprotect(universeId, node.Name), node.IsDeleted, owner,
+                draft.BaseDocumentRevisionId, document.Id, document.WordCount,
+                DateTime.SpecifyKind(document.ValidFrom, DateTimeKind.Utc), document.EditedBy,
+                draft.WordCount, DateTime.SpecifyKind(draft.SavedAt, DateTimeKind.Utc)));
+        }
+
+        return [.. result.OrderByDescending(a => a.SavedAt).ThenBy(a => a.NodeId)];
+    }
+
+    /// <summary>The latest metadata revision (the open one, a tombstone for a deleted node) of each node, with its type.</summary>
+    private static Task<List<LatestNode>> NodesAsync(ReunionDbContext db, Guid[] ids, CancellationToken ct) => (
+        from r in db.NodeRevisions.AsNoTracking()
+        join n in db.Nodes on r.NodeId equals n.Id
+        where r.ValidTo == null && ids.Contains(r.NodeId)
+        select new LatestNode(r.NodeId, n.NodeTypeId, r.Name, r.ParentNodeId, r.IsDeleted)).ToListAsync(ct);
+
+    private sealed record LatestNode(Guid NodeId, Guid NodeTypeId, string Name, Guid? ParentNodeId, bool IsDeleted);
+
+    /// <summary>
+    /// "Overwrite current doc with autosave" (F-90.3): saves the current user's draft of the document as a new revision, checked against
+    /// <paramref name="expectedRevisionId"/>, the revision the caller was shown as current, so a save made since fails with
+    /// <see cref="DataErrorCode.Conflict"/> instead of being replaced unseen. Like any save it clears the draft, and the replaced text stays in the history.
+    /// </summary>
+    public async Task<DocumentSnapshot> OverwriteWithAutoSaveAsync(Guid nodeId, Guid expectedRevisionId, CancellationToken ct = default)
+    {
+        var expected = await GetRevisionAsync(expectedRevisionId, ct).ConfigureAwait(false);
+        if (expected.NodeId != nodeId)
+        {
+            throw NotFound("document revision of this document", expectedRevisionId);
+        }
+
+        var draft = await GetAutoSaveAsync(nodeId, ct).ConfigureAwait(false) ?? throw NotFound("draft", nodeId);
+        return await SaveAsync(expectedRevisionId, draft.ContentHtml, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Throws away the current user's draft of a document (F-44 "discard").</summary>
     public async Task DiscardAutoSaveAsync(Guid nodeId, CancellationToken ct = default)
     {

@@ -1,0 +1,275 @@
+@page "/universe/{UniverseId:guid}/drafts"
+@using System.Globalization
+@using ReunionLiterary.Core.Access
+@inject UniverseLoader Loader
+@inject DocumentService Documents
+@inject UserService Users
+@inject UiWrites Writes
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+@* The draft manager (F-90): the signed-in user's pending drafts in this universe (drafts are private, W-04.2), each shown beside the
+   document as saved now. A draft can replace the saved text (the replaced text stays in the history) or be thrown away. What a draft
+   offers is decided in DraftManagerModel (C#). *@
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else if (_model is null || _drafts is null)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <PageTitle>Drafts · @_model.Universe.Name</PageTitle>
+    <UniverseTopBar Model="_model" ActiveTool="drafts" />
+    <main class="rl-drafts">
+        <h1>Drafts</h1>
+        <p class="rl-hint">
+            Text you typed in a document but didn't save is kept as your private draft: only you see it. Put a draft in place of the saved text
+            or throw it away. Saving a document clears its draft, and the text a draft replaces stays in the document's history.
+        </p>
+
+        @if (_notice is not null)
+        {
+            <p class="rl-error" role="alert">@_notice</p>
+        }
+
+        @if (_done is not null)
+        {
+            <p class="rl-message-done" role="status">@_done</p>
+        }
+
+        @if (_drafts.Rows.Count == 0)
+        {
+            <p class="rl-hint">You have no drafts waiting in this universe.</p>
+        }
+        else
+        {
+            <div class="rl-drafts-panes">
+                <section class="rl-drafts-list" aria-label="Drafts">
+                    <ol class="rl-hits">
+                        @foreach (var row in _drafts.Rows)
+                        {
+                            var selected = row.Draft.NodeId == NodeId;
+                            <li class="rl-hit rl-library-item @(selected ? "selected" : "")" @key="row.Draft.NodeId">
+                                <div class="rl-hit-title">
+                                    <span class="rl-badge rl-hit-type">@row.TypeName</span>
+                                    <a class="rl-hit-name" href="universe/@(UniverseId.ToString("D"))/drafts?node=@(row.Draft.NodeId.ToString("D"))"
+                                       aria-current="@(selected ? "true" : null)">@row.Draft.Name</a>
+                                    @if (row.Draft.IsDeleted)
+                                    {
+                                        <span class="rl-badge rl-deleted-badge">DELETED</span>
+                                    }
+                                </div>
+                                @if (row.OwnerText is not null)
+                                {
+                                    <div class="rl-hit-meta">Belongs to @row.OwnerText</div>
+                                }
+                                <div class="rl-hit-meta">
+                                    Draft of @row.Draft.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(row.Draft.SavedAt)
+                                </div>
+                                @if (row.OutdatedText is not null)
+                                {
+                                    <div class="rl-hit-meta rl-draft-outdated">Out of date. @row.OutdatedText</div>
+                                }
+                            </li>
+                        }
+                    </ol>
+                </section>
+
+                <section class="rl-drafts-detail" aria-label="The selected draft">
+                    @if (_selected is null)
+                    {
+                        <p class="rl-hint">@(NodeId is null ? "Choose a draft to compare it with the saved document." : "That document has no draft.")</p>
+                    }
+                    else
+                    {
+                        <h2>@_selected.Draft.Name</h2>
+                        <PathSteps Steps="_selected.Where" Label="Where it is or was" Prefix="@(_selected.Draft.IsDeleted ? "Was in:" : "In:")" />
+                        @if (_selected.OutdatedText is not null)
+                        {
+                            <p class="rl-draft-outdated" role="status">
+                                This draft is out of date. @_selected.OutdatedText
+                                Putting it in place would replace that newer version (which stays in the history).
+                            </p>
+                        }
+
+                        <div class="rl-drafts-actions">
+                            @if (_selected.CanOverwrite)
+                            {
+                                <ConfirmButton Text="Overwrite the saved text with this draft" ConfirmText="Click again to overwrite" Icon="published_with_changes"
+                                               Style="ButtonStyle.Primary" Disabled="@_busy" OnConfirm="OverwriteAsync" />
+                            }
+
+                            <ConfirmButton Text="Delete this draft" ConfirmText="Click again to delete" Icon="delete" Disabled="@_busy" OnConfirm="DiscardAsync" />
+
+                            @if (!_selected.Draft.IsDeleted)
+                            {
+                                <DocumentLink UniverseId="UniverseId" DocumentNodeId="_selected.Draft.NodeId" Class="rl-link">Open the document</DocumentLink>
+                            }
+                        </div>
+                        @if (_selected.WhyNot is not null)
+                        {
+                            <p class="rl-hint">@_selected.WhyNot</p>
+                        }
+                        else if (!_model.CanWrite)
+                        {
+                            <p class="rl-hint">This universe is read-only, so a draft can't replace the saved text.</p>
+                        }
+
+                        <div class="rl-drafts-compare">
+                            <article aria-label="The saved document">
+                                <h3>Saved now</h3>
+                                <p class="rl-hit-meta">
+                                    @_selected.Draft.CurrentWordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(_selected.Draft.CurrentSavedAt)
+                                </p>
+                                @if (_selected.Draft.CurrentWordCount == 0)
+                                {
+                                    <p class="rl-hint">No text.</p>
+                                }
+                                <div class="rl-doc-page rl-rendered">@((MarkupString)(_current?.ContentHtml ?? ""))</div>
+                            </article>
+                            <article aria-label="The draft">
+                                <h3>Your draft</h3>
+                                <p class="rl-hit-meta">
+                                    @_selected.Draft.WordCount.ToString("N0", CultureInfo.CurrentCulture) words, saved @Formats.LocalDateTime(_selected.Draft.SavedAt)
+                                </p>
+                                @if (_selected.Draft.WordCount == 0)
+                                {
+                                    <p class="rl-hint">No text.</p>
+                                }
+                                <div class="rl-doc-page rl-rendered">@((MarkupString)(_draft?.ContentHtml ?? ""))</div>
+                            </article>
+                        </div>
+                    }
+                </section>
+            </div>
+        }
+    </main>
+}
+
+@code {
+    private UniverseModel? _model;
+    private DraftManagerModel? _drafts;
+    private DraftRow? _selected;
+    private DocumentSnapshot? _current;
+    private AutoSaveSnapshot? _draft;
+    private string? _problem;
+    private string? _notice;
+    private string? _done;
+    private bool _busy;
+    private Guid _loadedUniverse;
+    private Guid? _loadedNode;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "node")] public Guid? NodeId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_model is null || _loadedUniverse != UniverseId)
+        {
+            _loadedUniverse = UniverseId;
+            await LoadAsync();
+        }
+
+        await SelectAsync();
+    }
+
+    /// <summary>Loads the universe and the user's drafts again: saving or discarding changes the list, and a save changes what is current.</summary>
+    private async Task LoadAsync()
+    {
+        _problem = null;
+        _loadedNode = null;
+        try
+        {
+            _model = await Loader.LoadAsync(UniverseId);
+            Session.CurrentUniverse = UniverseId;
+            var drafts = await Documents.GetAutoSavesAsync(UniverseId);
+            _drafts = new DraftManagerModel(_model, drafts, await Users.GetDisplayNamesAsync(DraftManagerModel.UserIds(drafts)));
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            _problem = "This universe doesn't exist, or it was deleted.";
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            _problem = "You don't have access to this universe.";
+        }
+    }
+
+    /// <summary>The chosen draft with the saved text and the draft's text, read once per choice (the list reads none).</summary>
+    private async Task SelectAsync()
+    {
+        if (_drafts is null || NodeId is not { } nodeId || _drafts.Find(nodeId) is not { } row)
+        {
+            _selected = null;
+            _current = null;
+            _draft = null;
+            _loadedNode = null;
+            return;
+        }
+
+        _selected = row;
+        if (_loadedNode == nodeId)
+        {
+            return;
+        }
+
+        _loadedNode = nodeId;
+        _current = await Documents.GetRevisionAsync(row.Draft.CurrentRevisionId);
+        _draft = await Documents.GetAutoSaveAsync(nodeId);
+    }
+
+    private async Task OverwriteAsync()
+    {
+        if (_selected is not { } row)
+        {
+            return;
+        }
+
+        await ActAsync(
+            () => Documents.OverwriteWithAutoSaveAsync(row.Draft.NodeId, row.Draft.CurrentRevisionId),
+            $"“{row.Draft.Name}” now has the text of the draft. The text it replaced is in its history.");
+    }
+
+    private async Task DiscardAsync()
+    {
+        if (_selected is not { } row)
+        {
+            return;
+        }
+
+        await ActAsync(() => Documents.DiscardAutoSaveAsync(row.Draft.NodeId), $"Deleted the draft of “{row.Draft.Name}”.");
+    }
+
+    private async Task ActAsync(Func<Task> write, string done)
+    {
+        _notice = null;
+        _done = null;
+        _busy = true;
+        try
+        {
+            _notice = await Writes.RunAsync(write);
+            await LoadAsync();
+            if (_notice is null)
+            {
+                _done = done;
+                Navigation.NavigateTo($"universe/{UniverseId:D}/drafts", replace: true);
+            }
+            else
+            {
+                await SelectAsync();
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

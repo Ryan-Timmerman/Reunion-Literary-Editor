@@ -2432,3 +2432,70 @@ del {
     outline: 2px solid var(--rl-accent);
     outline-offset: -2px;
 }
+
+/* The draft manager (F-90): the list of drafts, and the saved text beside the draft. The list reuses the library's cards. */
+.rl-drafts {
+    max-width: 90rem;
+    margin: 0 auto;
+    padding: 1rem;
+}
+
+.rl-drafts-panes {
+    display: grid;
+    grid-template-columns: minmax(14rem, 1fr) minmax(0, 3fr);
+    gap: 1rem;
+    align-items: start;
+}
+
+.rl-drafts-panes > section {
+    max-height: calc(100vh - 14rem);
+    overflow-y: auto;
+    padding-right: 0.25rem;
+}
+
+.rl-drafts a {
+    color: var(--rl-accent);
+}
+
+.rl-drafts a.rl-hit-name {
+    font-weight: 600;
+}
+
+.rl-drafts h2 {
+    margin: 0 0 0.25rem;
+    font-size: 1.15rem;
+}
+
+.rl-drafts h3 {
+    margin: 0.5rem 0 0;
+    font-size: 1rem;
+}
+
+.rl-drafts-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin: 0.75rem 0;
+}
+
+.rl-drafts-compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+}
+
+.rl-draft-outdated {
+    color: var(--rl-danger);
+}
+
+@media (max-width: 1000px) {
+    .rl-drafts-panes, .rl-drafts-compare {
+        grid-template-columns: 1fr;
+    }
+
+    .rl-drafts-panes > section {
+        max-height: none;
+        overflow-y: visible;
+    }
+}

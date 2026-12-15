@@ -113,8 +113,15 @@ public sealed class DocumentLibraryModel(UniverseModel model, IReadOnlyList<Libr
         return new LibraryRow(
             document,
             type.Name,
-            document.Owner is { } owner ? $"{model.Type(owner.NodeTypeId).Name} “{owner.Name}”{(owner.IsDeleted ? " (deleted)" : "")}" : null,
+            OwnerText(model, document.Owner),
             live ? model.SearchPath(document.NodeId) : model.WhereDeletedFrom(document.NodeTypeId, document.Owner?.NodeId));
+    }
+
+    /// <summary>"Scene “Opening”", with "(deleted)" if that is gone too; null for a document without an owner.</summary>
+    public static string? OwnerText(UniverseModel model, LibraryOwner? owner)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        return owner is null ? null : $"{model.Type(owner.NodeTypeId).Name} “{owner.Name}”{(owner.IsDeleted ? " (deleted)" : "")}";
     }
 
     /// <summary>

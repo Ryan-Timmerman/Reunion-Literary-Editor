@@ -229,3 +229,38 @@ public sealed record LibraryDocument(
 
 /// <summary>The node a library document belongs to (F-92.1 "owning object"), as of its latest revision.</summary>
 public sealed record LibraryOwner(Guid NodeId, Guid NodeTypeId, string Name, bool IsDeleted);
+
+/// <summary>
+/// One of the current user's pending drafts as the draft manager lists it (F-90.1), without the draft's text (read when opened,
+/// <c>GetAutoSaveAsync</c>). The document's name, owner and deleted state are its node's latest; the current revision is the
+/// document as saved now, so <see cref="IsOutdated"/> says someone saved after the draft began (W-04.2).
+/// </summary>
+/// <param name="NodeId">The document's node.</param>
+/// <param name="NodeTypeId">Its node type.</param>
+/// <param name="Name">Its latest name.</param>
+/// <param name="IsDeleted">Whether the node is deleted now (then a draft can only be discarded).</param>
+/// <param name="Owner">The node it belongs to, or null (see <see cref="LibraryDocument"/>).</param>
+/// <param name="BaseRevisionId">The saved revision the draft started from.</param>
+/// <param name="CurrentRevisionId">The document's current saved revision.</param>
+/// <param name="CurrentWordCount">Words in the current revision.</param>
+/// <param name="CurrentSavedAt">When the current revision was saved, UTC.</param>
+/// <param name="CurrentSavedBy">Who saved it.</param>
+/// <param name="WordCount">Words in the draft.</param>
+/// <param name="SavedAt">When the draft was last written, UTC.</param>
+public sealed record AutoSaveInfo(
+    Guid NodeId,
+    Guid NodeTypeId,
+    string Name,
+    bool IsDeleted,
+    LibraryOwner? Owner,
+    Guid BaseRevisionId,
+    Guid CurrentRevisionId,
+    int CurrentWordCount,
+    DateTime CurrentSavedAt,
+    Guid CurrentSavedBy,
+    int WordCount,
+    DateTime SavedAt)
+{
+    /// <summary>Whether the document was saved after this draft began from an earlier revision.</summary>
+    public bool IsOutdated => BaseRevisionId != CurrentRevisionId;
+}
