@@ -80,6 +80,37 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
     protected internal virtual Task LockAudienceAsync(Guid? audienceId, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>
+    /// Search rows queued by the write in progress, written by <see cref="Services.DataServiceBase"/>'s flush just before commit
+    /// (A.8). They wait because a new universe's owner can't update its rows until the access row is written, which comes after the
+    /// content (A.11), and because the index is only worth writing once the whole write has succeeded.
+    /// </summary>
+    internal PendingSearchRows PendingSearch { get; } = new();
+
+    /// <summary>Writes the search rows of document revisions (A.8). Never called for a universe that doesn't allow search (A.13 rule 9).</summary>
+    protected internal abstract Task IndexDocumentsAsync(IReadOnlyList<DocumentIndexRow> rows, CancellationToken ct);
+
+    /// <summary>Writes the search rows of node revisions' names and descriptions (A.8).</summary>
+    protected internal abstract Task IndexNodesAsync(IReadOnlyList<NodeIndexRow> rows, CancellationToken ct);
+
+    /// <summary>
+    /// The IDs of the document revisions that match <paramref name="terms"/> in a universe, best first, at most <paramref name="limit"/>.
+    /// Returns IDs only, never content (A.13 rule 3): the service loads the rows and cuts the excerpt in C#.
+    /// With <paramref name="currentOnly"/> only each document's current revision is searched.
+    /// </summary>
+    protected internal abstract Task<List<Guid>> FindDocumentRevisionsAsync(
+        Guid universeId, Core.Search.SearchTerms terms, bool currentOnly, int limit, CancellationToken ct);
+
+    /// <summary>
+    /// Like <see cref="FindDocumentRevisionsAsync"/>, for node revisions' names and descriptions. Only revisions that changed the text
+    /// are indexed, so the revision found may not be the node's current one; the service compares its text with the current revision's.
+    /// </summary>
+    protected internal abstract Task<List<Guid>> FindNodeRevisionsAsync(
+        Guid universeId, Core.Search.SearchTerms terms, int limit, CancellationToken ct);
+
+    /// <summary>Removes a universe's search rows if they live outside the tables that are deleted with it (SQLite's FTS5 tables).</summary>
+    protected internal virtual Task DeleteSearchRowsAsync(Guid universeId, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
     /// Deletes every row of a universe in the database itself, if the provider has to (PostgreSQL: row-level security hides the
     /// rows from an administrator who has no access, A.11). Returns false when the caller should delete them with EF queries.
     /// </summary>
@@ -316,5 +347,26 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
         where T : class
     {
         entity.HasOne<Universe>().WithMany().HasForeignKey("UniverseId");
+    }
+}
+
+/// <summary>One document revision's text for the search index (A.8).</summary>
+public readonly record struct DocumentIndexRow(Guid RevisionId, Guid NodeId, Guid UniverseId, string PlainText);
+
+/// <summary>One node revision's name and description for the search index (A.8).</summary>
+public readonly record struct NodeIndexRow(Guid RevisionId, Guid NodeId, Guid UniverseId, string Name, string Description);
+
+/// <summary>The search rows a write has queued (see <see cref="ReunionDbContext.PendingSearch"/>).</summary>
+internal sealed class PendingSearchRows
+{
+    public List<DocumentIndexRow> Documents { get; } = [];
+    public List<NodeIndexRow> Nodes { get; } = [];
+
+    public bool IsEmpty => Documents.Count == 0 && Nodes.Count == 0;
+
+    public void Clear()
+    {
+        Documents.Clear();
+        Nodes.Clear();
     }
 }

@@ -36,6 +36,7 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
 
         // The owner's row in UniverseAccess goes in with the universe (A.2: recomputed in the same transaction).
         var changes = await Deps.AccessIndex.RecomputeUniversesAsync(db, [created.Summary.Id], ct).ConfigureAwait(false);
+        await FlushSearchAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         Deps.AccessEvents.Raise(changes);
         return created.Summary;
@@ -411,6 +412,7 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
         }
 
         // Rows that point at others go first: every foreign key is Restrict (A.1).
+        await db.DeleteSearchRowsAsync(universeId, ct).ConfigureAwait(false);
         await db.DocumentAutoSaves.Where(x => x.UniverseId == universeId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.DocumentVersionTags.Where(x => x.UniverseId == universeId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.NodeReferences.Where(x => x.UniverseId == universeId).ExecuteDeleteAsync(ct).ConfigureAwait(false);

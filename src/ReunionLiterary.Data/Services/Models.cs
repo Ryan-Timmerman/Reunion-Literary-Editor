@@ -139,6 +139,37 @@ public sealed record PaletteSlot(int Slot, string ColorHex, string? Label);
 /// <summary>A delete-log entry (F-91): one tombstone revision.</summary>
 public sealed record DeleteLogEntry(Guid NodeId, Guid NodeTypeId, string Name, DateTime DeletedAt, Guid DeletedBy);
 
+/// <summary>One thing deleted inside a <see cref="DeleteAction"/>: a descendant of the top node, as it was named when it was deleted.</summary>
+public sealed record DeletedItem(Guid NodeId, Guid NodeTypeId, string Name, Guid? ParentNodeId);
+
+/// <summary>
+/// One delete action as the delete log shows it (F-91): the node that was deleted and everything that went with it at the same
+/// moment. <see cref="RestoredAt"/> is set once an undelete (W-10) has brought the action back; deleting the node again makes a new action.
+/// </summary>
+/// <param name="NodeId">The top node of the action.</param>
+/// <param name="NodeTypeId">Its node type.</param>
+/// <param name="Name">Its name when it was deleted.</param>
+/// <param name="ParentNodeId">The node it was under (where it returns to), or null for a root.</param>
+/// <param name="DeletedAt">When, UTC.</param>
+/// <param name="DeletedBy">Who.</param>
+/// <param name="RestoredAt">When it was restored, or null while it is still deleted.</param>
+/// <param name="RestoredBy">Who restored it (null while deleted).</param>
+/// <param name="Items">The descendants that were deleted with it, in no particular order.</param>
+public sealed record DeleteAction(
+    Guid NodeId,
+    Guid NodeTypeId,
+    string Name,
+    Guid? ParentNodeId,
+    DateTime DeletedAt,
+    Guid DeletedBy,
+    DateTime? RestoredAt,
+    Guid? RestoredBy,
+    IReadOnlyList<DeletedItem> Items)
+{
+    /// <summary>Whether an undelete has brought this action back.</summary>
+    public bool IsRestored => RestoredAt is not null;
+}
+
 /// <summary>A template offered when creating a universe.</summary>
 public sealed record TemplateSummary(Guid Id, string? Key, string Name, string Description, bool IsBuiltIn);
 

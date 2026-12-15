@@ -45,6 +45,7 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         await RekeyAsync(db, rekeyed, placement, now, ct).ConfigureAwait(false);
         var revision = AddNodeTree(db, rules, parent.UniverseId, parentNodeId, type, name ?? type.DefaultNewName, placement.Sort, now);
         await SaveAsync(db, ct).ConfigureAwait(false);
+        await FlushSearchAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return ToSnapshot(revision, type.Id);
     }
@@ -96,7 +97,9 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         next.TagStroke = edit.Tag.Stroke;
         next.TagBackground = edit.Tag.Background;
         db.NodeRevisions.Add(next);
+        QueueSearch(db, next, edit.Name, edit.Description);
         await SaveAsync(db, ct).ConfigureAwait(false);
+        await FlushSearchAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return ToSnapshot(next, node.NodeTypeId);
     }
@@ -303,6 +306,7 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         };
         db.Nodes.Add(node);
         db.NodeRevisions.Add(revision);
+        QueueSearch(db, revision, name, description);
 
         if (type.HasDocument)
         {

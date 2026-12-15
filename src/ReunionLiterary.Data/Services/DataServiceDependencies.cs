@@ -15,7 +15,8 @@ public sealed class DataServiceDependencies(
     IContentProtector protector,
     IHtmlCleaner htmlCleaner,
     IAccessIndex accessIndex,
-    AccessEvents accessEvents)
+    AccessEvents accessEvents,
+    IUniverseCapabilities capabilities)
 {
     public IDbContextFactory<ReunionDbContext> DbFactory { get; } = dbFactory;
     public TimeProvider Clock { get; } = clock;
@@ -25,4 +26,5 @@ public sealed class DataServiceDependencies(
     public IHtmlCleaner HtmlCleaner { get; } = htmlCleaner;
     public IAccessIndex AccessIndex { get; } = accessIndex;
     public AccessEvents AccessEvents { get; } = accessEvents;
+    public IUniverseCapabilities Capabilities { get; } = capabilities;
 }

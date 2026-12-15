@@ -96,10 +96,12 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
             EditedBy = UserId,
         };
         db.DocumentRevisions.Add(next);
+        QueueSearch(db, next, plainText);
 
         var userId = UserId;
         await db.DocumentAutoSaves.Where(a => a.NodeId == current.NodeId && a.UserId == userId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await SaveAsync(db, ct).ConfigureAwait(false);
+        await FlushSearchAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return ToSnapshot(next);
     }

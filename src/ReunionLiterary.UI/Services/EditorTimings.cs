@@ -15,4 +15,7 @@ public sealed record EditorTimings
 
     /// <summary>Steady typing still reaches the draft this often.</summary>
     public TimeSpan DraftMaxWait { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>The search page runs a search this long after the last key (F-60), so a result list follows the typing without a query per key.</summary>
+    public TimeSpan SearchDelay { get; init; } = TimeSpan.FromMilliseconds(350);
 }

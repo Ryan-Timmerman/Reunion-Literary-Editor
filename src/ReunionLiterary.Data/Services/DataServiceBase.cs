@@ -44,6 +44,61 @@ public abstract class DataServiceBase(DataServiceDependencies deps)
     /// <summary>Locks a group (or everyone, with null) before changing its members or its grants. Take it before any universe lock.</summary>
     protected static Task LockAudienceAsync(ReunionDbContext db, Guid? audienceId, CancellationToken ct) => db.LockAudienceAsync(audienceId, ct);
 
+    /// <summary>
+    /// The most characters of one document's text that go into the search index. A PostgreSQL <c>tsvector</c> holds at most 1 MB, and
+    /// nothing a person would write in one document comes close to it; text past this isn't searchable.
+    /// </summary>
+    internal const int MaxIndexedChars = 400_000;
+
+    /// <summary>
+    /// Queues a new document revision's text for the search index (A.8). Takes the plain text, which the caller has before it
+    /// protects it (A.13 rule 4). Nothing is written until <see cref="FlushSearchAsync"/>.
+    /// </summary>
+    protected static void QueueSearch(ReunionDbContext db, DocumentRevision revision, string plainText) =>
+        db.PendingSearch.Documents.Add(new DocumentIndexRow(
+            revision.Id, revision.NodeId, revision.UniverseId, plainText.Length > MaxIndexedChars ? plainText[..MaxIndexedChars] : plainText));
+
+    /// <summary>
+    /// Queues a node revision's name and description for the search index (A.8). Only revisions that change the name or description
+    /// need it: a move or a delete doesn't, because a search finds the revision that holds the text and checks it against the node's
+    /// current one (<see cref="SearchService"/>).
+    /// </summary>
+    protected static void QueueSearch(ReunionDbContext db, NodeRevision revision, string name, string description) =>
+        db.PendingSearch.Nodes.Add(new NodeIndexRow(revision.Id, revision.NodeId, revision.UniverseId, name, description));
+
+    /// <summary>
+    /// Writes the queued search rows, for the universes that allow search (A.13 rule 9). Call it last in the operation, right before
+    /// the transaction commits: after the rows exist, and after a new universe's owner has its access row, which PostgreSQL's
+    /// row-level security needs before it lets that owner update the rows (A.11).
+    /// </summary>
+    protected async Task FlushSearchAsync(ReunionDbContext db, CancellationToken ct)
+    {
+        var pending = db.PendingSearch;
+        if (pending.IsEmpty)
+        {
+            return;
+        }
+
+        var allowed = new Dictionary<Guid, bool>();
+        foreach (var universeId in pending.Documents.Select(r => r.UniverseId).Concat(pending.Nodes.Select(r => r.UniverseId)).Distinct())
+        {
+            allowed[universeId] = (await Deps.Capabilities.CheckAsync(universeId, UniverseCapability.FullTextSearch, ct).ConfigureAwait(false)).IsAllowed;
+        }
+
+        var documents = pending.Documents.Where(r => allowed[r.UniverseId]).ToList();
+        var nodes = pending.Nodes.Where(r => allowed[r.UniverseId]).ToList();
+        pending.Clear();
+        if (documents.Count > 0)
+        {
+            await db.IndexDocumentsAsync(documents, ct).ConfigureAwait(false);
+        }
+
+        if (nodes.Count > 0)
+        {
+            await db.IndexNodesAsync(nodes, ct).ConfigureAwait(false);
+        }
+    }
+
     protected string Protect(Guid universeId, string plaintext) => Deps.Protector.Protect(universeId, plaintext);
 
     protected string Unprotect(Guid universeId, string stored) => Deps.Protector.Unprotect(universeId, stored);

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using NpgsqlTypes;
 using ReunionLiterary.Data.Postgres;
 
 #nullable disable
@@ -16,7 +17,7 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214193935_RowLevelSecurity";
+    public override string LastMigrationId => "20261214202939_Search";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -89,6 +90,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<NpgsqlTsVector>("SearchVector")
+                    .HasColumnType("tsvector");
+
                 b.Property<Guid>("UniverseId")
                     .HasColumnType("uuid");
 
@@ -109,6 +113,11 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .IsUnique()
                     .HasDatabaseName("IX_DocumentRevisions_NodeId_Current")
                     .HasFilter("\"ValidTo\" IS NULL");
+
+                var index = b.HasIndex("SearchVector")
+                    .HasDatabaseName("IX_DocumentRevisions_SearchVector");
+
+                NpgsqlIndexBuilderExtensions.HasMethod(index, "gin");
 
                 b.HasIndex("NodeId", "ValidFrom");
 
@@ -379,6 +388,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("ParentNodeId")
                     .HasColumnType("uuid");
 
+                b.Property<NpgsqlTsVector>("SearchVector")
+                    .HasColumnType("tsvector");
+
                 b.Property<string>("Sort")
                     .IsRequired()
                     .HasColumnType("text")
@@ -413,6 +425,11 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .IsUnique()
                     .HasDatabaseName("IX_NodeRevisions_NodeId_Current")
                     .HasFilter("\"ValidTo\" IS NULL");
+
+                var index = b.HasIndex("SearchVector")
+                    .HasDatabaseName("IX_NodeRevisions_SearchVector");
+
+                NpgsqlIndexBuilderExtensions.HasMethod(index, "gin");
 
                 b.HasIndex("NodeId", "ValidFrom");
 

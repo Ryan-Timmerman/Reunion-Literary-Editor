@@ -46,6 +46,7 @@ public sealed class DataHarness : IAsyncDisposable
     public TemplateService Templates => Get<TemplateService>();
     public UserService Users => Get<UserService>();
     public ImportService Imports => Get<ImportService>();
+    public SearchService Search => Get<SearchService>();
 
     /// <summary>A fresh database on <paramref name="provider"/>; <paramref name="configure"/> registers replacements (e.g. a content protector) before the defaults.</summary>
     public static async Task<DataHarness> CreateAsync(IDatabaseProvider provider, Action<IServiceCollection>? configure = null)

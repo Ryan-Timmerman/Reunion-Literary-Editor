@@ -1,0 +1,40 @@
+@* Where something sits, as small linked steps (search hits F-60.2, the delete log F-91): "Text Library › Series Stormlight".
+   A step with a type shows it muted before the name. Nothing is drawn for an empty path. *@
+@if (Steps.Count > 0)
+{
+    <nav class="rl-hit-path" aria-label="@Label">
+        @if (Prefix is not null)
+        {
+            <span>@Prefix</span>
+        }
+        @for (var i = 0; i < Steps.Count; i++)
+        {
+            var step = Steps[i];
+            @if (i > 0)
+            {
+                <span aria-hidden="true">›</span>
+            }
+            @if (step.Url is { } url)
+            {
+                <a href="@url">@StepText(step)</a>
+            }
+            else
+            {
+                <span>@StepText(step)</span>
+            }
+        }
+    </nav>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SearchPathStep> Steps { get; set; } = [];
+
+    /// <summary>The accessible name of the path.</summary>
+    [Parameter] public string Label { get; set; } = "Where it is";
+
+    /// <summary>Words before the first step ("Was in:").</summary>
+    [Parameter] public string? Prefix { get; set; }
+
+    /// <summary>A step's type (muted) and name, with the space between them kept (Razor drops a whitespace-only element).</summary>
+    private static RenderFragment StepText(SearchPathStep step) => @<text>@if (step.TypeName is not null) {<span class="rl-crumb-type">@step.TypeName</span>@(" ")@step.Name} else {@step.Name}</text>;
+}

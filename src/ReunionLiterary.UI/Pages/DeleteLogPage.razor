@@ -1,0 +1,199 @@
+@page "/universe/{UniverseId:guid}/delete-log"
+@using ReunionLiterary.Core.Access
+@inject UniverseLoader Loader
+@inject SnapshotService Snapshots
+@inject NodeService Nodes
+@inject UserService Users
+@inject UiWrites Writes
+@inject SessionState Session
+
+@* The delete log (F-91, W-10): one entry per delete action, newest first, with where the item was, what went with it, who deleted
+   it and when, and a Restore button that brings the whole action back. What an entry offers is decided in DeleteLogModel (C#). *@
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else if (_model is null || _log is null)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <PageTitle>Delete log · @_model.Universe.Name</PageTitle>
+    <UniverseTopBar Model="_model" ActiveTool="delete-log" />
+    <main class="rl-deletelog">
+        <h1>Delete log</h1>
+        <p class="rl-hint">
+            Everything deleted in this universe, newest first. Restoring brings back the item and what was deleted with it, under the
+            place it was in. Links between items aren't restored, and neither is anything that was deleted earlier.
+        </p>
+
+        <div class="rl-search-options">
+            <label><input type="checkbox" checked="@_showRestored" @onchange="e => _showRestored = e.Value is true" /> Also show what was restored</label>
+        </div>
+
+        @if (_notice is not null)
+        {
+            <p class="rl-error" role="alert">@_notice</p>
+        }
+
+        @if (_done is not null)
+        {
+            <p class="rl-message-done" role="status">@_done</p>
+        }
+
+        @{
+            var rows = _log.Visible(_showRestored).ToList();
+        }
+        @if (rows.Count == 0)
+        {
+            <p class="rl-hint">@(_log.Rows.Count == 0 ? "Nothing has been deleted in this universe." : "Nothing deleted is waiting to be restored.")</p>
+        }
+        else
+        {
+            <ol class="rl-hits">
+                @foreach (var row in rows.Take(_take))
+                {
+                    <li class="rl-hit rl-deleted-row @(row.Action.IsRestored ? "restored" : "")" @key="row.Action.NodeId.ToString() + row.Action.DeletedAt.Ticks">
+                        <div class="rl-hit-title">
+                            <span class="rl-badge rl-hit-type">@row.TypeName</span>
+                            <span class="rl-hit-name">@row.Action.Name</span>
+                            @if (row.Action.IsRestored)
+                            {
+                                <span class="rl-badge">Restored</span>
+                            }
+                        </div>
+                        <PathSteps Steps="row.Where" Label="Where it was" Prefix="Was in:" />
+                        <div class="rl-hit-meta">
+                            Deleted @Formats.LocalDateTime(row.Action.DeletedAt) by @row.DeletedBy
+                            @if (row.Action.RestoredAt is { } restoredAt)
+                            {
+                                <text> · Restored @Formats.LocalDateTime(restoredAt)@(row.RestoredBy is null ? "" : $" by {row.RestoredBy}")</text>
+                            }
+                        </div>
+                        @if (row.Contents is not null)
+                        {
+                            <div class="rl-hit-excerpt">
+                                Also deleted with it: @row.Contents.
+                                <button type="button" class="rl-link-button" aria-expanded="@_expanded.Contains(Key(row)).ToString().ToLowerInvariant()"
+                                        @onclick="() => Toggle(row)">@(_expanded.Contains(Key(row)) ? "Hide" : "Show")</button>
+                            </div>
+                            @if (_expanded.Contains(Key(row)))
+                            {
+                                <ul class="rl-deleted-items">
+                                    @foreach (var item in row.Items)
+                                    {
+                                        <li><span class="rl-crumb-type">@item.TypeName</span> @item.Name</li>
+                                    }
+                                </ul>
+                            }
+                        }
+                        @if (row.CanRestore)
+                        {
+                            <RadzenButton Text="Restore" Icon="restore_from_trash" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                                          Disabled="@_busy" Click="() => RestoreAsync(row)" />
+                        }
+                        else if (row.WhyNot is not null)
+                        {
+                            <p class="rl-hint">@row.WhyNot</p>
+                        }
+                        else if (row.RestoredNode is { } node)
+                        {
+                            <a class="rl-hit-link" href="@_model.NodeUrl(node)">Show it in the list</a>
+                        }
+                    </li>
+                }
+            </ol>
+            @if (rows.Count > _take)
+            {
+                <p class="rl-hint">
+                    Showing the newest @_take.ToString("N0") of @rows.Count.ToString("N0").
+                    <button type="button" class="rl-link-button" @onclick="() => _take += PageSize">Show more</button>
+                </p>
+            }
+        }
+    </main>
+}
+
+@code {
+    private const int PageSize = 100;
+
+    private UniverseModel? _model;
+    private DeleteLogModel? _log;
+    private string? _problem;
+    private string? _notice;
+    private string? _done;
+    private bool _busy;
+    private bool _showRestored;
+    private int _take = PageSize;
+    private readonly HashSet<string> _expanded = [];
+    private Guid _loadedUniverse;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_model is null || _loadedUniverse != UniverseId)
+        {
+            _loadedUniverse = UniverseId;
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>Loads the universe and its log again: the tree changes when something is restored, and so does what each entry can do.</summary>
+    private async Task LoadAsync()
+    {
+        _problem = null;
+        try
+        {
+            _model = await Loader.LoadAsync(UniverseId);
+            Session.CurrentUniverse = UniverseId;
+            var actions = await Snapshots.GetDeleteActionsAsync(UniverseId);
+            var names = await Users.GetDisplayNamesAsync(DeleteLogModel.UserIds(actions));
+            _log = new DeleteLogModel(_model, actions, names);
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            _problem = "This universe doesn't exist, or it was deleted.";
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            _problem = "You don't have access to this universe.";
+        }
+    }
+
+    private async Task RestoreAsync(DeleteLogRow row)
+    {
+        _notice = null;
+        _done = null;
+        _busy = true;
+        try
+        {
+            _notice = await Writes.RunAsync(() => Nodes.UndeleteAsync(row.Action.NodeId));
+            await LoadAsync();
+            if (_notice is null)
+            {
+                _done = $"Restored “{row.Action.Name}”" + (row.Contents is null ? "." : $" with {row.Contents}.");
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Key(DeleteLogRow row) => row.Action.NodeId.ToString("N") + row.Action.DeletedAt.Ticks;
+
+    private void Toggle(DeleteLogRow row)
+    {
+        if (!_expanded.Remove(Key(row)))
+        {
+            _expanded.Add(Key(row));
+        }
+    }
+
+}

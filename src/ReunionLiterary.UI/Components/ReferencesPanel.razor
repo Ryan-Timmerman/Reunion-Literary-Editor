@@ -192,13 +192,7 @@
         _targets = [.. Model.ReferenceTargets(Document).Where(n => !referenced.Contains(n.NodeId))];
     }
 
-    private string ListUrl(NodeSnapshot node)
-    {
-        var view = Model.ViewOf(node);
-        return view is null
-            ? $"universe/{Model.Universe.Id:D}"
-            : DocumentUrls.Node(Model.Universe.Id, view.Key, node.NodeId, view.Kind == ViewKind.TabbedLists ? Model.TypeOf(node).Key : null);
-    }
+    private string ListUrl(NodeSnapshot node) => Model.NodeUrl(node);
 
     private async Task AddPendingAsync()
     {

@@ -225,6 +225,37 @@ public sealed class RowLevelSecurityTests(PostgresServer server) : DataTestBase(
     }
 
     [Fact]
+    public async Task Search_is_indexed_under_the_policies_and_only_readers_can_use_it_A8_A_11()
+    {
+        // Everything is written as reunion_app: the universe's first nodes before its owner has an access row, then edits and saves.
+        var u = await H.CreateClassicAsync("Saga");
+        var person = await H.Nodes.CreateAsync(u.Root, u.Types["person"], "Kaladin");
+        var topic = await H.Nodes.CreateAsync(u.Root, u.Types["topic"], "Notes");
+        var outline = await H.Nodes.CreateAsync(topic.NodeId, u.Types["planningDocument"], "Outline");
+        H.Tick();
+        await H.Nodes.EditAsync(person.RevisionId, new NodeEdit("Kaladin", "A bridgeman", person.Tag));
+        H.Tick();
+        await H.Documents.SaveAsync((await H.Documents.GetAsync(outline.NodeId))!.RevisionId, "<p>The storm is coming.</p>");
+
+        Assert.Single((await H.Search.SearchAsync(new SearchRequest(u.Id, "bridgeman"))).Names);
+        Assert.Single((await H.Search.SearchAsync(new SearchRequest(u.Id, "storm"))).Documents);
+
+        // A Viewer reads the index the owner wrote; someone with no access can't search at all.
+        var viewer = await H.NewUserAsync("Viewer");
+        var stranger = await H.NewUserAsync("Stranger");
+        await H.Get<SharingService>().SetGrantAsync(u.Id, GrantAudienceType.User, viewer, UniverseRole.Viewer);
+        await using (var asViewer = H.As(viewer))
+        {
+            var found = await asViewer.Get<SearchService>().SearchAsync(new SearchRequest(u.Id, "storm"));
+            Assert.Single(found.Documents);
+        }
+
+        await using var asStranger = H.As(stranger);
+        await Assert.ThrowsAsync<UniverseAccessDeniedException>(
+            () => asStranger.Get<SearchService>().SearchAsync(new SearchRequest(u.Id, "storm")));
+    }
+
+    [Fact]
     public async Task The_SQL_lock_key_matches_the_one_the_app_takes_A_1()
     {
         var id = Guid.CreateVersion7();

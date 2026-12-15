@@ -83,6 +83,11 @@ Windows, Android and Linux.
   re-inserted, never updated in place. A write that checks the tree before changing it calls `LockAsync`
   right after beginning its transaction (A.1 "Concurrent writes"). Long ID lists go through `IdChunks`
   (SQLite allows 32,766 parameters). There's no default `IHtmlCleaner`: hosts must register one.
+- **Search index (A.8):** any write that adds a `DocumentRevision`, or a `NodeRevision` whose name or description changed,
+  calls `QueueSearch` (with the plaintext, before `Protect`) and then `FlushSearchAsync` as the last step before
+  `CommitAsync`, after any `AccessIndex` recompute (RLS blocks the index update until the owner's access row exists).
+  Moves, deletes and undeletes copy the text and queue nothing. Search SQL returns revision IDs only; `SearchService`
+  loads content and cuts excerpts in C#. A new write site without a search test is a search that silently misses things.
 - **Imports:** history at original times is written only through `ImportService` (one transaction, final state
   checked); importers build a `HistoryImport` and never write rows themselves. Import reports and warnings name
   keys and legacy IDs, never content. `REUNION_TEST_TRW3` (+ `_PASSWORD`) opts in to the real-file test.

@@ -1,6 +1,7 @@
 using ReunionLiterary.Core.Structures;
 using ReunionLiterary.Core.Tags;
 using ReunionLiterary.Data.Services;
+using ReunionLiterary.UI.Services;
 
 namespace ReunionLiterary.UI.Model;
 
@@ -387,6 +388,128 @@ public sealed class UniverseModel
         }
     }
 
+    // ---- Search (F-60) ----
+
+    /// <summary>
+    /// The scope checkboxes of the search page (F-60.1): the node types a search can be limited to, grouped under the view that lists
+    /// them, in the structure's order. It's built from the structure, not from names, so a universe with its own types gets its own
+    /// checkboxes. The universe's root type isn't offered (a universe has no children to search for), and neither is a type that only
+    /// ever appears as a documents-panel document (a planning document): those count for their owner's type (see <c>SearchRequest</c>),
+    /// so "Series" finds a series' planning documents. Types in no view's tree go in a last group with no title.
+    /// </summary>
+    public IReadOnlyList<SearchScopeGroup> SearchScope()
+    {
+        var panelOnly = Structure.NodeTypes
+            .Where(t => Structure.ChildRules.Any(r => r.ChildNodeTypeId == t.Id)
+                        && Structure.ChildRules.Where(r => r.ChildNodeTypeId == t.Id).All(r => r.ChildDisplay == ChildDisplay.DocumentsPanel))
+            .Select(t => t.Id).ToHashSet();
+        var offered = Structure.NodeTypes.Where(t => !t.IsArchived && t.Id != Root.NodeTypeId && !panelOnly.Contains(t.Id)).ToList();
+
+        var groups = new List<SearchScopeGroup>();
+        foreach (var view in Views)
+        {
+            var types = offered.Where(t => ViewOfType(t.Id)?.Id == view.Id).OrderBy(t => t.SortOrder).ToList();
+            if (types.Count > 0)
+            {
+                groups.Add(new SearchScopeGroup(view.Name, types));
+            }
+        }
+
+        var grouped = groups.SelectMany(g => g.Types).Select(t => t.Id).ToHashSet();
+        var rest = offered.Where(t => !grouped.Contains(t.Id)).OrderBy(t => t.SortOrder).ToList();
+        if (rest.Count > 0)
+        {
+            groups.Add(new SearchScopeGroup(null, rest));
+        }
+
+        return groups;
+    }
+
+    /// <summary>
+    /// Where a search hit sits (F-60.2), from the top: the view that lists it ("Text Library", "Scratchpad"), then each ancestor with
+    /// its type ("Series Stormlight", "Book The Way of Kings", ...), ending at the hit's parent: the hit itself is the result's title.
+    /// A planning document or Story Text therefore ends at its owner. Each step links to where it is listed (the view for the first).
+    /// Empty for a node that isn't in the live tree (a deleted one); a node in no view starts at its first ancestor.
+    /// </summary>
+    public IReadOnlyList<SearchPathStep> SearchPath(Guid nodeId)
+    {
+        if (Node(nodeId) is not { } node)
+        {
+            return [];
+        }
+
+        var steps = new List<SearchPathStep>();
+        if (ViewOf(node) is { } view)
+        {
+            steps.Add(new SearchPathStep(null, view.Name, DocumentUrls.View(Universe.Id, view.Key)));
+        }
+
+        steps.AddRange(Ancestors(node).Select(a => new SearchPathStep(TypeOf(a).Name, a.Name, ViewOf(a) is null ? null : NodeUrl(a))));
+        return steps;
+    }
+
+    /// <summary>
+    /// Where a deleted node was (F-91), in the same steps as <see cref="SearchPath"/>, but ending at its parent, which is a step too:
+    /// the view, then the parent's ancestors and the parent. A node that was at the top level is just "in" its view. If the parent
+    /// is deleted too (it isn't in the live tree) only the view is known.
+    /// </summary>
+    public IReadOnlyList<SearchPathStep> WhereDeletedFrom(Guid nodeTypeId, Guid? parentNodeId)
+    {
+        var parent = parentNodeId is { } id ? Node(id) : null;
+        var atTop = parentNodeId is null || parentNodeId == Root.NodeId;
+        var view = atTop || parent is null ? ViewOfType(nodeTypeId) : ViewOf(parent);
+        var steps = new List<SearchPathStep>();
+        if (view is not null)
+        {
+            steps.Add(new SearchPathStep(null, view.Name, DocumentUrls.View(Universe.Id, view.Key)));
+        }
+
+        if (!atTop && parent is not null)
+        {
+            steps.AddRange(Ancestors(parent).Append(parent).Select(a => new SearchPathStep(TypeOf(a).Name, a.Name, ViewOf(a) is null ? null : NodeUrl(a))));
+        }
+
+        return steps;
+    }
+
+    /// <summary>The view that lists a node type: its own, or that of the first type above it that has one (a scene is listed with its series).</summary>
+    private ViewInfo? ViewOfType(Guid nodeTypeId, HashSet<Guid>? seen = null)
+    {
+        if (Type(nodeTypeId).ViewId is { } viewId)
+        {
+            return Structure.Views.FirstOrDefault(v => v.Id == viewId);
+        }
+
+        seen ??= [];
+        if (!seen.Add(nodeTypeId))
+        {
+            return null;
+        }
+
+        foreach (var rule in Structure.ChildRules.Where(r => r.ChildNodeTypeId == nodeTypeId && r.ParentNodeTypeId != Root.NodeTypeId))
+        {
+            if (ViewOfType(rule.ParentNodeTypeId, seen) is { } view)
+            {
+                return view;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Where a live node is listed: its view with the node selected (and the sub-tab of a tabbed view). The universe's home when
+    /// the node's type is in no view (a document is opened from its owner, not listed).
+    /// </summary>
+    public string NodeUrl(NodeSnapshot node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        var view = ViewOf(node);
+        return view is null
+            ? $"universe/{Universe.Id:D}"
+            : DocumentUrls.Node(Universe.Id, view.Key, node.NodeId, view.Kind == ViewKind.TabbedLists ? TypeOf(node).Key : null);
+    }
+
     // ---- Documents, quick open and cross-references (F-40, F-48, F-50, F-51) ----
 
     /// <summary>Whether <paramref name="node"/> has a document (its type says so, A.2 <c>HasDocument</c>).</summary>
@@ -538,3 +661,9 @@ public sealed record LinkKind(ReferenceTypeInfo ReferenceType, bool IsForward, I
         }
     }
 }
+
+/// <summary>One group of search scope checkboxes (F-60.1): a view's name (null for the types in no view) and the node types in it.</summary>
+public sealed record SearchScopeGroup(string? Title, IReadOnlyList<NodeTypeInfo> Types);
+
+/// <summary>One step of where a search hit sits (<see cref="UniverseModel.SearchPath"/>): a view (no type) or an ancestor, and where it is listed (null if nowhere).</summary>
+public sealed record SearchPathStep(string? TypeName, string Name, string? Url);

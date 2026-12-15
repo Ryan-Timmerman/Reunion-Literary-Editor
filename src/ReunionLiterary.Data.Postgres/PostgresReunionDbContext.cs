@@ -40,9 +40,84 @@ public class PostgresReunionDbContext(DbContextOptions<PostgresReunionDbContext>
         return true;
     }
 
+    // The search index (A.8): a tsvector column on each revision row, filled by the app in the same transaction (not a GENERATED column,
+    // so an encrypted universe can leave it NULL, A.13). English with stemming, matching TRWEdit3; names weigh A, descriptions B.
+    protected override async Task IndexDocumentsAsync(IReadOnlyList<DocumentIndexRow> rows, CancellationToken ct)
+    {
+        var ids = rows.Select(r => r.RevisionId).ToArray();
+        var bodies = rows.Select(r => r.PlainText).ToArray();
+        var updated = await Database.ExecuteSqlAsync($"""
+            UPDATE "DocumentRevisions" AS r SET "SearchVector" = to_tsvector('english', t.body)
+            FROM unnest({ids}, {bodies}) AS t(id, body) WHERE r."Id" = t.id
+            """, ct).ConfigureAwait(false);
+        EnsureAllIndexed(updated, rows.Count);
+    }
+
+    protected override async Task IndexNodesAsync(IReadOnlyList<NodeIndexRow> rows, CancellationToken ct)
+    {
+        var ids = rows.Select(r => r.RevisionId).ToArray();
+        var names = rows.Select(r => r.Name).ToArray();
+        var descriptions = rows.Select(r => r.Description).ToArray();
+        var updated = await Database.ExecuteSqlAsync($"""
+            UPDATE "NodeRevisions" AS r
+            SET "SearchVector" = setweight(to_tsvector('english', t.name), 'A') || setweight(to_tsvector('english', t.description), 'B')
+            FROM unnest({ids}, {names}, {descriptions}) AS t(id, name, description) WHERE r."Id" = t.id
+            """, ct).ConfigureAwait(false);
+        EnsureAllIndexed(updated, rows.Count);
+    }
+
+    // Row-level security hides a row the user may not update by changing nothing, with no error. An index that silently misses rows
+    // would be a search that silently misses documents, so a short count is a bug to surface, not to ignore.
+    private static void EnsureAllIndexed(int updated, int expected)
+    {
+        if (updated != expected)
+        {
+            throw new InvalidOperationException($"The search index was updated for {updated} of {expected} revisions; the others weren't visible to this user.");
+        }
+    }
+
+    protected override async Task<List<Guid>> FindDocumentRevisionsAsync(
+        Guid universeId, Core.Search.SearchTerms terms, bool currentOnly, int limit, CancellationToken ct)
+    {
+        var query = terms.ToTsQuery();
+        return currentOnly
+            ? await Database.SqlQuery<Guid>($"""
+                SELECT r."Id" AS "Value" FROM "DocumentRevisions" r
+                WHERE r."UniverseId" = {universeId} AND r."ValidTo" IS NULL AND r."SearchVector" @@ to_tsquery('english', {query})
+                ORDER BY ts_rank_cd(r."SearchVector", to_tsquery('english', {query})) DESC, r."Id" LIMIT {limit}
+                """).ToListAsync(ct).ConfigureAwait(false)
+            : await Database.SqlQuery<Guid>($"""
+                SELECT r."Id" AS "Value" FROM "DocumentRevisions" r
+                WHERE r."UniverseId" = {universeId} AND r."SearchVector" @@ to_tsquery('english', {query})
+                ORDER BY ts_rank_cd(r."SearchVector", to_tsquery('english', {query})) DESC, r."Id" LIMIT {limit}
+                """).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    protected override async Task<List<Guid>> FindNodeRevisionsAsync(Guid universeId, Core.Search.SearchTerms terms, int limit, CancellationToken ct)
+    {
+        var query = terms.ToTsQuery();
+        return await Database.SqlQuery<Guid>($"""
+            SELECT r."Id" AS "Value" FROM "NodeRevisions" r
+            WHERE r."UniverseId" = {universeId} AND r."SearchVector" @@ to_tsquery('english', {query})
+            ORDER BY ts_rank_cd(r."SearchVector", to_tsquery('english', {query})) DESC, r."Id" LIMIT {limit}
+            """).ToListAsync(ct).ConfigureAwait(false);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // Shadow properties: the search vectors are the database's business, not the entities' (A.8).
+        modelBuilder.Entity<DocumentRevision>(e =>
+        {
+            e.Property<NpgsqlTypes.NpgsqlTsVector?>("SearchVector");
+            e.HasIndex("SearchVector").HasMethod("gin").HasDatabaseName("IX_DocumentRevisions_SearchVector");
+        });
+        modelBuilder.Entity<NodeRevision>(e =>
+        {
+            e.Property<NpgsqlTypes.NpgsqlTsVector?>("SearchVector");
+            e.HasIndex("SearchVector").HasMethod("gin").HasDatabaseName("IX_NodeRevisions_SearchVector");
+        });
 
         // Accounts, groups and sharing exist only on the server (A.2 "Access control", A.10).
         AccessModel.Configure(modelBuilder);

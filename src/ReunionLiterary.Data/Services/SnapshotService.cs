@@ -115,6 +115,67 @@ public sealed class SnapshotService(DataServiceDependencies deps) : DataServiceB
             .ThenBy(e => e.NodeId)];
     }
 
+    /// <summary>
+    /// The delete log as the viewer shows it (F-91): one entry per delete action, newest first. Deleting a node tombstones it and every
+    /// live descendant at one timestamp (A.4), so tombstones with the same <c>ValidFrom</c> whose parent chain leads to a tombstone
+    /// with no tombstoned parent at that time are one action, and that top node is its entry. Undelete (W-10) restores exactly such a group,
+    /// so an entry is also what can be restored. An entry whose top tombstone has been closed was restored (by the revision that closed it).
+    /// </summary>
+    public async Task<IReadOnlyList<DeleteAction>> GetDeleteActionsAsync(Guid universeId, CancellationToken ct = default)
+    {
+        await EnsureAsync(universeId, UniverseRole.Viewer, ct).ConfigureAwait(false);
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        var rows = (await (
+            from r in db.NodeRevisions.AsNoTracking()
+            join n in db.Nodes on r.NodeId equals n.Id
+            where r.UniverseId == universeId && r.IsDeleted
+            select new Tombstone(r.NodeId, n.NodeTypeId, r.Name, r.ParentNodeId, r.ValidFrom, r.ValidTo, r.EditedBy)).ToListAsync(ct).ConfigureAwait(false));
+
+        // The nodes tombstoned at each moment, to tell a top node from something that went with its parent.
+        var byTime = rows.GroupBy(r => r.ValidFrom).ToDictionary(g => g.Key, g => g.ToDictionary(r => r.NodeId));
+        var tops = new List<Tombstone>();
+        var inside = new Dictionary<(DateTime At, Guid Top), List<Tombstone>>();
+        foreach (var row in rows)
+        {
+            var group = byTime[row.ValidFrom];
+            var top = row;
+            for (var depth = 0; top.ParentNodeId is { } parent && group.TryGetValue(parent, out var up) && depth < TreeQuery.MaxDepth; depth++)
+            {
+                top = up;
+            }
+
+            if (top.NodeId == row.NodeId)
+            {
+                tops.Add(row);
+            }
+            else
+            {
+                (inside.TryGetValue((row.ValidFrom, top.NodeId), out var list) ? list : inside[(row.ValidFrom, top.NodeId)] = []).Add(row);
+            }
+        }
+
+        // The revision that closed a top tombstone is the undelete: its time and its author.
+        var closed = tops.Where(t => t.ValidTo is not null).Select(t => t.NodeId).ToList();
+        var restores = (await IdChunks.LoadAsync(closed, chunk =>
+                db.NodeRevisions.AsNoTracking().Where(r => chunk.Contains(r.NodeId) && !r.IsDeleted).Select(r => new { r.NodeId, r.ValidFrom, r.EditedBy }).ToListAsync(ct)).ConfigureAwait(false))
+            .ToLookup(r => r.NodeId);
+
+        return [.. tops
+            .Select(t =>
+            {
+                var restore = t.ValidTo is { } closedAt ? restores[t.NodeId].FirstOrDefault(r => r.ValidFrom == closedAt) : null;
+                var items = inside.TryGetValue((t.ValidFrom, t.NodeId), out var list) ? list : [];
+                return new DeleteAction(
+                    t.NodeId, t.NodeTypeId, Unprotect(universeId, t.Name), t.ParentNodeId, t.ValidFrom, t.EditedBy,
+                    t.ValidTo, restore?.EditedBy,
+                    [.. items.Select(i => new DeletedItem(i.NodeId, i.NodeTypeId, Unprotect(universeId, i.Name), i.ParentNodeId))]);
+            })
+            .OrderByDescending(a => a.DeletedAt)
+            .ThenBy(a => a.NodeId)];
+    }
+
+    private sealed record Tombstone(Guid NodeId, Guid NodeTypeId, string Name, Guid? ParentNodeId, DateTime ValidFrom, DateTime? ValidTo, Guid EditedBy);
+
     /// <summary>Loads revisions with their node types, unprotected and in sibling order.</summary>
     private async Task<List<NodeSnapshot>> LoadAsync(ReunionDbContext db, IQueryable<NodeRevision> revisions, CancellationToken ct) =>
         InSiblingOrder(await LoadUnorderedAsync(db, revisions, ct).ConfigureAwait(false));

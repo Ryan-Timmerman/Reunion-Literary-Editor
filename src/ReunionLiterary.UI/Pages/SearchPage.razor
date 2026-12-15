@@ -1,0 +1,470 @@
+@page "/universe/{UniverseId:guid}/search"
+@using ReunionLiterary.Core.Access
+@using ReunionLiterary.Core.Search
+@implements IDisposable
+@inject UniverseLoader Loader
+@inject SearchService Search
+@inject SessionState Session
+@inject NavigationManager Navigation
+@inject EditorTimings Timings
+
+@* Global search (F-60): a page of its own (F-103) whose whole state is in its address, so it can be bookmarked, opened in a tab
+   and refreshed. Typing runs the search once typing pauses; every change replaces the history entry instead of adding one, so Back
+   still goes to the view you came from. What it shows is decided in C# (SearchForm, UniverseModel.SearchScope): this only draws it. *@
+@if (_problem is not null)
+{
+    <div class="rl-message">
+        <h1>Can't open this</h1>
+        <p>@_problem</p>
+        <a class="rl-link" href="">Back to your universes</a>
+    </div>
+}
+else if (_model is null)
+{
+    <div class="rl-message">Loading…</div>
+}
+else
+{
+    <PageTitle>Search · @_model.Universe.Name</PageTitle>
+    <UniverseTopBar Model="_model" ActiveTool="search" />
+    <main class="rl-search">
+        <form class="rl-search-form" role="search" @onsubmit="SearchNowAsync" @onsubmit:preventDefault>
+            <input type="search" class="rl-search-box" aria-label="Search text" placeholder="Search documents, names and descriptions…"
+                   maxlength="200" autocomplete="off" value="@_text" @oninput="OnInputAsync" @ref="_box" />
+            <RadzenButton ButtonType="ButtonType.Submit" Icon="search" Text="Search" ButtonStyle="ButtonStyle.Primary" />
+        </form>
+
+        <div class="rl-search-options">
+            <label><input type="checkbox" checked="@_form.IncludeDocuments" @onchange="e => ChangeAsync(() => _form.IncludeDocuments = IsChecked(e))" /> Documents</label>
+            <label><input type="checkbox" checked="@_form.IncludeNames" @onchange="e => ChangeAsync(() => _form.IncludeNames = IsChecked(e))" /> Names and descriptions</label>
+            <label title="Also search earlier saved versions of documents and names, and items that were deleted">
+                <input type="checkbox" checked="@_form.AllVersions" @onchange="e => ChangeAsync(() => _form.AllVersions = IsChecked(e))" /> Older versions and deleted items
+            </label>
+        </div>
+
+        <div class="rl-search-scope">
+            <button type="button" class="rl-scope-toggle" aria-expanded="@_scopeOpen.ToString().ToLowerInvariant()" @onclick="() => _scopeOpen = !_scopeOpen">
+                Where to look: <strong>@ScopeSummary</strong> <span aria-hidden="true">@(_scopeOpen ? "▴" : "▾")</span>
+            </button>
+            @if (_scopeOpen)
+            {
+                @foreach (var group in _groups)
+                {
+                    <fieldset class="rl-search-group">
+                        @if (group.Title is not null)
+                        {
+                            <legend>@group.Title</legend>
+                        }
+                        @foreach (var type in group.Types)
+                        {
+                            <label>
+                                <input type="checkbox" checked="@_form.TypeKeys.Contains(type.Key)" @onchange="e => ChangeAsync(() => _form.SetType(type.Key, IsChecked(e)))" />
+                                @type.PluralName
+                            </label>
+                        }
+                    </fieldset>
+                }
+                @if (_form.IsScoped)
+                {
+                    <button type="button" class="rl-link-button" @onclick="() => ChangeAsync(() => _form.TypeKeys.Clear())">Look everywhere</button>
+                }
+            }
+        </div>
+
+        @if (_unknownScope.Count > 0)
+        {
+            <p class="rl-hint">This link limits the search to types this universe doesn't have (@string.Join(", ", _unknownScope)); those are ignored.</p>
+        }
+
+        <section class="rl-search-results" aria-live="polite" aria-busy="@_busy.ToString().ToLowerInvariant()">
+            @if (_error is not null)
+            {
+                <p class="rl-error" role="alert">@_error</p>
+            }
+            else if (_results is { UnavailableReason: { } reason })
+            {
+                <p class="rl-hint">@reason</p>
+            }
+            else if (_results is null)
+            {
+                <p class="rl-hint">@NothingToSearchMessage</p>
+            }
+            else
+            {
+                <div class="rl-subtabs small" role="tablist">
+                    @if (_form.IncludeDocuments)
+                    {
+                        <button type="button" role="tab" aria-selected="@(_tab == Tab.Documents)" class="rl-subtab @(_tab == Tab.Documents ? "active" : "")"
+                                @onclick="() => _tab = Tab.Documents">Documents (@Count(_results.TotalDocuments))</button>
+                    }
+                    @if (_form.IncludeNames)
+                    {
+                        <button type="button" role="tab" aria-selected="@(_tab == Tab.Names)" class="rl-subtab @(_tab == Tab.Names ? "active" : "")"
+                                @onclick="() => _tab = Tab.Names">Names and descriptions (@Count(_results.TotalNames))</button>
+                    }
+                </div>
+
+                @if (_tab == Tab.Documents)
+                {
+                    @ResultList(_results.Documents, _results.TotalDocuments, DocumentHit)
+                }
+                else
+                {
+                    @ResultList(_results.Names, _results.TotalNames, NameHit)
+                }
+            }
+        </section>
+    </main>
+}
+
+@code {
+    private enum Tab { Documents, Names }
+
+    private UniverseModel? _model;
+    private IReadOnlyList<SearchScopeGroup> _groups = [];
+    private IReadOnlyList<string> _unknownScope = [];
+    private SearchForm _form = new();
+    private SearchResults? _results;
+    private string? _problem;
+    private string? _error;
+    private bool _busy;
+    private bool _scopeOpen;
+    private Tab _tab = Tab.Documents;
+    private int _take = SearchRequest.DefaultTake;
+    private ElementReference _box;
+    private bool _focused;
+
+    /// <summary>What is in the search box. Kept apart from the address, which lags it by the typing pause.</summary>
+    private string _text = "";
+
+    /// <summary>The text this page last put in the address, so its own navigation doesn't overwrite what was typed since.</summary>
+    private string _navigatedText = "";
+
+    private Guid _loadedUniverse;
+    private string? _lastSearch;
+    private CancellationTokenSource? _typing;
+
+    [Parameter] public Guid UniverseId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
+
+    [SupplyParameterFromQuery(Name = "scope")] public string? Scope { get; set; }
+
+    [SupplyParameterFromQuery(Name = "all")] public bool? AllVersions { get; set; }
+
+    [SupplyParameterFromQuery(Name = "docs")] public bool? Documents { get; set; }
+
+    [SupplyParameterFromQuery(Name = "names")] public bool? Names { get; set; }
+
+    private string ScopeSummary => !_form.IsScoped
+        ? "everywhere"
+        : string.Join(", ", _groups.SelectMany(g => g.Types).Where(t => _form.TypeKeys.Contains(t.Key)).Select(t => t.PluralName));
+
+    private string NothingToSearchMessage => !_form.IncludeDocuments && !_form.IncludeNames
+        ? "Choose Documents or Names and descriptions to search in."
+        : "Type to search. Every word has to match, in any order, and the last word can be just the start of one.";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _problem = null;
+        try
+        {
+            if (_model is null || _loadedUniverse != UniverseId)
+            {
+                _model = await Loader.LoadAsync(UniverseId);
+                _loadedUniverse = UniverseId;
+                _groups = _model.SearchScope();
+                Session.CurrentUniverse = UniverseId;
+                _lastSearch = null;
+            }
+        }
+        catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+        {
+            _problem = "This universe doesn't exist, or it was deleted.";
+            return;
+        }
+        catch (UniverseAccessDeniedException)
+        {
+            _problem = "You don't have access to this universe.";
+            return;
+        }
+
+        _form = SearchForm.FromQuery(Q, Scope, AllVersions, Documents, Names);
+        _unknownScope = _form.UnknownScopeKeys(_model);
+        if ((Q ?? "") != _navigatedText)
+        {
+            // The address changed by itself (a link, Back, a refresh), not by this page's typing.
+            _text = Q ?? "";
+            _navigatedText = _text;
+        }
+
+        _scopeOpen |= _form.IsScoped;
+        await RunSearchAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focused && _model is not null)
+        {
+            _focused = true;
+            try
+            {
+                await _box.FocusAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+            {
+                // Focus is a convenience.
+            }
+        }
+    }
+
+    private async Task RunSearchAsync()
+    {
+        if (_model is null)
+        {
+            return;
+        }
+
+        // A new question starts from the first page of results; "Show more" asks the same one again for more.
+        var question = _form.ToUrl(UniverseId);
+        if (question != _lastSearch)
+        {
+            _take = SearchRequest.DefaultTake;
+            _lastSearch = question;
+        }
+
+        _error = null;
+        var request = _form.ToRequest(_model, _take);
+        if (request is null)
+        {
+            _results = null;
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _results = await Search.SearchAsync(request);
+            ChooseTab();
+        }
+        catch (Exception ex) when (UiWrites.MessageFor(ex) is { } message)
+        {
+            _results = null;
+            _error = message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>Shows the list the person asked for, and moves to the other one when this one found nothing and that one did.</summary>
+    private void ChooseTab()
+    {
+        if (!_form.IncludeDocuments)
+        {
+            _tab = Tab.Names;
+        }
+        else if (!_form.IncludeNames)
+        {
+            _tab = Tab.Documents;
+        }
+        else if (_results is { } results)
+        {
+            if (_tab == Tab.Documents && results.TotalDocuments == 0 && results.TotalNames > 0)
+            {
+                _tab = Tab.Names;
+            }
+            else if (_tab == Tab.Names && results.TotalNames == 0 && results.TotalDocuments > 0)
+            {
+                _tab = Tab.Documents;
+            }
+        }
+    }
+
+    private async Task OnInputAsync(ChangeEventArgs e)
+    {
+        _text = e.Value?.ToString() ?? "";
+        _typing?.Cancel();
+        _typing?.Dispose();
+        var typing = _typing = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(Timings.SearchDelay, typing.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // typed again
+        }
+
+        GoToForm();
+    }
+
+    private Task SearchNowAsync()
+    {
+        _typing?.Cancel();
+        GoToForm();
+        return Task.CompletedTask;
+    }
+
+    private Task ChangeAsync(Action change)
+    {
+        change();
+        GoToForm();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Puts the box and the options in the address (replacing the history entry), which makes the page run the search.</summary>
+    private void GoToForm()
+    {
+        _form.Text = _text.Trim();
+        _navigatedText = _form.Text;
+        var url = _form.ToUrl(UniverseId);
+        if (Navigation.ToBaseRelativePath(Navigation.Uri) == url)
+        {
+            // Nothing in the address would change, so nothing would run: this is "Search" again, or a retry.
+            _ = InvokeAsync(async () =>
+            {
+                await RunSearchAsync();
+                StateHasChanged();
+            });
+            return;
+        }
+
+        Navigation.NavigateTo(url, new NavigationOptions { ReplaceHistoryEntry = true });
+    }
+
+    private static bool IsChecked(ChangeEventArgs e) => e.Value is true;
+
+    private static string Count(int total) => total >= SearchService.MaxMatches ? $"{SearchService.MaxMatches:N0}+" : total.ToString("N0", System.Globalization.CultureInfo.CurrentCulture);
+
+    private RenderFragment ResultList(IReadOnlyList<SearchHit> hits, int total, Func<SearchHit, RenderFragment> row) => @<div>
+        @if (hits.Count == 0)
+        {
+            <p class="rl-hint">
+                Nothing found for “@_form.Text.Trim()”.
+                @if (!_form.AllVersions)
+                {
+                    <text> Older versions and deleted items aren't searched unless you choose that above.</text>
+                }
+            </p>
+        }
+        else
+        {
+            <ol class="rl-hits">
+                @foreach (var hit in hits)
+                {
+                    <li class="rl-hit" @key="hit.RevisionId">@row(hit)</li>
+                }
+            </ol>
+            @if (hits.Count < total)
+            {
+                <p class="rl-hint">
+                    Showing the first @hits.Count.ToString("N0") of @Count(total).
+                    <button type="button" class="rl-link-button" @onclick="ShowMoreAsync">Show more</button>
+                </p>
+            }
+            @if (total >= SearchService.MaxMatches)
+            {
+                <p class="rl-hint">Only the best @SearchService.MaxMatches.ToString("N0") matches are kept. Add a word to narrow it down.</p>
+            }
+        }
+    </div>;
+
+    private async Task ShowMoreAsync()
+    {
+        _take += SearchRequest.DefaultTake;
+        await RunSearchAsync();
+    }
+
+    /// <summary>A document hit (F-60.2): the document's display name, an excerpt, and when that version was saved.</summary>
+    private RenderFragment DocumentHit(SearchHit hit) => @<div>
+        @{
+            var node = _model!.Node(hit.NodeId);
+            var live = node is not null && !hit.NodeIsDeleted;
+            var title = live ? _model.DisplayName(node!) : hit.NodeName;
+        }
+        <div class="rl-hit-title">
+            @if (live && hit.IsLatest)
+            {
+                <DocumentLink UniverseId="UniverseId" DocumentNodeId="hit.NodeId" Class="rl-hit-link">@title</DocumentLink>
+            }
+            else if (live)
+            {
+                <a class="rl-hit-link" href="@DocumentUrls.History(UniverseId, hit.NodeId, hit.RevisionId)">@title</a>
+            }
+            else
+            {
+                <span class="rl-hit-name">@title</span>
+            }
+            @if (!hit.IsLatest)
+            {
+                <span class="rl-badge">Older version</span>
+            }
+            @if (hit.NodeIsDeleted)
+            {
+                <span class="rl-badge">Deleted</span>
+            }
+        </div>
+        @PathLine(hit.NodeId)
+        @ExcerptText(hit.Excerpt)
+        <div class="rl-hit-meta">
+            Saved @Formats.LocalDateTime(hit.ValidFrom)
+            @if (live)
+            {
+                <text> · </text><a class="rl-hit-history" href="@DocumentUrls.History(UniverseId, hit.NodeId, hit.RevisionId)">@(hit.IsLatest ? "History" : "Open this version")</a>
+            }
+        </div>
+    </div>;
+
+    /// <summary>A name or description hit (F-60.2): the name, its type, and the description around the match.</summary>
+    private RenderFragment NameHit(SearchHit hit) => @<div>
+        @{
+            var node = _model!.Node(hit.NodeId);
+            var live = node is not null && !hit.NodeIsDeleted;
+        }
+        <div class="rl-hit-title">
+            <span class="rl-badge rl-hit-type">@_model.Type(hit.NodeTypeId).Name</span>
+            @if (live)
+            {
+                <a class="rl-hit-link" href="@_model.NodeUrl(node!)">@hit.NodeName</a>
+            }
+            else
+            {
+                <span class="rl-hit-name">@hit.NodeName</span>
+            }
+            @if (!hit.IsLatest)
+            {
+                <span class="rl-badge">Older name</span>
+                @if (live && node!.Name != hit.NodeName)
+                {
+                    <span class="rl-hint"> now “@node.Name”</span>
+                }
+            }
+            @if (hit.NodeIsDeleted)
+            {
+                <span class="rl-badge">Deleted</span>
+            }
+        </div>
+        @PathLine(hit.NodeId)
+        @ExcerptText(hit.Excerpt)
+        <div class="rl-hit-meta">Saved @Formats.LocalDateTime(hit.ValidFrom)</div>
+    </div>;
+
+    /// <summary>
+    /// Where the hit sits, from its view down to its parent ("Text Library › Series Stormlight › Book Oathbringer"), each step a link to
+    /// where it is listed. Nothing for a deleted item, which isn't in the tree any more.
+    /// </summary>
+    private RenderFragment PathLine(Guid nodeId) => @<PathSteps Steps="_model!.SearchPath(nodeId)" />;
+
+    /// <summary>The excerpt with its matches marked. Everything is text; nothing from a document is ever drawn as markup.</summary>
+    private static RenderFragment ExcerptText(SearchExcerpt excerpt) => @<p class="rl-hit-excerpt">
+        @if (excerpt.CutAtStart) { <text>… </text> }@foreach (var part in excerpt.Parts) { if (part.IsMatch) { <mark>@part.Text</mark> } else { <text>@part.Text</text> } }@if (excerpt.CutAtEnd) { <text> …</text> }
+    </p>;
+
+    public void Dispose()
+    {
+        _typing?.Cancel();
+        _typing?.Dispose();
+    }
+}

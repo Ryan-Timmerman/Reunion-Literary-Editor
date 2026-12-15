@@ -440,7 +440,7 @@ html, body {
     z-index: 20;
 }
 
-.rl-universe-menu, .rl-menu, .rl-bottom-more {
+.rl-universe-menu, .rl-menu, .rl-bottom-more, .rl-tools-menu {
     position: relative;
 }
 
@@ -1998,4 +1998,200 @@ del {
     border-color: var(--rl-warning-bg);
     background: var(--rl-warning-bg);
     color: var(--rl-text);
+}
+
+/* ---- Search (F-60) ---- */
+
+.rl-topbar-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem;
+    border-radius: 0.35rem;
+    color: inherit;
+    text-decoration: none;
+}
+
+.rl-topbar-link:hover, .rl-topbar-link.active {
+    background: var(--rl-hover);
+}
+
+.rl-search {
+    max-width: 60rem;
+    margin: 0 auto;
+    padding: 1rem;
+}
+
+.rl-search-form {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.rl-search-box {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0.5rem 0.75rem;
+    font: inherit;
+    color: var(--rl-text);
+    background: var(--rl-surface);
+    border: 1px solid var(--rl-border);
+    border-radius: 0.35rem;
+}
+
+.rl-search-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    margin: 0.75rem 0 0.25rem;
+}
+
+.rl-search-options label, .rl-search-group label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    cursor: pointer;
+}
+
+.rl-scope-toggle {
+    border: none;
+    background: none;
+    font: inherit;
+    color: inherit;
+    padding: 0.25rem 0;
+    cursor: pointer;
+}
+
+.rl-search-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin: 0.25rem 0;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--rl-border);
+    border-radius: 0.35rem;
+}
+
+.rl-search-group legend {
+    padding: 0 0.35rem;
+    font-size: 0.85rem;
+    color: var(--rl-muted);
+}
+
+.rl-search-results {
+    margin-top: 0.75rem;
+}
+
+.rl-hits {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.rl-hit {
+    padding: 0.6rem 0.25rem;
+    border-bottom: 1px solid var(--rl-border);
+}
+
+.rl-hit-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem;
+}
+
+.rl-hit-title .rl-badge {
+    margin-left: 0;
+}
+
+.rl-hit-link {
+    border: none;
+    background: none;
+    font: inherit;
+    font-weight: 600;
+    color: var(--rl-accent);
+    text-align: left;
+    padding: 0;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.rl-hit-link:hover {
+    text-decoration: underline;
+}
+
+.rl-hit-excerpt {
+    margin: 0.2rem 0;
+    overflow-wrap: anywhere;
+}
+
+/* A match is marked by weight as well as color, so it shows in every theme. */
+.rl-hit-excerpt mark {
+    background: var(--rl-selected);
+    color: inherit;
+    font-weight: 600;
+    border-radius: 0.15rem;
+}
+
+.rl-hit-meta {
+    font-size: 0.85rem;
+    color: var(--rl-muted);
+}
+
+.rl-hit-meta a {
+    color: inherit;
+}
+
+/* Where a search hit sits: small, muted, one step after another. */
+.rl-hit-path {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+    color: var(--rl-muted);
+}
+
+.rl-hit-path a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.rl-hit-path a:hover {
+    color: var(--rl-accent);
+    text-decoration: underline;
+}
+
+/* The Tools menu opens toward the left, so it stays on screen at the end of the top bar. */
+.rl-tools-items {
+    left: auto;
+    right: 0;
+    min-width: 10rem;
+}
+
+.rl-topbar-link {
+    border: none;
+    background: none;
+    cursor: pointer;
+}
+
+/* Delete log (F-91) */
+.rl-deletelog {
+    max-width: 60rem;
+    margin: 0 auto;
+    padding: 1rem;
+}
+
+.rl-deleted-row.restored {
+    opacity: 0.7;
+}
+
+.rl-deleted-items {
+    margin: 0.25rem 0 0.5rem;
+    padding-left: 1.25rem;
+    color: var(--rl-muted);
+}
+
+.rl-message-done {
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--rl-valid);
+    border-radius: 0.35rem;
 }

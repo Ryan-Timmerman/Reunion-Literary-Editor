@@ -53,6 +53,7 @@ public sealed class ImportService(DataServiceDependencies deps, UniverseService 
 
         await SaveAsync(db, ct).ConfigureAwait(false);
         var changes = await Deps.AccessIndex.RecomputeUniversesAsync(db, [universeId], ct).ConfigureAwait(false);
+        await FlushSearchAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         Deps.AccessEvents.Raise(changes);
         return new ImportResult(created.Summary, writer.NodeIds);
@@ -193,7 +194,7 @@ public sealed class ImportService(DataServiceDependencies deps, UniverseService 
             {
                 var revision = node.Revisions[i];
                 var parentId = ParentAt(node, revision);
-                db.NodeRevisions.Add(new NodeRevision
+                var added = new NodeRevision
                 {
                     Id = service.NewId(),
                     NodeId = id,
@@ -210,7 +211,9 @@ public sealed class ImportService(DataServiceDependencies deps, UniverseService 
                     ValidFrom = revision.ValidFrom,
                     ValidTo = i + 1 < node.Revisions.Count ? node.Revisions[i + 1].ValidFrom : null,
                     EditedBy = userId,
-                });
+                };
+                db.NodeRevisions.Add(added);
+                ImportService.QueueSearch(db, added, revision.Name, revision.Description);
             }
 
             if (!type.HasDocument)
@@ -267,6 +270,7 @@ public sealed class ImportService(DataServiceDependencies deps, UniverseService 
                 EditedBy = service.UserId,
             };
             db.DocumentRevisions.Add(revision);
+            ImportService.QueueSearch(db, revision, plainText);
 
             // Each label change closes the label before it; a removal only closes.
             DocumentVersionTag? open = null;

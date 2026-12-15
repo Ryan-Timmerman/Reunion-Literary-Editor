@@ -57,6 +57,9 @@ public static class DocumentUrls
     public static string History(Guid universeId, Guid documentNodeId, Guid? revisionId = null) =>
         $"universe/{universeId:D}/document/{documentNodeId:D}/history" + (revisionId is { } id ? $"?revision={id:D}" : "");
 
+    /// <summary>A view page with nothing selected.</summary>
+    public static string View(Guid universeId, string viewKey) => $"universe/{universeId:D}/view/{Uri.EscapeDataString(viewKey)}";
+
     /// <summary>The view page with a node selected (the breadcrumb's links, "back to the list").</summary>
     public static string Node(Guid universeId, string viewKey, Guid nodeId, string? typeKey = null) =>
         $"universe/{universeId:D}/view/{Uri.EscapeDataString(viewKey)}?" + (typeKey is null ? "" : $"type={Uri.EscapeDataString(typeKey)}&") + $"node={nodeId:D}";
