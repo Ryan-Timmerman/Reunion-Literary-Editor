@@ -7,6 +7,8 @@
 @inject ReunionLiterary.Core.Access.ICurrentUser User
 @inject IHostAccount Account
 @inject SessionState Session
+@inject TemplateService Templates
+@inject NavigationManager Navigation
 
 @* An administrator's view of one universe (W-03.6, W-03.7): label, owner and sharing, and the access explainer. Never its
    content: to read it an administrator gives themselves access here, which the history records. *@
@@ -25,6 +27,16 @@
             <h2>Structure</h2>
             <p class="rl-hint">The views, types and links this universe is built from. Editing them doesn't need access to its content.</p>
             <a class="rl-link" href="admin/universe/@UniverseId.ToString("D")/structure">Edit the structure</a>
+        </section>
+
+        <section class="rl-panel">
+            <h2>Save as a template</h2>
+            <p class="rl-hint">Copies the structure, tag palette and settings into a new template for creating universes. Never any content.</p>
+            <div class="rl-form">
+                <RadzenTextBox @bind-Value="_templateName" @bind-Value:event="oninput" MaxLength="200" Placeholder="Template name" aria-label="Template name" />
+                <RadzenTextBox @bind-Value="_templateDescription" Placeholder="Description (optional)" aria-label="Template description" />
+                <RadzenButton Text="Save as template" Icon="library_add" Click="SaveTemplateAsync" Disabled="string.IsNullOrWhiteSpace(_templateName)" ButtonStyle="ButtonStyle.Light" />
+            </div>
         </section>
 
         <section class="rl-panel">
@@ -69,6 +81,8 @@
     private string _explainUser = string.Empty;
     private string? _label;
     private string? _problem;
+    private string _templateName = string.Empty;
+    private string _templateDescription = string.Empty;
 
     [Parameter] public Guid UniverseId { get; set; }
 
@@ -94,5 +108,15 @@
     {
         _explanation = null;
         _problem = await Writes.RunAsync(async () => _explanation = await Sharing.ExplainAsync(UniverseId, Guid.Parse(_explainUser)));
+    }
+
+    private async Task SaveTemplateAsync()
+    {
+        TemplateDetail? created = null;
+        _problem = await Writes.RunAsync(async () => created = await Templates.CreateFromUniverseAsync(UniverseId, _templateName, _templateDescription));
+        if (created is not null)
+        {
+            Navigation.NavigateTo($"admin/templates/{created.Id:D}");
+        }
     }
 }
