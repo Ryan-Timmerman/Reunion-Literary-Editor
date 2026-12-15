@@ -237,6 +237,7 @@ public abstract class AccessTests(IDatabaseProvider provider) : DataTestBase(pro
         await DeniedAsync(() => H.Documents.GetWordCountsAsync(u.Id));
         await DeniedAsync(() => H.Documents.GetLibraryAsync(u.Id));
         await DeniedAsync(() => H.Documents.GetAutoSavesAsync(u.Id));
+        await DeniedAsync(() => H.Documents.RestoreRevisionAsync(revision, revision));
         await DeniedAsync(() => H.Documents.OverwriteWithAutoSaveAsync(document.NodeId, revision));
         await DeniedAsync(() => H.Documents.GetAsync(document.NodeId));
         await DeniedAsync(() => H.Documents.GetHistoryAsync(document.NodeId));

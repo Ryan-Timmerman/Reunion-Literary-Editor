@@ -112,6 +112,7 @@ public sealed class DraftsPageTests : BunitContext, IAsyncLifetime
 
         overwrite.Click();
         Assert.Equal("The old dragon sleeps.", (await Get<DocumentService>().GetAsync(outline.NodeId))!.PlainText.Trim()); // the first click only arms it
+        page.WaitForAssertion(() => Assert.Contains(page.FindAll(".rl-drafts-actions .rz-button"), b => b.TextContent.Contains("Click again to overwrite", StringComparison.Ordinal))); // it re-renders armed a moment after the first click
         page.FindAll(".rl-drafts-actions .rz-button").Single(b => b.TextContent.Contains("Click again to overwrite", StringComparison.Ordinal)).Click();
 
         page.WaitForAssertion(() => Assert.Contains("now has the text of the draft", page.Find(".rl-message-done").TextContent, StringComparison.Ordinal));
@@ -128,6 +129,7 @@ public sealed class DraftsPageTests : BunitContext, IAsyncLifetime
         var page = Open(outline.NodeId);
 
         page.FindAll(".rl-drafts-actions .rz-button").Single(b => b.TextContent.Contains("Delete this draft", StringComparison.Ordinal)).Click();
+        page.WaitForAssertion(() => Assert.Contains(page.FindAll(".rl-drafts-actions .rz-button"), b => b.TextContent.Contains("Click again to delete", StringComparison.Ordinal))); // it re-renders armed a moment after the first click
         page.FindAll(".rl-drafts-actions .rz-button").Single(b => b.TextContent.Contains("Click again to delete", StringComparison.Ordinal)).Click();
 
         page.WaitForAssertion(() => Assert.Contains("Deleted the draft", page.Find(".rl-message-done").TextContent, StringComparison.Ordinal));

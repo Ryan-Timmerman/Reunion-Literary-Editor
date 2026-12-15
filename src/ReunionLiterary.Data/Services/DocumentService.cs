@@ -304,6 +304,31 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
         return await SaveAsync(expectedRevisionId, draft.ContentHtml, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// "Restore this version" (F-47.5, W-10): makes an earlier revision's text the current one. It is an ordinary save of that text, so
+    /// nothing is rewritten: the revision it replaces and every other stay in the history, and the restored text becomes the newest
+    /// revision. Checked against <paramref name="expectedCurrentRevisionId"/>, the revision the caller was shown as current, so a save made
+    /// since fails with <see cref="DataErrorCode.Conflict"/>. Both revisions must be of one document; restoring the current text (or text
+    /// that is the same as it, ignoring the whitespace the editor reformats) is refused with <see cref="DataErrorCode.Invalid"/>.
+    /// Like any save it clears the user's draft of the document.
+    /// </summary>
+    public async Task<DocumentSnapshot> RestoreRevisionAsync(Guid revisionId, Guid expectedCurrentRevisionId, CancellationToken ct = default)
+    {
+        var source = await GetRevisionAsync(revisionId, ct).ConfigureAwait(false);
+        var expected = await GetRevisionAsync(expectedCurrentRevisionId, ct).ConfigureAwait(false);
+        if (source.NodeId != expected.NodeId)
+        {
+            throw NotFound("document revision of this document", revisionId);
+        }
+
+        if (DocumentMetrics.SameContent(source.ContentHtml, expected.ContentHtml))
+        {
+            throw new DataException(DataErrorCode.Invalid, "That version is the same as the current one.");
+        }
+
+        return await SaveAsync(expectedCurrentRevisionId, source.ContentHtml, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Throws away the current user's draft of a document (F-44 "discard").</summary>
     public async Task DiscardAutoSaveAsync(Guid nodeId, CancellationToken ct = default)
     {

@@ -43,6 +43,11 @@ else
             <p class="rl-error" role="alert">@_notice</p>
         }
 
+        @if (_done is not null)
+        {
+            <p class="rl-message-done" role="status">@_done</p>
+        }
+
         <div class="rl-history-body">
             <table class="rl-history-list">
                 <thead>
@@ -83,7 +88,23 @@ else
                         <label class="rl-label" for="version-label">Version label</label>
                         <input id="version-label" class="rl-version-input" value="@_labelText" maxlength="200" placeholder="e.g. Draft 2, Sent to editor"
                                @oninput="e => _labelText = e.Value?.ToString() ?? string.Empty" @onblur="SaveLabelAsync" @onkeydown="OnLabelKey" />
+                        @if (_restore is { CanRestore: true })
+                        {
+                            <ConfirmButton Text="Restore this version" ConfirmText="Click again to restore" Icon="history" Style="ButtonStyle.Primary"
+                                           Size="ButtonSize.Small" Disabled="@_busy" OnConfirm="RestoreAsync" />
+                        }
                     </div>
+                    @if (_restore is { Note: { } note })
+                    {
+                        <p class="rl-hint">@note</p>
+                    }
+                    else if (_restore is { CanRestore: true })
+                    {
+                        <p class="rl-hint">
+                            Makes this text the current version. Nothing is lost: the current text stays in the list as an earlier version.
+                            @(_hasDraft ? "You have an unsent draft of this document; restoring discards it." : "")
+                        </p>
+                    }
                     <div class="rl-subtab-list" role="tablist">
                         <button type="button" role="tab" class="rl-subtab @(_tab == "contents" ? "active" : "")" @onclick='() => _tab = "contents"'>Contents</button>
                         <button type="button" role="tab" class="rl-subtab @(_tab == "changes" ? "active" : "")" @onclick='() => _tab = "changes"'>Change from Previous</button>
@@ -118,6 +139,11 @@ else
     private NodeSnapshot? _node;
     private string? _problem;
     private string? _notice;
+    private string? _done;
+    private bool _busy;
+    private bool _hasDraft;
+    private DocumentSnapshot? _current;
+    private HistoryRestore? _restore;
     private IReadOnlyList<DocumentRevisionInfo> _revisions = [];
     private IReadOnlyDictionary<Guid, string> _labels = new Dictionary<Guid, string>();
     private IReadOnlyDictionary<Guid, string> _names = new Dictionary<Guid, string>();
@@ -226,6 +252,47 @@ else
         _changes[revisionId] = _diff;
         _labelText = _labels.GetValueOrDefault(revisionId) ?? "";
         _notice = null;
+        var currentInfo = _revisions.LastOrDefault(r => r.ValidTo is null);
+        _current = currentInfo is null ? null : currentInfo.RevisionId == revisionId ? _selected : await Documents.GetRevisionAsync(currentInfo.RevisionId);
+        _restore = HistoryRestore.For(_model?.CanWrite ?? false, _selected, _current);
+        _hasDraft = await Documents.GetAutoSaveAsync(NodeId) is not null;
+    }
+
+    // ---- Restore (F-47.5) ----
+
+    /// <summary>Makes the selected version the current one (a new revision), then shows that as the newest.</summary>
+    private async Task RestoreAsync()
+    {
+        if (_selected is not { } source || _current is not { } current)
+        {
+            return;
+        }
+
+        _notice = null;
+        _done = null;
+        _busy = true;
+        try
+        {
+            DocumentSnapshot? restored = null;
+            _notice = await Writes.RunAsync(async () => restored = await Documents.RestoreRevisionAsync(source.RevisionId, current.RevisionId));
+            await ReloadListAsync();
+            if (restored is not null)
+            {
+                await SelectAsync(restored.RevisionId);
+                _done = $"Restored the version from {Formats.LocalDateTime(source.ValidFrom)}. It is now the current version.";
+            }
+            else
+            {
+                // Showing a revision clears the notice, so keep the reason (a conflict names that someone saved since).
+                var reason = _notice;
+                await ShowAsync(source.RevisionId);
+                _notice = reason;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     /// <summary>The newest revisions' "Changes" bars, one at a time in the background, so the list shows at once.</summary>

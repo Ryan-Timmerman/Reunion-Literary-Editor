@@ -296,6 +296,86 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
         page.WaitForAssertion(() => Assert.Empty(Get<DocumentService>().GetLabelsAsync(_outline.NodeId).GetAwaiter().GetResult()));
     }
 
+    private static void Confirm(IRenderedComponent<DocumentHistoryPage> page, string text, string confirmText)
+    {
+        page.FindAll(".rl-history-label .rz-button").Single(b => b.TextContent.Contains(text, StringComparison.Ordinal)).Click();
+        // The button re-renders armed a moment after the first click.
+        page.WaitForAssertion(() => Assert.Contains(page.FindAll(".rl-history-label .rz-button"), b => b.TextContent.Contains(confirmText, StringComparison.Ordinal)));
+        page.FindAll(".rl-history-label .rz-button").Single(b => b.TextContent.Contains(confirmText, StringComparison.Ordinal)).Click();
+    }
+
+    [Fact]
+    public async Task Restoring_an_earlier_version_makes_it_current_and_keeps_every_revision_F47_5()
+    {
+        var (first, second) = await TwoSavesAsync();
+        var page = OpenHistory(first);
+
+        Confirm(page, "Restore this version", "Click again to restore");
+
+        page.WaitForAssertion(() => Assert.Contains("It is now the current version", page.Find(".rl-message-done").TextContent, StringComparison.Ordinal));
+        var documents = Get<DocumentService>();
+        Assert.Equal("One two three", (await documents.GetAsync(_outline.NodeId))!.PlainText.Trim());
+        Assert.Equal(4, (await documents.GetRevisionsAsync(_outline.NodeId)).Count); // the empty one, two saves, and the restore
+        Assert.Contains("five", (await documents.GetRevisionAsync(second)).PlainText, StringComparison.Ordinal); // what it replaced is still there
+        var newest = page.FindAll(".rl-history-list tbody tr")[0];
+        Assert.Contains("Current", newest.TextContent, StringComparison.Ordinal);
+        Assert.Contains("3", newest.Children[1].TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_current_version_offers_no_restore_and_the_first_click_only_arms_it_F47_5()
+    {
+        var (first, second) = await TwoSavesAsync();
+
+        var current = OpenHistory(second);
+        Assert.Empty(current.FindAll(".rl-history-label .rz-button"));
+
+        var older = OpenHistory(first);
+        older.FindAll(".rl-history-label .rz-button").Single().Click();
+        Assert.Equal("One two three four five", (await Get<DocumentService>().GetAsync(_outline.NodeId))!.PlainText.Trim());
+    }
+
+    [Fact]
+    public async Task A_version_with_the_same_text_as_the_current_says_so_instead_of_offering_restore_F47_5()
+    {
+        var documents = Get<DocumentService>();
+        var start = (await documents.GetAsync(_outline.NodeId))!;
+        var first = await documents.SaveAsync(start.RevisionId, "<p>Same words</p>");
+        await documents.SaveAsync(first.RevisionId, "<p>Other words</p>");
+        var third = await documents.SaveAsync((await documents.GetAsync(_outline.NodeId))!.RevisionId, "<p>Same words</p>");
+        Assert.NotEqual(first.RevisionId, third.RevisionId);
+
+        var page = OpenHistory(first.RevisionId);
+
+        Assert.Empty(page.FindAll(".rl-history-label .rz-button"));
+        Assert.Contains("same text as the current one", page.Find(".rl-history-detail .rl-hint").TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Restoring_when_someone_saved_since_it_was_opened_is_refused_and_says_why_F47_5()
+    {
+        var (first, second) = await TwoSavesAsync();
+        var page = OpenHistory(first);
+        await Get<DocumentService>().SaveAsync(second, "<p>Saved while the page was open</p>");
+
+        Confirm(page, "Restore this version", "Click again to restore");
+
+        page.WaitForAssertion(() => Assert.Contains("changed", page.Find("[role=alert]").TextContent, StringComparison.Ordinal));
+        Assert.Equal("Saved while the page was open", (await Get<DocumentService>().GetAsync(_outline.NodeId))!.PlainText.Trim());
+        Assert.Empty(page.FindAll(".rl-message-done"));
+    }
+
+    [Fact]
+    public async Task An_unsent_draft_is_mentioned_because_restoring_discards_it_F47_5()
+    {
+        var (first, second) = await TwoSavesAsync();
+        await Get<DocumentService>().AutoSaveAsync(second, "<p>Typed but not saved</p>");
+
+        var page = OpenHistory(first);
+
+        Assert.Contains("unsent draft", page.Find(".rl-history-detail .rl-hint").TextContent, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_history_of_a_node_that_is_not_a_document_is_refused()
     {
