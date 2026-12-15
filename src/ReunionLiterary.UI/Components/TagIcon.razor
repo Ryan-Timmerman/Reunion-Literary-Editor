@@ -6,11 +6,11 @@
     {
         if (TagShapes.Points(Tag.Shape) is { } points)
         {
-            <polygon points="@points" fill="@Model.PaletteCss(Tag.Fill)" stroke="@Model.PaletteCss(Tag.Stroke)" stroke-width="2" stroke-linejoin="round" />
+            <polygon points="@points" fill="@Palette.Css(Tag.Fill)" stroke="@Palette.Css(Tag.Stroke)" stroke-width="2" stroke-linejoin="round" />
         }
         else
         {
-            <circle cx="8" cy="8" r="6" fill="@Model.PaletteCss(Tag.Fill)" stroke="@Model.PaletteCss(Tag.Stroke)" stroke-width="2" />
+            <circle cx="8" cy="8" r="6" fill="@Palette.Css(Tag.Fill)" stroke="@Palette.Css(Tag.Stroke)" stroke-width="2" />
         }
     }
 </svg>
@@ -18,7 +18,13 @@
 @code {
     [Parameter, EditorRequired] public Tag Tag { get; set; }
 
-    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+    /// <summary>The universe whose palette colors it (give this or <see cref="Colors"/>).</summary>
+    [Parameter] public UniverseModel? Model { get; set; }
+
+    /// <summary>A palette to draw with, instead of a universe's (the structure editor's draft palette).</summary>
+    [Parameter] public TagColors? Colors { get; set; }
+
+    private TagColors Palette => Colors ?? Model?.Colors ?? throw new InvalidOperationException("A tag icon needs a universe or a palette.");
 
     [Parameter] public int Size { get; set; } = 16;
 

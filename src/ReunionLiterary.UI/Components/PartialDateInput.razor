@@ -45,7 +45,7 @@ else
     </select>
     <input type="time" class="rl-select rl-date-time" aria-label="@AriaTime" value="@_entry.Time"
            disabled="@(Disabled || !_entry.CanPickTime)" @onchange="e => ChangeAsync(() => _entry.Time = Str(e))" />
-    <button type="button" class="rl-link-button rl-date-done" aria-label="@("Done with " + Label)" @onclick="() => _open = false">Done</button>
+    <button type="button" class="rl-link-button rl-date-done" aria-label="@("Done with " + Label)" @onclick="DoneAsync">Done</button>
 </span>
 }
 
@@ -62,6 +62,15 @@ else
     [Parameter] public EventCallback<string> ValueChanged { get; set; }
 
     [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Raised when the controls are closed with Done: the date is accepted (the side panel saves it then).</summary>
+    [Parameter] public EventCallback OnDone { get; set; }
+
+    private async Task DoneAsync()
+    {
+        _open = false;
+        await OnDone.InvokeAsync();
+    }
 
     protected override void OnParametersSet()
     {

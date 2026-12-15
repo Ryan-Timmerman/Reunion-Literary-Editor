@@ -1,4 +1,4 @@
-﻿using System.Runtime.Versioning;
+using System.Runtime.Versioning;
 using Microsoft.AspNetCore.Components.WebView.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Hosting;
@@ -7,6 +7,7 @@ using Microsoft.Maui.Platforms.Linux.Gtk4.Essentials.Hosting;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Hosting;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Platform;
 using ReunionLiterary.UI.Hosting;
+using ReunionLiterary.UI.Services;
 
 [assembly: SupportedOSPlatform("linux")]
 
@@ -19,10 +20,13 @@ public sealed class Program : GtkMauiApplication
     /// The database file: <c>~/.local/share/net.reunionliterary.editor/reunion.db</c> (XDG data home). The GTK4
     /// backend doesn't implement MAUI's <c>FileSystem.AppDataDirectory</c>, so .NET's own folder is used.
     /// </summary>
-    public static string DatabasePath => Path.Combine(
+    public static string DefaultDatabasePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create),
         "net.reunionliterary.editor",
         "reunion.db");
+
+    /// <summary>The file this run opens: <c>--db</c>, <c>REUNION_DB</c>, the file remembered from the dashboard, or the default (F-111.7).</summary>
+    public static string DatabasePath => DatabaseChoice.Resolve(DefaultDatabasePath, Environment.GetCommandLineArgs());
 
     public static void Main(string[] args) => new Program().Run(args);
 
@@ -32,7 +36,7 @@ public sealed class Program : GtkMauiApplication
         builder.AddLinuxGtk4Essentials();
         builder.Services.AddLinuxGtk4BlazorWebView();
 
-        builder.Services.AddReunionLocalApp(DatabasePath);
+        builder.Services.AddReunionLocalApp(DatabasePath, defaultDatabasePath: DefaultDatabasePath);
         return builder.Build();
     }
 }

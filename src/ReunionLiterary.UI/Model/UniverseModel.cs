@@ -297,6 +297,34 @@ public sealed class UniverseModel
         return new NodeMove(node, parentId, place);
     }
 
+    /// <summary>
+    /// Why a drop next to <paramref name="target"/> did nothing, when the reason is the parent's ordering: children ordered by date or by
+    /// name have no place to choose, so the message says what decides where the node sits. Null when the drop is fine or refused for
+    /// another reason (shown red while hovering, F-13.3).
+    /// </summary>
+    public string? DropRefusal(NodeSnapshot node, NodeSnapshot target, DropPosition position)
+    {
+        if (position == DropPosition.Into || node.NodeId == target.NodeId || node.ParentNodeId != target.ParentNodeId
+            || target.ParentNodeId is not { } parentId || Node(parentId) is not { } parent || !CanWrite)
+        {
+            return null;
+        }
+
+        var ordering = IsSelfOrdered(parent, node) ? OrderingOf(parent, node) : OrderingOf(parent, target);
+        return ordering switch
+        {
+            ChildOrdering.ByDate => node.Start.Length == 0
+                ? $"{TypeOf(node).PluralName} here are ordered by date, and {node.Name} has none, so it comes last. Give it a date to place it."
+                : $"{TypeOf(node).PluralName} here are ordered by date. Change the date of {node.Name} to move it.",
+            ChildOrdering.Alphabetical => $"{TypeOf(node).PluralName} here are ordered by name, so they can't be placed by hand.",
+            _ => null,
+        };
+    }
+
+    /// <summary>Whether <paramref name="node"/> sits in a list ordered by date but has no date, so it is listed last.</summary>
+    public bool IsUndatedInDateOrder(NodeSnapshot node) =>
+        node.Start.Length == 0 && node.ParentNodeId is { } parentId && Node(parentId) is { } parent && OrderingOf(parent, node) == ChildOrdering.ByDate;
+
     /// <summary>The nodes a "Move into…" choice offers (F-13): every node that <see cref="CanMoveInto"/> allows, except the current parent.</summary>
     public IReadOnlyList<NodeSnapshot> MoveIntoChoices(NodeSnapshot node) =>
         [.. _nodes.Values.Where(n => n.NodeId != node.ParentNodeId && CanMoveInto(node, n))
@@ -779,10 +807,15 @@ public sealed class UniverseModel
     // ---- Colors (A.7, F-70, F-71) ----
 
     /// <summary>A palette slot's color as CSS; black if the slot is missing.</summary>
-    public string PaletteCss(int slot) => Palette.FirstOrDefault(p => p.Slot == slot) is { } p ? CssColors.ToCss(p.ColorHex) : "#000000";
+    public string PaletteCss(int slot) => Colors.Css(slot);
+
+    /// <summary>The palette as the tag icon and picker take it.</summary>
+    public TagColors Colors => _colors ??= new TagColors(Palette);
+
+    private TagColors? _colors;
 
     /// <summary>The row tint for a tag (F-71): its background color, see-through; none for slot 0 ("no highlight").</summary>
-    public string? TintCss(Tag tag) => tag.HasHighlight ? CssColors.ToCss(Palette.FirstOrDefault(p => p.Slot == tag.Background)?.ColorHex ?? "#000000", alpha: 0x55) : null;
+    public string? TintCss(Tag tag) => Colors.Tint(tag);
 }
 
 /// <summary>A child type that can be created under a parent, with the rule that allows it.</summary>

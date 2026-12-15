@@ -63,7 +63,7 @@ public static class ReunionUiServiceCollectionExtensions
     /// The local apps (Windows, Android, Linux): one SQLite database at <paramref name="databasePath"/> and one
     /// local user, who administers it (F-111.6). The user is the database's first user, or a new one on first run.
     /// </summary>
-    public static IServiceCollection AddReunionLocalApp(this IServiceCollection services, string databasePath, string userDisplayName = "Local user")
+    public static IServiceCollection AddReunionLocalApp(this IServiceCollection services, string databasePath, string userDisplayName = "Local user", string? defaultDatabasePath = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(databasePath);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);
@@ -73,6 +73,8 @@ public static class ReunionUiServiceCollectionExtensions
         var localUser = new LocalCurrentUser();
 
         services.AddSingleton(localUser);
+        services.TryAddSingleton<IAppRestarter, ProcessAppRestarter>();
+        services.AddSingleton(sp => new LocalDatabase(defaultDatabasePath ?? databasePath, databasePath, sp.GetRequiredService<IAppRestarter>(), sp.GetService<IDatabaseFilePicker>()));
         services.TryAddSingleton<IDeviceTimeZone, OperatingSystemTimeZone>(); // the window is on this device; the web host asks the browser instead
         services.AddSingleton(DatabaseLocation.SqliteFile(databasePath));
         services.TryAddSingleton(new ImportOptions { PauseWritesDuringImports = true });

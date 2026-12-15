@@ -1,7 +1,10 @@
-@* Picks a tag (F-12): a shape and three palette slots (fill, outline, background). *@
+@* Picks a tag (F-12): a shape and three palette slots (fill, outline, background). Every choice in a menu is drawn as the tag
+   would look with that choice applied and the other three parts as they are now, so the effect of a shape or color is seen
+   before it is picked (as in TRWEdit3). Used by the node editor (a universe's palette) and the structure editor (a type's
+   default tag, on the draft palette). *@
 <div class="rl-tag-picker">
     <button type="button" class="rl-tag-button" style="@BackgroundStyle(Value)" title="Change the tag" @onclick="() => _open = !_open">
-        <TagIcon Tag="Value" Model="Model" Size="20" ShowBlank="true" />
+        <TagIcon Tag="Value" Colors="Palette" Size="20" ShowBlank="true" />
     </button>
     @if (_open)
     {
@@ -11,9 +14,10 @@
                 <div class="rl-swatches">
                     @foreach (var shape in TagShapes.All)
                     {
-                        <button type="button" class="rl-swatch @(shape == Value.Shape ? "selected" : "")" title="@TagShapes.Name(shape)"
-                                @onclick="() => Change(new Tag(shape, Value.Fill, Value.Stroke, Value.Background))">
-                            <TagIcon Tag="new Tag(shape, Value.Fill, Value.Stroke, 0)" Model="Model" ShowBlank="true" />
+                        var preview = new Tag(shape, Value.Fill, Value.Stroke, Value.Background);
+                        <button type="button" class="rl-swatch @(shape == Value.Shape ? "selected" : "")" title="@TagShapes.Name(shape)" style="@BackgroundStyle(preview)"
+                                @onclick="() => Change(preview)">
+                            <TagIcon Tag="preview" Colors="Palette" ShowBlank="true" />
                         </button>
                     }
                 </div>
@@ -23,11 +27,14 @@
                 <div class="rl-tag-section">
                     <span class="rl-label">@label</span>
                     <div class="rl-swatches">
-                        @foreach (var slot in Model.Palette)
+                        @foreach (var slot in Palette.Slots)
                         {
+                            var preview = With(Value, part, slot.Slot);
                             <button type="button" class="rl-swatch @(Slot(Value, part) == slot.Slot ? "selected" : "")"
-                                    title="@(slot.Label ?? $"Color {slot.Slot}")" style="background:@Model.PaletteCss(slot.Slot)"
-                                    @onclick="() => Change(With(Value, part, slot.Slot))"></button>
+                                    title="@(slot.Label ?? $"Color {slot.Slot}")" style="@BackgroundStyle(preview)"
+                                    @onclick="() => Change(preview)">
+                                <TagIcon Tag="preview" Colors="Palette" ShowBlank="true" />
+                            </button>
                         }
                     </div>
                 </div>
@@ -44,7 +51,13 @@
 
     [Parameter] public EventCallback<Tag> ValueChanged { get; set; }
 
-    [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
+    /// <summary>The universe whose palette colors the tags (give this or <see cref="Colors"/>).</summary>
+    [Parameter] public UniverseModel? Model { get; set; }
+
+    /// <summary>A palette to use instead of a universe's (the structure editor's draft palette).</summary>
+    [Parameter] public TagColors? Colors { get; set; }
+
+    private TagColors Palette => Colors ?? Model?.Colors ?? throw new InvalidOperationException("A tag picker needs a universe or a palette.");
 
     private static readonly (string Label, int Part)[] Parts = [("Fill", 0), ("Outline", 1), ("Background", 2)];
 
@@ -57,7 +70,8 @@
         _ => new Tag(tag.Shape, tag.Fill, tag.Stroke, slot),
     };
 
-    private string BackgroundStyle(Tag tag) => Model.TintCss(tag) is { } tint ? $"background:{tint}" : "";
+    // The tag's background tint over white: a swatch shows the tag as a row would draw it.
+    private string BackgroundStyle(Tag tag) => Palette.Tint(tag) is { } tint ? $"background-image:linear-gradient({tint},{tint})" : "";
 
     private Task Change(Tag tag) => ValueChanged.InvokeAsync(tag);
 }

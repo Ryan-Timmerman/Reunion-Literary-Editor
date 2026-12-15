@@ -25,6 +25,9 @@
 
     [Parameter] public EventCallback<NodeMove> OnMove { get; set; }
 
+    /// <summary>A drop that changed nothing because of the parent's ordering (by date or name), with the reason.</summary>
+    [Parameter] public EventCallback<string> OnRefused { get; set; }
+
     private Task OnChange(TreeEventArgs args) =>
         args.Value is Guid id && Model.Node(id) is { } node ? OnSelect.InvokeAsync(node) : Task.CompletedTask;
 
@@ -46,7 +49,12 @@
 
     private async Task DropAsync(NodeSnapshot target, DropPosition position)
     {
-        if (Drag.End() is { } dragged && Model.MoveFor(dragged, target, position) is { } move)
+        if (Drag.End() is not { } dragged)
+        {
+            return;
+        }
+
+        if (Model.MoveFor(dragged, target, position) is { } move)
         {
             if (position == DropPosition.Into)
             {
@@ -54,6 +62,10 @@
             }
 
             await OnMove.InvokeAsync(move);
+        }
+        else if (Model.DropRefusal(dragged, target, position) is { } reason)
+        {
+            await OnRefused.InvokeAsync(reason);
         }
     }
 
@@ -89,6 +101,10 @@
                     </span>
                     <TagIcon Tag="node.Tag" Model="Model" />
                     <span class="rl-name">@node.Name</span>
+                    @if (Model.IsUndatedInDateOrder(node))
+                    {
+                        <span class="rl-no-date" title="Listed last because it has no date">no date</span>
+                    }
                     @if (!string.IsNullOrWhiteSpace(node.Description))
                     {
                         <span class="rl-description"> - @node.Description</span>

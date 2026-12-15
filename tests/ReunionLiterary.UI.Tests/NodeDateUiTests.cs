@@ -65,6 +65,41 @@ public sealed class NodeDateUiTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_drop_among_date_ordered_siblings_says_why_nothing_moved_and_undated_nodes_are_marked_F13()
+    {
+        var universes = Services.GetRequiredService<UniverseService>();
+        var universe = await universes.CreateFromTemplateAsync(BuiltInTemplates.BlankId, "Saga");
+        var structures = Services.GetRequiredService<StructureService>();
+        var state = await structures.GetAsync(universe.Id);
+        await structures.ApplyAsync(
+            universe.Id,
+            state.Structure with
+            {
+                NodeTypes = [.. state.Structure.NodeTypes, new NodeTypeDefinition { Key = "event", Name = "Event", PluralName = "Events", DefaultNewName = "New Event", ViewKey = "main", SortOrder = 5, ColorHex = "#112233", DateMode = NodeDateMode.Point }],
+                ChildRules = [.. state.Structure.ChildRules, new ChildRuleDefinition { ParentKey = "universe", ChildKey = "event", ChildDisplay = ChildDisplay.Nested, Ordering = ChildOrdering.ByDate }],
+            },
+            state.Version);
+        var rows = await universes.GetStructureRowsAsync(universe.Id);
+        var type = rows.NodeTypes.Single(t => t.Key == "event").Id;
+        var nodes = Services.GetRequiredService<NodeService>();
+        var early = await nodes.CreateAsync(universe.RootNodeId, type, "Early");
+        await nodes.EditAsync(early.RevisionId, new NodeEdit("Early", "", early.Tag, "1204", ""));
+        await nodes.CreateAsync(universe.RootNodeId, type, "Undated");
+
+        var model = await Services.GetRequiredService<UniverseLoader>().LoadAsync(universe.Id);
+        var shown = model.TopLevelNodes(model.Views.Single());
+        var dated = shown.Single(n => n.Name == "Early");
+        var undated = shown.Single(n => n.Name == "Undated");
+
+        Assert.Null(model.MoveFor(undated, dated, DropPosition.Before));
+        Assert.Contains("ordered by date", model.DropRefusal(undated, dated, DropPosition.Before), StringComparison.Ordinal);
+        Assert.Contains("Give it a date", model.DropRefusal(undated, dated, DropPosition.Before), StringComparison.Ordinal);
+        Assert.Contains("Change the date", model.DropRefusal(dated, undated, DropPosition.After), StringComparison.Ordinal);
+        Assert.True(model.IsUndatedInDateOrder(undated));
+        Assert.False(model.IsUndatedInDateOrder(dated));
+    }
+
+    [Fact]
     public void The_editor_names_dates_only_for_a_type_that_has_them()
     {
         var node = new NodeSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), "War", "", Tag.Default, "m", false, Guid.CreateVersion7(), DateTime.UtcNow, null, Guid.CreateVersion7(), "1204", "1210");

@@ -183,6 +183,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - F-111.4 **Built-in templates are read-only** (admins can duplicate them), so app updates can refresh them safely.
 - F-111.5 Structures are validated on save (A.12); invalid structures can't be saved as templates or applied to universes.
 - F-111.6 In the local single-user apps, the local user acts as admin.
+- F-111.7 **A local app can open a different SQLite file.** The file is chosen at start-up: `--db <path>`, then the `REUNION_DB` environment variable, then the path remembered in `database-path.txt` beside the default database, then the default. The dashboard's "Change…" (next to the file's path) opens a panel to open an existing Reunion database (checked before it is remembered), create a new one, or go back to the default; the Windows app adds a Browse button (file dialog), Linux takes a typed path. The app then restarts, because every service is built on one connection string. Not offered on Android (an app can't open files outside its own folder). The web host doesn't offer it. Tests: `LocalDatabaseTests`.
 
 ### F-112 Encrypted universes — ⏳ Later (nice-to-have) 👥
 **Not an early feature.** The app must still be built so that it can be added without a rewrite: see the [readiness rules in A.13](#a13-encryption-readiness-for-f-112), which apply from Phase 2 on.

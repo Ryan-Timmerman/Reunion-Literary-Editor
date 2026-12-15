@@ -70,7 +70,7 @@
                     <p class="rl-hint">
                         @if (Draft.Types.Where(t => t.ViewKey == view.Key).ToList() is { Count: > 0 } here)
                         {
-                            <text>Shows: @string.Join(", ", here.Select(t => t.PluralName))</text>
+                            <text>Shows: @for (var i = 0; i < here.Count; i++) { if (i > 0) { <text>, </text> } <span class="rl-type-text" style="@TypeStyle(here[i])">@here[i].PluralName</span> }</text>
                         }
                         else
                         {
@@ -96,7 +96,7 @@
             @foreach (var type in Draft.Types)
             {
                 <div class="rl-struct-card" data-type="@type.Key">
-                    <h3>@(type.Name.Length == 0 ? "(no name)" : type.Name)@if (type.IsSystem) { <span class="rl-badge">system</span> }</h3>
+                    <h3><span class="rl-type-text" style="@TypeStyle(type)">@(type.Name.Length == 0 ? "(no name)" : type.Name)</span>@if (type.IsSystem) { <span class="rl-badge">system</span> }</h3>
                     <div class="rl-struct-fields">
                         <label>Name <input class="rl-select" aria-label="Type name" value="@type.Name" @onchange="e => Set(() => type.Name = Text(e))" /></label>
                         <label>Plural <input class="rl-select" aria-label="Plural name" value="@type.PluralName" @onchange="e => Set(() => type.PluralName = Text(e))" /></label>
@@ -117,24 +117,8 @@
                             <label>
                                 Default tag
                                 <span class="rl-struct-tag">
-                                    <select class="rl-select" aria-label="Tag shape" @onchange="e => Set(() => type.Shape = Enum.Parse<TagShape>(Text(e)))">
-                                        @foreach (var shape in TagShapes.All)
-                                        {
-                                            <option value="@shape" selected="@(type.Shape == shape)">@TagShapes.Name(shape)</option>
-                                        }
-                                    </select>
-                                    <select class="rl-select" aria-label="Tag fill color" title="Fill" @onchange="e => Set(() => type.Fill = int.Parse(Text(e), CultureInfo.InvariantCulture))">
-                                        @for (var slot = 0; slot < Draft.TagPalette.Count; slot++)
-                                        {
-                                            <option value="@slot" selected="@(type.Fill == slot)">Fill @slot</option>
-                                        }
-                                    </select>
-                                    <select class="rl-select" aria-label="Tag outline color" title="Outline" @onchange="e => Set(() => type.Stroke = int.Parse(Text(e), CultureInfo.InvariantCulture))">
-                                        @for (var slot = 0; slot < Draft.TagPalette.Count; slot++)
-                                        {
-                                            <option value="@slot" selected="@(type.Stroke == slot)">Outline @slot</option>
-                                        }
-                                    </select>
+                                    <TagPicker Colors="DraftColors" Value="new Tag(type.Shape, type.Fill, type.Stroke, type.Background)"
+                                               ValueChanged="tag => Set(() => { type.Shape = tag.Shape; type.Fill = tag.Fill; type.Stroke = tag.Stroke; type.Background = tag.Background; })" />
                                 </span>
                             </label>
                             <label class="rl-struct-check">
@@ -199,12 +183,12 @@
                 }
 
                 <div class="rl-struct-card" data-parent="@parent.Key">
-                    <h3>Under @parent.Name</h3>
+                    <h3>Under <span class="rl-type-text" style="@TypeStyle(parent)">@parent.Name</span></h3>
                     @foreach (var rule in rules)
                     {
                         var child = Draft.Type(rule.ChildKey);
                         <div class="rl-struct-rule" data-rule="@rule.ParentKey>@rule.ChildKey">
-                            <b>@(child?.Name ?? rule.ChildKey)</b>
+                            <b class="rl-type-text" style="@TypeStyle(child)">@(child?.Name ?? rule.ChildKey)</b>
                             <label>
                                 Shown as
                                 <select class="rl-select" aria-label="How children are shown" @onchange="e => Set(() => StructureDraft.SetDisplay(rule, Enum.Parse<ChildDisplay>(Text(e))))">
@@ -240,14 +224,14 @@
                     <option value="">Under…</option>
                     @foreach (var type in Draft.Types)
                     {
-                        <option value="@type.Key">@type.Name</option>
+                        <option value="@type.Key" style="@TypeStyle(type)">@type.Name</option>
                     }
                 </select>
                 <select class="rl-select" aria-label="Child type" @bind="_ruleChild">
                     <option value="">can hold…</option>
                     @foreach (var type in Draft.Types.Where(t => !t.IsRoot))
                     {
-                        <option value="@type.Key">@type.Name</option>
+                        <option value="@type.Key" style="@TypeStyle(type)">@type.Name</option>
                     }
                 </select>
                 <select class="rl-select" aria-label="Shown as" @bind="_ruleDisplay">
@@ -295,7 +279,7 @@
                         @foreach (var rule in Draft.ReferenceRules.Where(r => r.ReferenceTypeKey == reference.Key).ToList())
                         {
                             <li>
-                                @(Draft.Type(rule.SourceTypeKey)?.Name ?? "Any type") <span class="rl-hint">@RuleLabel(reference)</span> @(Draft.Type(rule.TargetTypeKey)?.Name ?? "any type")
+                                <span class="rl-type-text" style="@TypeStyle(Draft.Type(rule.SourceTypeKey))">@(Draft.Type(rule.SourceTypeKey)?.Name ?? "Any type")</span> <span class="rl-hint">@RuleLabel(reference)</span> <span class="rl-type-text" style="@TypeStyle(Draft.Type(rule.TargetTypeKey))">@(Draft.Type(rule.TargetTypeKey)?.Name ?? "any type")</span>
                                 <ConfirmButton Text="Remove" Size="ButtonSize.ExtraSmall" OnConfirm="() => Set(() => Draft.RemoveReferenceRule(rule))" />
                             </li>
                         }
@@ -305,7 +289,7 @@
                             <option value="">Any type</option>
                             @foreach (var type in Draft.Types)
                             {
-                                <option value="@type.Key">@type.Name</option>
+                                <option value="@type.Key" style="@TypeStyle(type)">@type.Name</option>
                             }
                         </select>
                         <span>@Arrow(reference)</span>
@@ -313,7 +297,7 @@
                             <option value="">Any type</option>
                             @foreach (var type in Draft.Types)
                             {
-                                <option value="@type.Key">@type.Name</option>
+                                <option value="@type.Key" style="@TypeStyle(type)">@type.Name</option>
                             }
                         </select>
                         <RadzenButton Text="Allow" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="() => AddReferenceRule(reference)" />
@@ -451,6 +435,12 @@
             NullIfEmpty(_referenceTo.GetValueOrDefault(reference.Key))));
 
     private bool ChildHasDates(ChildRuleDraft rule) => Draft.Types.Any(t => t.Key == rule.ChildKey && t.DateMode != NodeDateMode.None);
+
+    // A type's name in its own color; a light color keeps a thin dark edge (.rl-type-text) so it still reads on the page.
+    private static string TypeStyle(TypeDraft? type) =>
+        string.IsNullOrEmpty(type?.ColorHex) ? "" : $"color:{CssColors.ToCss(type.ColorHex, 0xFF)}";
+
+    private TagColors DraftColors => TagColors.FromHex(Draft.TagPalette);
 
     private static string Text(ChangeEventArgs e) => e.Value as string ?? "";
 

@@ -10,6 +10,7 @@
 @inject SessionState Session
 @inject DatabaseLocation Database
 @inject IHostAccount Account
+@inject IServiceProvider Services
 
 <PageTitle>Reunion Literary Editor</PageTitle>
 
@@ -37,6 +38,10 @@
     @if (_panel == Panel.New)
     {
         <NewUniversePanel Universes="_universes" OnCancel="() => Show(Panel.None)" />
+    }
+    else if (_panel == Panel.Database && _local is not null && LocalDatabase.CanChange)
+    {
+        <DatabasePanel OnCancel="() => Show(Panel.None)" />
     }
     else if (_panel == Panel.Import && User.IsServerAdmin)
     {
@@ -154,6 +159,10 @@
         <div class="rl-info-row">
             <span class="rl-label">@Database.Kind</span>
             <span class="rl-path">@Database.Where</span>
+            @if (_local is not null && LocalDatabase.CanChange)
+            {
+                <RadzenButton Text="Change…" Icon="folder_open" Click="() => Show(Panel.Database)" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" />
+            }
         </div>
         <div class="rl-info-row">
             <RadzenLabel Text="Theme" Component="theme" />
@@ -172,7 +181,7 @@
 </div>
 
 @code {
-    private enum Panel { None, New, Import }
+    private enum Panel { None, New, Import, Database }
 
     private sealed record ContinueTarget(string Label, string Href);
 
@@ -182,11 +191,13 @@
     private readonly HashSet<Guid> _expanded = [];
     private bool _showArchived;
     private Panel _panel;
+    private LocalDatabase? _local;
 
     private DateTime Now => Clock.GetUtcNow().UtcDateTime;
 
     protected override async Task OnInitializedAsync()
     {
+        _local = Services.GetService(typeof(LocalDatabase)) as LocalDatabase;
         Session.CurrentUniverse = null; // no universe in front: Quick open and Quick add do nothing here
         Jobs.Changed += OnJobsChanged;
         await LoadAsync();

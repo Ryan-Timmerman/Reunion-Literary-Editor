@@ -63,13 +63,25 @@
 
     [Parameter] public EventCallback<NodeMove> OnMove { get; set; }
 
+    /// <summary>A drop that changed nothing because of the parent's ordering (by date or name), with the reason.</summary>
+    [Parameter] public EventCallback<string> OnRefused { get; set; }
+
     private string RowStyle(NodeSnapshot node) => Model.TintCss(node.Tag) is { } tint ? $"background:{tint}" : "";
 
     private async Task DropAsync(NodeSnapshot target, DropPosition position)
     {
-        if (Drag.End() is { } dragged && Model.MoveFor(dragged, target, position) is { } move)
+        if (Drag.End() is not { } dragged)
+        {
+            return;
+        }
+
+        if (Model.MoveFor(dragged, target, position) is { } move)
         {
             await OnMove.InvokeAsync(move);
+        }
+        else if (Model.DropRefusal(dragged, target, position) is { } reason)
+        {
+            await OnRefused.InvokeAsync(reason);
         }
     }
 }

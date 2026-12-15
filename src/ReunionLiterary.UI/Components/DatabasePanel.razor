@@ -1,0 +1,81 @@
+@inject LocalDatabase Local
+
+<div class="rl-panel rl-database-panel">
+    <h2>Open a different SQLite file</h2>
+    <p class="rl-muted">The app restarts on the file you choose. Your current file is left as it is.</p>
+    <div class="rl-form-row">
+        <RadzenLabel Text="File path" Component="databasePath" />
+        <RadzenTextBox Name="databasePath" @bind-Value="_path" MaxLength="1000" placeholder="@Local.DefaultPath" Style="width: 100%" />
+        @if (Local.CanBrowse)
+        {
+            <RadzenButton Text="Browse…" Icon="folder_open" Click="BrowseAsync" ButtonStyle="ButtonStyle.Light" />
+        }
+    </div>
+    @if (_error is not null)
+    {
+        <p class="rl-error" role="alert">@_error</p>
+    }
+    @if (_restarting)
+    {
+        <p role="status">Restarting…</p>
+    }
+    <div class="rl-actions">
+        <RadzenButton Text="Open" Icon="folder_open" Click="OpenAsync" Disabled="_restarting" ButtonStyle="ButtonStyle.Primary" />
+        <RadzenButton Text="Create new" Icon="note_add" Click="CreateAsync" Disabled="_restarting" ButtonStyle="ButtonStyle.Light" />
+        @if (!Local.IsDefault)
+        {
+            <RadzenButton Text="Use the default file" Click="DefaultAsync" Disabled="_restarting" ButtonStyle="ButtonStyle.Light" />
+        }
+        <RadzenButton Text="Cancel" Click="() => OnCancel.InvokeAsync()" Disabled="_restarting" ButtonStyle="ButtonStyle.Light" />
+    </div>
+</div>
+
+@code {
+    private string _path = string.Empty;
+    private string? _error;
+    private bool _restarting;
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private async Task BrowseAsync()
+    {
+        if (await Local.BrowseAsync() is { } picked)
+        {
+            _path = picked;
+            _error = null;
+        }
+    }
+
+    private Task OpenAsync() => ApplyAsync(Local.Open);
+
+    private Task CreateAsync() => ApplyAsync(Local.CreateNew);
+
+    private Task DefaultAsync() => ApplyAsync(_ =>
+    {
+        Local.UseDefault();
+        return null;
+    });
+
+    private async Task ApplyAsync(Func<string, string?> action)
+    {
+        try
+        {
+            _error = action(_path);
+        }
+        catch (InvalidOperationException e)
+        {
+            _error = e.Message;
+        }
+
+        if (_error is not null)
+        {
+            return;
+        }
+
+        _restarting = true;
+        StateHasChanged();
+        await Task.Delay(150); // let the "Restarting…" line draw before the window closes
+        Local.Restart();
+    }
+}

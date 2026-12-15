@@ -54,6 +54,8 @@ else
 }
 
 @code {
+    private void NotifyRefused(string reason) => Notifications.Notify(NotificationSeverity.Info, "Not moved", reason, TimeSpan.FromSeconds(8));
+
     private UniverseModel? _model;
     private ViewInfo? _view;
     private NodeSnapshot? _selected;
@@ -181,9 +183,9 @@ else
         switch (view.Kind)
         {
             case ViewKind.Tree:
-                <NodeTree Model="model" View="view" Selected="_selected" Expanded="Session.Expanded(UniverseId, view.Key)" Drag="_drag"
-                          OnSelect="SelectAsync" OnMove="MoveAsync" />
                 @CreateButtons(model.TopLevelChoices(view))
+                <NodeTree Model="model" View="view" Selected="_selected" Expanded="Session.Expanded(UniverseId, view.Key)" Drag="_drag"
+                          OnSelect="SelectAsync" OnMove="MoveAsync" OnRefused="NotifyRefused" />
                 break;
 
             case ViewKind.TabbedLists:
@@ -200,9 +202,9 @@ else
                 </div>
                 @if (type is not null)
                 {
-                    <NodeGrid Model="model" Nodes="Filtered(model.TopLevelNodes(view, type.Id))" Selected="_selected" Drag="_drag"
-                              OnSelect="SelectAsync" OnMove="MoveAsync" Empty="@EmptyText(type.PluralName)" />
                     @CreateButtons(model.TopLevelChoices(view).Where(c => c.Type.Id == type.Id).ToList())
+                    <NodeGrid Model="model" Nodes="Filtered(model.TopLevelNodes(view, type.Id))" Selected="_selected" Drag="_drag"
+                              OnSelect="SelectAsync" OnMove="MoveAsync" OnRefused="NotifyRefused" Empty="@EmptyText(type.PluralName)" />
                 }
                 break;
 
@@ -211,9 +213,9 @@ else
                 {
                     <div class="rl-subtabs">@FilterControl</div>
                 }
-                <NodeGrid Model="model" Nodes="Filtered(model.TopLevelNodes(view))" Selected="_selected" Drag="_drag"
-                          ShowType="@(model.TopLevelTypes(view).Count > 1)" OnSelect="SelectAsync" OnMove="MoveAsync" Empty="@EmptyText(view.Name)" />
                 @CreateButtons(model.TopLevelChoices(view))
+                <NodeGrid Model="model" Nodes="Filtered(model.TopLevelNodes(view))" Selected="_selected" Drag="_drag"
+                          ShowType="@(model.TopLevelTypes(view).Count > 1)" OnSelect="SelectAsync" OnMove="MoveAsync" OnRefused="NotifyRefused" Empty="@EmptyText(view.Name)" />
                 break;
         }
     };
@@ -531,7 +533,7 @@ else
                 return true;
             }
 
-            _editor.Rebase(current, $"{who ?? "Someone"} changed this {when}. Your edit is still here: Apply again to replace their change, or Undo changes to see theirs.");
+            _editor.Rebase(current, $"{who ?? "Someone"} changed this {when}. Your edit is still here: Save my change to replace theirs, or Undo changes to see theirs.");
             await ReloadAsync();
             return false;
         }

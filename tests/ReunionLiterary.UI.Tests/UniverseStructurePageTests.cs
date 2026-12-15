@@ -75,8 +75,8 @@ public sealed class UniverseStructurePageTests : BunitContext, IAsyncLifetime
         var page = Render<UniverseStructurePage>(p => p.Add(c => c.UniverseId, universe.Id));
 
         page.FindAll("[role=tab]").Single(t => t.TextContent == "Types").Click();
-        page.Find("[data-type='person'] button:last-of-type").Click();
-        page.Find("[data-type='person'] button:last-of-type").Click();
+        page.Find("[data-type='person'] .rl-row-actions button:last-of-type").Click();
+        page.Find("[data-type='person'] .rl-row-actions button:last-of-type").Click();
         Button(page, "Save").Click();
 
         // It asks, and nothing has changed yet.
@@ -97,8 +97,8 @@ public sealed class UniverseStructurePageTests : BunitContext, IAsyncLifetime
         var universe = await CreateClassicAsync();
         var page = Render<UniverseStructurePage>(p => p.Add(c => c.UniverseId, universe.Id));
         page.FindAll("[role=tab]").Single(t => t.TextContent == "Types").Click();
-        page.Find("[data-type='person'] button:last-of-type").Click();
-        page.Find("[data-type='person'] button:last-of-type").Click();
+        page.Find("[data-type='person'] .rl-row-actions button:last-of-type").Click();
+        page.Find("[data-type='person'] .rl-row-actions button:last-of-type").Click();
         Button(page, "Save").Click();
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll(".rl-confirm-plan")));
 

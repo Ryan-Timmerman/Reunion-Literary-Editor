@@ -1,5 +1,5 @@
 @* The side panel for the selected node (UI layout decisions): a header with its tag, type, name and ⋯ menu;
-   the Name / Description / Tag editor with Apply (F-12, F-101); its Edit-button document (Story Text) and
+   the Name / Description / Tag / date editor, which saves by itself (F-12, F-101); its Edit-button document (Story Text) and
    documents panel (F-40); create buttons for its tree children; its links (F-24); and, on touch devices,
    the move buttons (F-13). Writes go back to the view page, which runs them and reloads. *@
 <div class="rl-side">
@@ -50,37 +50,37 @@
 
     <section class="rl-editor">
         <div class="rl-editor-row">
-            <TagPicker Value="Editor.Tag" ValueChanged="tag => Editor.Tag = tag" Model="Model" />
-            <RadzenTextBox @bind-Value="Editor.Name" Immediate="true" Placeholder="Name" class="rl-editor-name" aria-label="Name" MaxLength="500" />
+            <TagPicker Value="Editor.Tag" ValueChanged="SetTagAsync" Model="Model" />
+            <RadzenTextBox @bind-Value="Editor.Name" Immediate="true" @onblur="SaveAsync" Placeholder="Name" class="rl-editor-name" aria-label="Name" MaxLength="500" />
         </div>
         @if (Model.TypeOf(Node).DateMode != NodeDateMode.None)
         {
             var period = Model.TypeOf(Node).DateMode == NodeDateMode.Period;
             <div class="rl-editor-dates">
-                <PartialDateInput Label="@(period ? "Start" : "Date")" Value="@Editor.Start" ValueChanged="v => Editor.Start = v" Disabled="!Model.CanWrite" />
+                <PartialDateInput Label="@(period ? "Start" : "Date")" Value="@Editor.Start" ValueChanged="v => Editor.Start = v" OnDone="OnApply" Disabled="!Model.CanWrite" />
                 @if (period)
                 {
-                    <PartialDateInput Label="End" Value="@Editor.End" ValueChanged="v => Editor.End = v" Disabled="!Model.CanWrite" />
+                    <PartialDateInput Label="End" Value="@Editor.End" ValueChanged="v => Editor.End = v" OnDone="OnApply" Disabled="!Model.CanWrite" />
                     @if (Model.CanWrite && Editor.Start.Length > 0 && Editor.End != Editor.Start)
                     {
-                        <button type="button" class="rl-link-button rl-same-date" title="Make the end the same as the start" @onclick="() => Editor.End = Editor.Start">End = start</button>
+                        <button type="button" class="rl-link-button rl-same-date" title="Make the end the same as the start" @onclick="SameDateAsync">End = start</button>
                     }
                 }
             </div>
         }
-        <RadzenTextArea @bind-Value="Editor.Description" Immediate="true" Placeholder="Description" Rows="3" class="rl-editor-description" aria-label="Description" />
+        <RadzenTextArea @bind-Value="Editor.Description" Immediate="true" @onblur="SaveAsync" Placeholder="Description" Rows="3" class="rl-editor-description" aria-label="Description" />
         @if (Editor.Problem is not null)
         {
             <p class="rl-error">@Editor.Problem</p>
         }
-        <div class="rl-actions">
-            <RadzenButton Text="Apply" Icon="check" Click="OnApply" Disabled="!Editor.IsDirty || !Editor.IsValid"
-                          ButtonStyle="@(Editor.IsDirty ? ButtonStyle.Warning : ButtonStyle.Light)" />
-            @if (Editor.IsDirty)
-            {
+        @* A change saves by itself when the field loses focus or a date is accepted; these show only when that save didn't happen. *@
+        @if (Editor.IsDirty && Editor.Problem is not null)
+        {
+            <div class="rl-actions">
+                <RadzenButton Text="Save my change" Icon="check" Click="OnApply" Disabled="!Editor.IsValid" ButtonStyle="ButtonStyle.Warning" />
                 <RadzenButton Text="Undo changes" Variant="Variant.Text" ButtonStyle="ButtonStyle.Light" Click="() => Editor.Load(Node)" />
-            }
-        </div>
+            </div>
+        }
     </section>
 
     <MoveButtons Model="Model" Node="Node" IsTree="IsTree" IsVisible="IsVisible" OnMove="move => move is null ? Task.CompletedTask : OnMove.InvokeAsync(move)" />
@@ -207,7 +207,22 @@
 
     [Parameter] public LayoutMode Layout { get; set; }
 
+    /// <summary>Saves the pending Name / Description / Tag / date edit (the view page runs it).</summary>
     [Parameter] public EventCallback OnApply { get; set; }
+
+    private Task SaveAsync() => OnApply.InvokeAsync();
+
+    private Task SetTagAsync(Tag tag)
+    {
+        Editor.Tag = tag;
+        return OnApply.InvokeAsync();
+    }
+
+    private Task SameDateAsync()
+    {
+        Editor.End = Editor.Start;
+        return OnApply.InvokeAsync();
+    }
 
     [Parameter] public EventCallback OnClose { get; set; }
 

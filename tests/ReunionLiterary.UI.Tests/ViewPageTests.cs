@@ -62,6 +62,20 @@ public sealed class ViewPageTests : BunitContext, IAsyncLifetime
     private async Task<NodeSnapshot> CurrentAsync(Guid nodeId) => (await Get<SnapshotService>().GetNodeAsync(nodeId))!;
 
     [Fact]
+    public async Task Losing_focus_in_the_name_saves_it_without_an_Apply_button_F101()
+    {
+        var ada = await Get<NodeService>().CreateAsync(_universe.RootNodeId, _types["person"], "Ada");
+        var page = Open(ada);
+
+        TypeName(page, "Ada Lovelace");
+        Assert.Equal("Ada", (await CurrentAsync(ada.NodeId)).Name); // typing alone saves nothing
+        page.Find("input.rl-editor-name").Blur();
+
+        page.WaitForAssertion(() => Assert.Equal("Ada Lovelace", CurrentAsync(ada.NodeId).GetAwaiter().GetResult().Name));
+        Assert.DoesNotContain(page.FindAll(".rl-editor .rz-button"), b => b.TextContent.Contains("Apply", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Leaving_the_page_applies_the_pending_edit()
     {
         var ada = await Get<NodeService>().CreateAsync(_universe.RootNodeId, _types["person"], "Ada");
@@ -95,13 +109,13 @@ public sealed class ViewPageTests : BunitContext, IAsyncLifetime
         TypeName(page, "Mine");
 
         await Get<NodeService>().EditAsync(ada.RevisionId, new NodeEdit("Theirs", "", Tag.Default)); // someone else
-        page.Find(".rl-editor .rz-button").Click(); // Apply
+        page.Find("input.rl-editor-name").Blur(); // losing focus saves
 
         page.WaitForAssertion(() => Assert.Contains("changed this", page.Markup, StringComparison.Ordinal));
         Assert.Equal("Mine", page.Find("input.rl-editor-name").GetAttribute("value"));
         Assert.Equal("Theirs", (await CurrentAsync(ada.NodeId)).Name);
 
-        page.Find(".rl-editor .rz-button").Click(); // Apply again: replaces theirs knowingly
+        page.FindAll(".rl-editor .rz-button").Single(b => b.TextContent.Contains("Save my change", StringComparison.Ordinal)).Click(); // replaces theirs knowingly
         page.WaitForAssertion(() => Assert.Equal("Mine", CurrentAsync(ada.NodeId).GetAwaiter().GetResult().Name));
     }
 

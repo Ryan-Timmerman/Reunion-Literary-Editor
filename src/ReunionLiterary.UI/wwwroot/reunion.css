@@ -2778,3 +2778,57 @@ del {
     font-style: italic;
     font-size: 0.85rem;
 }
+
+/* ---- Opening a different SQLite file (dashboard footer) ---- */
+
+.rl-database-panel .rl-form-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.rl-database-panel .rl-form-row .rz-textbox {
+    flex: 1 1 24rem;
+}
+
+/* ---- Node type names drawn in the type's own color (structure editor) ---- */
+
+.rl-type-text {
+    font-weight: 600;
+    /* A pale type color would vanish on a light theme: a faint edge keeps it readable on any. */
+    text-shadow: 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+/* A node in a date-ordered list that has no date yet: listed last. */
+.rl-no-date {
+    margin-left: 0.4rem;
+    padding: 0 0.35rem;
+    border: 1px dashed var(--rl-border);
+    border-radius: 0.6rem;
+    font-size: 0.75rem;
+    font-style: italic;
+    opacity: 0.75;
+}
+
+/* The top-level create buttons ("+ Campaign", "+ Event") stay at the top of a long list, in reach without scrolling to its end. */
+.rl-list-pane > .rl-create {
+    position: sticky;
+    top: -0.5rem;
+    z-index: 2;
+    margin: 0 0 0.5rem;
+    padding: 0.4rem 0;
+    background: var(--rl-bg, var(--rl-surface, Canvas));
+    border-bottom: 1px solid var(--rl-border);
+}
+
+/* Tag picker menus: each choice is a tag preview, so the tint behind it is drawn over white like a row's. */
+.rl-swatch {
+    background-color: #fff;
+}
+
+/* In the structure editor the picker sits at the right end of a row: open the menu leftwards so it stays on screen. */
+.rl-struct-tag .rl-tag-popup {
+    left: auto;
+    right: 0;
+}
