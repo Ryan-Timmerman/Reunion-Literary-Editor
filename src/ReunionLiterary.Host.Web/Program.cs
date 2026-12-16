@@ -7,6 +7,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ReunionLiterary.Core.Access;
 using ReunionLiterary.Data;
+using ReunionLiterary.Data.Access;
 using ReunionLiterary.Data.Postgres;
 using ReunionLiterary.Data.Services;
 using ReunionLiterary.Data.Sqlite;
@@ -96,6 +97,7 @@ builder.Services.AddSingleton(new StartupStep(async (sp, ct) =>
     {
         await PostgresRowSecurity.VerifyEnforcedAsync(sp.GetRequiredService<IDbContextFactory<ReunionDbContext>>(), ct);
         await sp.MigrateAccountsAsync(ct);
+        await sp.GetRequiredService<GuestAccessService>().EnsureAsync(ct);
     }
     else
     {
@@ -120,6 +122,22 @@ if (serverMode)
     }
 
     app.UseAuthentication();
+
+    // A visitor who hasn't signed in acts as the built-in guest while an administrator allows Global universes (W-03.5); the guest
+    // reads only what the Global grants give it. The sign-in pages see nobody, so signing in works as before. Blazor starts a
+    // circuit with this request's user, so the circuit is the guest too.
+    PathString[] accountPaths = ["/login", "/setup", "/invite", "/reset", "/logout"];
+    app.Use(async (context, next) =>
+    {
+        if (context.User.Identity?.IsAuthenticated != true
+            && !accountPaths.Any(p => context.Request.Path.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase))
+            && await context.RequestServices.GetRequiredService<GuestAccessService>().IsOpenAsync(context.RequestAborted))
+        {
+            context.User = GuestPrincipal.Create();
+        }
+
+        await next(context);
+    });
     app.UseAuthorization();
 }
 else

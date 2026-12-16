@@ -61,6 +61,11 @@ public sealed class PreferenceService(DataServiceDependencies deps) : DataServic
     public async Task SetAsync(string key, string? value, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
+        if (Deps.User.IsGuest)
+        {
+            return; // the guest is every visitor at once: nothing personal is saved for it
+        }
+
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         var userId = UserId;
         if (value is null)

@@ -5,20 +5,20 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace ReunionLiterary.Data.Postgres.Migrations;
 
 /// <inheritdoc />
-public partial class _20261214193935_RowLevelSecurity : Migration
+public partial class _20261216010344_GlobalVisibility : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        // Row-level security, the recompute of UniverseAccess and the roles (A.11). Hand-written: EF has no model for any of it.
+        // Hand-written: EF has no model for functions or policies. Global visibility (see GlobalVisibilitySql).
         ArgumentNullException.ThrowIfNull(migrationBuilder);
-        migrationBuilder.Sql(RowLevelSecuritySql.Up());
+        migrationBuilder.Sql(GlobalVisibilitySql.Up());
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         ArgumentNullException.ThrowIfNull(migrationBuilder);
-        migrationBuilder.Sql(RowLevelSecuritySql.Down());
+        migrationBuilder.Sql(GlobalVisibilitySql.Down());
     }
 }

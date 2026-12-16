@@ -7,6 +7,7 @@
     @* Everything is served by the app itself: no CDN, no web fonts from elsewhere. The stylesheets come from
        MainLayout, which switches them with the user's theme. *@
     <link rel="icon" href="data:," />
+    <style>#blazor-error-ui { display: none; }</style> @* the app's stylesheets load later, with the layout *@
     <ImportMap />
     <HeadOutlet @rendermode="PageRenderMode" />
 </head>

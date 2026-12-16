@@ -65,6 +65,7 @@ public static class DataServiceCollectionExtensions
     {
         services.Replace(ServiceDescriptor.Scoped<IUniverseAccess, ServerUniverseAccess>());
         services.Replace(ServiceDescriptor.Singleton<IAccessIndex, ServerAccessIndex>());
+        services.TryAddSingleton<GuestAccessService>();
         return services;
     }
 

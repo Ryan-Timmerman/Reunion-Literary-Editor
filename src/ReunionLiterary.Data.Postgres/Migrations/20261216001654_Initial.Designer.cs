@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using NpgsqlTypes;
 using ReunionLiterary.Data.Postgres;
 
 #nullable disable
@@ -12,8 +13,8 @@ using ReunionLiterary.Data.Postgres;
 namespace ReunionLiterary.Data.Postgres.Migrations;
 
 [DbContext(typeof(PostgresReunionDbContext))]
-[Migration("20261214193935_RowLevelSecurity")]
-partial class _20261214193935_RowLevelSecurity
+[Migration("20261216001654_Initial")]
+partial class _20261216001654_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -87,6 +88,9 @@ partial class _20261214193935_RowLevelSecurity
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<NpgsqlTsVector>("SearchVector")
+                    .HasColumnType("tsvector");
+
                 b.Property<Guid>("UniverseId")
                     .HasColumnType("uuid");
 
@@ -107,6 +111,11 @@ partial class _20261214193935_RowLevelSecurity
                     .IsUnique()
                     .HasDatabaseName("IX_DocumentRevisions_NodeId_Current")
                     .HasFilter("\"ValidTo\" IS NULL");
+
+                var index = b.HasIndex("SearchVector")
+                    .HasDatabaseName("IX_DocumentRevisions_SearchVector");
+
+                NpgsqlIndexBuilderExtensions.HasMethod(index, "gin");
 
                 b.HasIndex("NodeId", "ValidFrom");
 
@@ -305,6 +314,10 @@ partial class _20261214193935_RowLevelSecurity
                 b.Property<Guid>("CreatedBy")
                     .HasColumnType("uuid");
 
+                b.Property<string>("EndText")
+                    .IsRequired()
+                    .HasColumnType("text");
+
                 b.Property<Guid?>("EndedBy")
                     .HasColumnType("uuid");
 
@@ -313,6 +326,10 @@ partial class _20261214193935_RowLevelSecurity
 
                 b.Property<Guid>("SourceNodeId")
                     .HasColumnType("uuid");
+
+                b.Property<string>("StartText")
+                    .IsRequired()
+                    .HasColumnType("text");
 
                 b.Property<Guid>("TargetNodeId")
                     .HasColumnType("uuid");
@@ -345,7 +362,6 @@ partial class _20261214193935_RowLevelSecurity
                 b.HasIndex("UniverseId", "ValidTo");
 
                 b.HasIndex("SourceNodeId", "TargetNodeId", "ReferenceTypeId")
-                    .IsUnique()
                     .HasDatabaseName("IX_NodeReferences_Source_Target_Type_Current")
                     .HasFilter("\"ValidTo\" IS NULL");
 
@@ -364,6 +380,10 @@ partial class _20261214193935_RowLevelSecurity
                 b.Property<Guid>("EditedBy")
                     .HasColumnType("uuid");
 
+                b.Property<string>("EndText")
+                    .IsRequired()
+                    .HasColumnType("text");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -377,10 +397,17 @@ partial class _20261214193935_RowLevelSecurity
                 b.Property<Guid?>("ParentNodeId")
                     .HasColumnType("uuid");
 
+                b.Property<NpgsqlTsVector>("SearchVector")
+                    .HasColumnType("tsvector");
+
                 b.Property<string>("Sort")
                     .IsRequired()
                     .HasColumnType("text")
                     .UseCollation("C");
+
+                b.Property<string>("StartText")
+                    .IsRequired()
+                    .HasColumnType("text");
 
                 b.Property<int>("TagBackground")
                     .HasColumnType("integer");
@@ -412,6 +439,11 @@ partial class _20261214193935_RowLevelSecurity
                     .HasDatabaseName("IX_NodeRevisions_NodeId_Current")
                     .HasFilter("\"ValidTo\" IS NULL");
 
+                var index = b.HasIndex("SearchVector")
+                    .HasDatabaseName("IX_NodeRevisions_SearchVector");
+
+                NpgsqlIndexBuilderExtensions.HasMethod(index, "gin");
+
                 b.HasIndex("NodeId", "ValidFrom");
 
                 b.HasIndex("ParentNodeId", "ValidTo");
@@ -433,6 +465,9 @@ partial class _20261214193935_RowLevelSecurity
                 b.Property<string>("ColorHex")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<int>("DateMode")
+                    .HasColumnType("integer");
 
                 b.Property<string>("DefaultNewName")
                     .IsRequired()
@@ -531,6 +566,9 @@ partial class _20261214193935_RowLevelSecurity
                 b.Property<string>("Icon")
                     .HasColumnType("text");
 
+                b.Property<bool>("IsArchived")
+                    .HasColumnType("boolean");
+
                 b.Property<int?>("MaxChildren")
                     .HasColumnType("integer");
 
@@ -573,6 +611,12 @@ partial class _20261214193935_RowLevelSecurity
                 b.Property<bool>("IsArchived")
                     .HasColumnType("boolean");
 
+                b.Property<bool>("IsDirectional")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("IsTimed")
+                    .HasColumnType("boolean");
+
                 b.Property<string>("Key")
                     .IsRequired()
                     .HasColumnType("text");
@@ -607,6 +651,9 @@ partial class _20261214193935_RowLevelSecurity
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
+
+                b.Property<bool>("IsArchived")
+                    .HasColumnType("boolean");
 
                 b.Property<Guid>("ReferenceTypeId")
                     .HasColumnType("uuid");
@@ -735,6 +782,12 @@ partial class _20261214193935_RowLevelSecurity
 
                 b.Property<Guid>("RootNodeId")
                     .HasColumnType("uuid");
+
+                b.Property<int>("SearchIndexVersion")
+                    .HasColumnType("integer");
+
+                b.Property<int>("StructureVersion")
+                    .HasColumnType("integer");
 
                 b.HasKey("Id");
 

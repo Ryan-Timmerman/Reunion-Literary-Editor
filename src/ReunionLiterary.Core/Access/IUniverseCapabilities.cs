@@ -5,6 +5,7 @@ public enum UniverseCapability
 {
     GroupGrants,
     EveryoneGrants,
+    GlobalGrants,
     AdminSelfGrant,
     FullTextSearch,
     Download,

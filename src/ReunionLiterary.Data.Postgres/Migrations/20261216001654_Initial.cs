@@ -1,12 +1,13 @@
 using System;
 using Microsoft.EntityFrameworkCore.Migrations;
+using NpgsqlTypes;
 
 #nullable disable
 
 namespace ReunionLiterary.Data.Postgres.Migrations;
 
 /// <inheritdoc />
-public partial class _20261213225121_Initial : Migration
+public partial class _20261216001654_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -17,11 +18,128 @@ public partial class _20261213225121_Initial : Migration
             {
                 Id = table.Column<Guid>(type: "uuid", nullable: false),
                 DisplayName = table.Column<string>(type: "text", nullable: false),
-                CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                RetiredAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
             },
             constraints: table =>
             {
                 table.PrimaryKey("PK_Users", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Groups",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                Name = table.Column<string>(type: "text", nullable: false),
+                Description = table.Column<string>(type: "text", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                CreatedBy = table.Column<Guid>(type: "uuid", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Groups", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_Groups_Users_CreatedBy",
+                    column: x => x.CreatedBy,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Invites",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                Kind = table.Column<int>(type: "integer", nullable: false),
+                TargetUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                TokenHash = table.Column<string>(type: "text", nullable: false),
+                GroupAssignments = table.Column<string>(type: "text", nullable: false),
+                ExpiresAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                UsedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                UsedBy = table.Column<Guid>(type: "uuid", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Invites", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_Invites_Users_CreatedBy",
+                    column: x => x.CreatedBy,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_Invites_Users_TargetUserId",
+                    column: x => x.TargetUserId,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_Invites_Users_UsedBy",
+                    column: x => x.UsedBy,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ServerSettings",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                Key = table.Column<string>(type: "text", nullable: false),
+                Value = table.Column<string>(type: "text", nullable: false),
+                ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                EditedBy = table.Column<Guid>(type: "uuid", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_ServerSettings", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_ServerSettings_Users_EditedBy",
+                    column: x => x.EditedBy,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "UniverseOwnerChanges",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                UniverseId = table.Column<Guid>(type: "uuid", nullable: false),
+                PreviousOwnerId = table.Column<Guid>(type: "uuid", nullable: false),
+                NewOwnerId = table.Column<Guid>(type: "uuid", nullable: false),
+                ChangedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                ChangedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                IsAdminSelfGrant = table.Column<bool>(type: "boolean", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_UniverseOwnerChanges", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_UniverseOwnerChanges_Users_ChangedBy",
+                    column: x => x.ChangedBy,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_UniverseOwnerChanges_Users_NewOwnerId",
+                    column: x => x.NewOwnerId,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_UniverseOwnerChanges_Users_PreviousOwnerId",
+                    column: x => x.PreviousOwnerId,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
             });
 
         migrationBuilder.CreateTable(
@@ -36,7 +154,10 @@ public partial class _20261213225121_Initial : Migration
                 CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                 CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
                 ArchivedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                ArchivedBy = table.Column<Guid>(type: "uuid", nullable: true)
+                ArchivedBy = table.Column<Guid>(type: "uuid", nullable: true),
+                AdminLabel = table.Column<string>(type: "text", nullable: true),
+                SearchIndexVersion = table.Column<int>(type: "integer", nullable: false),
+                StructureVersion = table.Column<int>(type: "integer", nullable: false)
             },
             constraints: table =>
             {
@@ -111,6 +232,41 @@ public partial class _20261213225121_Initial : Migration
             });
 
         migrationBuilder.CreateTable(
+            name: "GroupMemberships",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                GroupId = table.Column<Guid>(type: "uuid", nullable: false),
+                UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                Role = table.Column<int>(type: "integer", nullable: false),
+                ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                EditedBy = table.Column<Guid>(type: "uuid", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_GroupMemberships", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_GroupMemberships_Groups_GroupId",
+                    column: x => x.GroupId,
+                    principalTable: "Groups",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_GroupMemberships_Users_EditedBy",
+                    column: x => x.EditedBy,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_GroupMemberships_Users_UserId",
+                    column: x => x.UserId,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
             name: "ReferenceTypes",
             columns: table => new
             {
@@ -123,6 +279,8 @@ public partial class _20261213225121_Initial : Migration
                 ColorHex = table.Column<string>(type: "text", nullable: true),
                 Icon = table.Column<string>(type: "text", nullable: true),
                 IsArchived = table.Column<bool>(type: "boolean", nullable: false),
+                IsDirectional = table.Column<bool>(type: "boolean", nullable: false),
+                IsTimed = table.Column<bool>(type: "boolean", nullable: false),
                 Key = table.Column<string>(type: "text", nullable: false)
             },
             constraints: table =>
@@ -161,6 +319,62 @@ public partial class _20261213225121_Initial : Migration
                     onDelete: ReferentialAction.Restrict);
                 table.ForeignKey(
                     name: "FK_TagPalette_Users_EditedBy",
+                    column: x => x.EditedBy,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "UniverseAccess",
+            columns: table => new
+            {
+                UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                UniverseId = table.Column<Guid>(type: "uuid", nullable: false),
+                Role = table.Column<int>(type: "integer", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_UniverseAccess", x => new { x.UserId, x.UniverseId });
+                table.ForeignKey(
+                    name: "FK_UniverseAccess_Universes_UniverseId",
+                    column: x => x.UniverseId,
+                    principalTable: "Universes",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_UniverseAccess_Users_UserId",
+                    column: x => x.UserId,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "UniverseGrants",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                UniverseId = table.Column<Guid>(type: "uuid", nullable: false),
+                AudienceType = table.Column<int>(type: "integer", nullable: false),
+                AudienceId = table.Column<Guid>(type: "uuid", nullable: true),
+                Role = table.Column<int>(type: "integer", nullable: false),
+                IsAdminSelfGrant = table.Column<bool>(type: "boolean", nullable: false),
+                ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                EditedBy = table.Column<Guid>(type: "uuid", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_UniverseGrants", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_UniverseGrants_Universes_UniverseId",
+                    column: x => x.UniverseId,
+                    principalTable: "Universes",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_UniverseGrants_Users_EditedBy",
                     column: x => x.EditedBy,
                     principalTable: "Users",
                     principalColumn: "Id",
@@ -240,6 +454,7 @@ public partial class _20261213225121_Initial : Migration
                 PluralName = table.Column<string>(type: "text", nullable: false),
                 DefaultNewName = table.Column<string>(type: "text", nullable: false),
                 HasDocument = table.Column<bool>(type: "boolean", nullable: false),
+                DateMode = table.Column<int>(type: "integer", nullable: false),
                 ViewId = table.Column<Guid>(type: "uuid", nullable: true),
                 SortOrder = table.Column<int>(type: "integer", nullable: false),
                 ColorHex = table.Column<string>(type: "text", nullable: false),
@@ -319,7 +534,8 @@ public partial class _20261213225121_Initial : Migration
                 ChildDisplay = table.Column<int>(type: "integer", nullable: false),
                 CreateLabel = table.Column<string>(type: "text", nullable: true),
                 ColorHex = table.Column<string>(type: "text", nullable: true),
-                Icon = table.Column<string>(type: "text", nullable: true)
+                Icon = table.Column<string>(type: "text", nullable: true),
+                IsArchived = table.Column<bool>(type: "boolean", nullable: false)
             },
             constraints: table =>
             {
@@ -352,7 +568,8 @@ public partial class _20261213225121_Initial : Migration
                 UniverseId = table.Column<Guid>(type: "uuid", nullable: false),
                 ReferenceTypeId = table.Column<Guid>(type: "uuid", nullable: false),
                 SourceNodeTypeId = table.Column<Guid>(type: "uuid", nullable: true),
-                TargetNodeTypeId = table.Column<Guid>(type: "uuid", nullable: true)
+                TargetNodeTypeId = table.Column<Guid>(type: "uuid", nullable: true),
+                IsArchived = table.Column<bool>(type: "boolean", nullable: false)
             },
             constraints: table =>
             {
@@ -395,7 +612,8 @@ public partial class _20261213225121_Initial : Migration
                 WordCount = table.Column<int>(type: "integer", nullable: false),
                 ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                 ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                EditedBy = table.Column<Guid>(type: "uuid", nullable: false)
+                EditedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                SearchVector = table.Column<NpgsqlTsVector>(type: "tsvector", nullable: true)
             },
             constraints: table =>
             {
@@ -430,6 +648,8 @@ public partial class _20261213225121_Initial : Migration
                 SourceNodeId = table.Column<Guid>(type: "uuid", nullable: false),
                 TargetNodeId = table.Column<Guid>(type: "uuid", nullable: false),
                 ReferenceTypeId = table.Column<Guid>(type: "uuid", nullable: false),
+                StartText = table.Column<string>(type: "text", nullable: false),
+                EndText = table.Column<string>(type: "text", nullable: false),
                 ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                 ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                 CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
@@ -490,11 +710,14 @@ public partial class _20261213225121_Initial : Migration
                 TagFill = table.Column<int>(type: "integer", nullable: false),
                 TagStroke = table.Column<int>(type: "integer", nullable: false),
                 TagBackground = table.Column<int>(type: "integer", nullable: false),
+                StartText = table.Column<string>(type: "text", nullable: false),
+                EndText = table.Column<string>(type: "text", nullable: false),
                 Sort = table.Column<string>(type: "text", nullable: false, collation: "C"),
                 IsDeleted = table.Column<bool>(type: "boolean", nullable: false),
                 ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                 ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                EditedBy = table.Column<Guid>(type: "uuid", nullable: false)
+                EditedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                SearchVector = table.Column<NpgsqlTsVector>(type: "tsvector", nullable: true)
             },
             constraints: table =>
             {
@@ -646,6 +869,12 @@ public partial class _20261213225121_Initial : Migration
             columns: new[] { "NodeId", "ValidFrom" });
 
         migrationBuilder.CreateIndex(
+            name: "IX_DocumentRevisions_SearchVector",
+            table: "DocumentRevisions",
+            column: "SearchVector")
+            .Annotation("Npgsql:IndexMethod", "gin");
+
+        migrationBuilder.CreateIndex(
             name: "IX_DocumentRevisions_UniverseId_NodeId",
             table: "DocumentRevisions",
             columns: new[] { "UniverseId", "NodeId" });
@@ -678,6 +907,55 @@ public partial class _20261213225121_Initial : Migration
             columns: new[] { "UniverseId", "DocumentRevisionId" });
 
         migrationBuilder.CreateIndex(
+            name: "IX_GroupMemberships_EditedBy",
+            table: "GroupMemberships",
+            column: "EditedBy");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_GroupMemberships_GroupId_UserId_Current",
+            table: "GroupMemberships",
+            columns: new[] { "GroupId", "UserId" },
+            unique: true,
+            filter: "\"ValidTo\" IS NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_GroupMemberships_UserId",
+            table: "GroupMemberships",
+            column: "UserId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Groups_CreatedBy",
+            table: "Groups",
+            column: "CreatedBy");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Groups_Name",
+            table: "Groups",
+            column: "Name",
+            unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Invites_CreatedBy",
+            table: "Invites",
+            column: "CreatedBy");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Invites_TargetUserId",
+            table: "Invites",
+            column: "TargetUserId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Invites_TokenHash",
+            table: "Invites",
+            column: "TokenHash",
+            unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Invites_UsedBy",
+            table: "Invites",
+            column: "UsedBy");
+
+        migrationBuilder.CreateIndex(
             name: "IX_NodeReferences_CreatedBy",
             table: "NodeReferences",
             column: "CreatedBy");
@@ -691,7 +969,6 @@ public partial class _20261213225121_Initial : Migration
             name: "IX_NodeReferences_Source_Target_Type_Current",
             table: "NodeReferences",
             columns: new[] { "SourceNodeId", "TargetNodeId", "ReferenceTypeId" },
-            unique: true,
             filter: "\"ValidTo\" IS NULL");
 
         migrationBuilder.CreateIndex(
@@ -745,6 +1022,12 @@ public partial class _20261213225121_Initial : Migration
             name: "IX_NodeRevisions_ParentNodeId_ValidTo",
             table: "NodeRevisions",
             columns: new[] { "ParentNodeId", "ValidTo" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_NodeRevisions_SearchVector",
+            table: "NodeRevisions",
+            column: "SearchVector")
+            .Annotation("Npgsql:IndexMethod", "gin");
 
         migrationBuilder.CreateIndex(
             name: "IX_NodeRevisions_UniverseId_NodeId",
@@ -839,6 +1122,18 @@ public partial class _20261213225121_Initial : Migration
             filter: "\"SystemKey\" IS NOT NULL");
 
         migrationBuilder.CreateIndex(
+            name: "IX_ServerSettings_EditedBy",
+            table: "ServerSettings",
+            column: "EditedBy");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ServerSettings_Key_Current",
+            table: "ServerSettings",
+            column: "Key",
+            unique: true,
+            filter: "\"ValidTo\" IS NULL");
+
+        migrationBuilder.CreateIndex(
             name: "IX_TagPalette_EditedBy",
             table: "TagPalette",
             column: "EditedBy");
@@ -849,6 +1144,55 @@ public partial class _20261213225121_Initial : Migration
             columns: new[] { "UniverseId", "Slot" },
             unique: true,
             filter: "\"ValidTo\" IS NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseAccess_UniverseId",
+            table: "UniverseAccess",
+            column: "UniverseId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseGrants_Audience_Current",
+            table: "UniverseGrants",
+            columns: new[] { "UniverseId", "AudienceType", "AudienceId" },
+            unique: true,
+            filter: "\"ValidTo\" IS NULL AND \"AudienceId\" IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseGrants_AudienceType_AudienceId_ValidTo",
+            table: "UniverseGrants",
+            columns: new[] { "AudienceType", "AudienceId", "ValidTo" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseGrants_EditedBy",
+            table: "UniverseGrants",
+            column: "EditedBy");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseGrants_Everyone_Current",
+            table: "UniverseGrants",
+            columns: new[] { "UniverseId", "AudienceType" },
+            unique: true,
+            filter: "\"ValidTo\" IS NULL AND \"AudienceId\" IS NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseOwnerChanges_ChangedBy",
+            table: "UniverseOwnerChanges",
+            column: "ChangedBy");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseOwnerChanges_NewOwnerId",
+            table: "UniverseOwnerChanges",
+            column: "NewOwnerId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseOwnerChanges_PreviousOwnerId",
+            table: "UniverseOwnerChanges",
+            column: "PreviousOwnerId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseOwnerChanges_UniverseId",
+            table: "UniverseOwnerChanges",
+            column: "UniverseId");
 
         migrationBuilder.CreateIndex(
             name: "IX_Universes_ArchivedBy",
@@ -911,16 +1255,35 @@ public partial class _20261213225121_Initial : Migration
             table: "UserPreferences",
             columns: new[] { "UserId", "Key" },
             unique: true);
+
+        // Hand-written, run after the tables exist: EF has no model for row-level security, roles or functions. A new migration is
+        // needed for any later change to these, and `dotnet ef migrations add` won't write them (see RowLevelSecuritySql).
+        // Row-level security, the recompute of UniverseAccess and the roles (A.11).
+        migrationBuilder.Sql(RowLevelSecuritySql.Up());
+        // Administrators read every universe's structure, palette and settings, never its content (F-111.1).
+        migrationBuilder.Sql(RowLevelSecuritySql.AdminStructureReadUp());
+        // The structure editor's counts, readable by an administrator without access to the universe.
+        migrationBuilder.Sql(RowLevelSecuritySql.StructureUsageUp());
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.Sql(RowLevelSecuritySql.StructureUsageDown());
+        migrationBuilder.Sql(RowLevelSecuritySql.AdminStructureReadDown());
+        migrationBuilder.Sql(RowLevelSecuritySql.Down());
+
         migrationBuilder.DropTable(
             name: "DocumentAutoSaves");
 
         migrationBuilder.DropTable(
             name: "DocumentVersionTags");
+
+        migrationBuilder.DropTable(
+            name: "GroupMemberships");
+
+        migrationBuilder.DropTable(
+            name: "Invites");
 
         migrationBuilder.DropTable(
             name: "NodeReferences");
@@ -935,7 +1298,19 @@ public partial class _20261213225121_Initial : Migration
             name: "ReferenceTypeRules");
 
         migrationBuilder.DropTable(
+            name: "ServerSettings");
+
+        migrationBuilder.DropTable(
             name: "TagPalette");
+
+        migrationBuilder.DropTable(
+            name: "UniverseAccess");
+
+        migrationBuilder.DropTable(
+            name: "UniverseGrants");
+
+        migrationBuilder.DropTable(
+            name: "UniverseOwnerChanges");
 
         migrationBuilder.DropTable(
             name: "UniverseSettings");
@@ -948,6 +1323,9 @@ public partial class _20261213225121_Initial : Migration
 
         migrationBuilder.DropTable(
             name: "DocumentRevisions");
+
+        migrationBuilder.DropTable(
+            name: "Groups");
 
         migrationBuilder.DropTable(
             name: "Nodes");

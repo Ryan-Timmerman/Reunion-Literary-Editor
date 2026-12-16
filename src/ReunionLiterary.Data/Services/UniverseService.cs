@@ -29,6 +29,10 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
     {
         ArgumentNullException.ThrowIfNull(name);
         EnsureValid(structure);
+        if (Deps.User.IsGuest)
+        {
+            throw new UniverseAccessDeniedException("Sign in to create a universe.");
+        }
 
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);

@@ -6,6 +6,9 @@ public enum GrantAudienceType
     User = 0,
     Group = 1,
     Everyone = 2,
+
+    /// <summary>Anyone at all, signed in or not (the built-in guest account stands in for visitors who aren't). Read-only: Viewer, never more.</summary>
+    Global = 3,
 }
 
 /// <summary>A user's role in a group (A.2 <c>GroupMemberships.Role</c>). Stored as integers: never renumber.</summary>
@@ -21,11 +24,12 @@ public enum GroupRole
 /// </summary>
 public readonly record struct GrantEntry(GrantAudienceType Audience, Guid? AudienceId, UniverseRole Role)
 {
-    /// <summary>Whether the grant is well formed: an ID for users and groups, none for Everyone, and no Owner role.</summary>
+    /// <summary>Whether the grant is well formed: an ID for users and groups, none for Everyone or Global, no Owner role, and only Viewer for Global.</summary>
     public bool IsValid =>
         Role is >= UniverseRole.None and <= UniverseRole.Manager
-        && (Audience == GrantAudienceType.Everyone ? AudienceId is null : AudienceId is { } id && id != Guid.Empty)
-        && (Role != UniverseRole.None || Audience == GrantAudienceType.User);
+        && (Audience is GrantAudienceType.Everyone or GrantAudienceType.Global ? AudienceId is null : AudienceId is { } id && id != Guid.Empty)
+        && (Role != UniverseRole.None || Audience == GrantAudienceType.User)
+        && (Audience != GrantAudienceType.Global || Role == UniverseRole.Viewer);
 }
 
 /// <summary>Where a user's effective role came from (W-03.4), for the access explainer (W-03.7).</summary>
@@ -45,6 +49,9 @@ public enum AccessSource
 
     /// <summary>Rule 3: the grant to everyone.</summary>
     EveryoneGrant,
+
+    /// <summary>Rule 3: the global (public, read-only) grant.</summary>
+    GlobalGrant,
 }
 
 /// <summary>A user's effective role in a universe and where it came from.</summary>
@@ -71,6 +78,7 @@ public static class AccessRules
     /// <paramref name="userGroupIds"/> the groups the user belongs to now.
     /// </summary>
     /// <remarks>
+    /// The guest account (<see cref="GuestAccount.UserId"/>) only ever gets the Global grant: Everyone's and the rest are for accounts.
     /// 1. The owner is always Owner. 2. Otherwise a grant to the user wins, even if lower than a group's or
     /// Everyone's, and a user grant of None blocks access. 3. Otherwise the highest of the user's group grants
     /// and the Everyone grant. 4. Otherwise nothing.
@@ -104,7 +112,7 @@ public static class AccessRules
 
                 case GrantAudienceType.Group when grant.AudienceId is { } groupId && userGroupIds.Contains(groupId) && grant.Role > UniverseRole.None:
                     // On a tie a group grant is named rather than Everyone's, whichever comes first.
-                    if (grant.Role > best || (grant.Role == best && source == AccessSource.EveryoneGrant))
+                    if (grant.Role > best || (grant.Role == best && source is AccessSource.EveryoneGrant or AccessSource.GlobalGrant))
                     {
                         best = grant.Role;
                         source = AccessSource.GroupGrant;
@@ -118,9 +126,15 @@ public static class AccessRules
 
                     break;
 
-                case GrantAudienceType.Everyone when grant.Role > best:
+                case GrantAudienceType.Everyone when grant.Role > best && userId != GuestAccount.UserId:
                     best = grant.Role;
                     source = AccessSource.EveryoneGrant;
+                    groups.Clear();
+                    break;
+
+                case GrantAudienceType.Global when grant.Role > best:
+                    best = UniverseRole.Viewer;
+                    source = AccessSource.GlobalGrant;
                     groups.Clear();
                     break;
             }

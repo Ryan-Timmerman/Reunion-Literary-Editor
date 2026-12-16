@@ -69,6 +69,10 @@ else
                 {
                     <option value="@GrantAudienceType.Everyone">Everyone on this server</option>
                 }
+                @if (_allowGlobal)
+                {
+                    <option value="@GrantAudienceType.Global">Anyone, even without signing in</option>
+                }
             </select>
             @if (_newAudience == GrantAudienceType.Group)
             {
@@ -172,6 +176,7 @@ else
     private IReadOnlyList<PersonInfo> _people = [];
     private IReadOnlyList<GrantHistoryEntry>? _history;
     private bool _allowEveryone;
+    private bool _allowGlobal;
     private bool _selfAccess;
     private GrantAudienceType _newAudience = GrantAudienceType.Group;
     private string _newGroup = string.Empty;
@@ -201,10 +206,11 @@ else
             _groups = await Groups.ListAsync();
             _people = await Sharing.ListPeopleAsync();
             _allowEveryone = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowEveryoneSharing);
+            _allowGlobal = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowGlobalSharing);
             _label = _sharing.AdminLabel ?? string.Empty;
             _selfAccess = User.IsServerAdmin && _sharing.OwnerUserId != User.UserId
                 && !_sharing.Grants.Any(g => g.AudienceType == GrantAudienceType.User && g.AudienceId == User.UserId && g.Role >= UniverseRole.Manager);
-            if (!_allowEveryone && _newAudience == GrantAudienceType.Everyone)
+            if ((!_allowEveryone && _newAudience == GrantAudienceType.Everyone) || (!_allowGlobal && _newAudience == GrantAudienceType.Global))
             {
                 _newAudience = GrantAudienceType.Group;
             }
@@ -216,6 +222,7 @@ else
     {
         GrantAudienceType.User => "person",
         GrantAudienceType.Group => "group",
+        GrantAudienceType.Global => "anyone",
         _ => "everyone",
     };
 
@@ -223,6 +230,8 @@ else
     private static IEnumerable<UniverseRole> RolesFor(GrantAudienceType audience) =>
         audience == GrantAudienceType.User
             ? [UniverseRole.None, UniverseRole.Viewer, UniverseRole.Editor, UniverseRole.Manager]
+            : audience == GrantAudienceType.Global
+            ? [UniverseRole.Viewer] // public means read-only
             : [UniverseRole.Viewer, UniverseRole.Editor, UniverseRole.Manager];
 
     private static string RoleText(UniverseRole role) => role switch
@@ -236,7 +245,7 @@ else
 
     private void OnAudienceChanged()
     {
-        if (_newRole == UniverseRole.None && _newAudience != GrantAudienceType.User)
+        if ((_newRole == UniverseRole.None && _newAudience != GrantAudienceType.User) || _newAudience == GrantAudienceType.Global)
         {
             _newRole = UniverseRole.Viewer;
         }

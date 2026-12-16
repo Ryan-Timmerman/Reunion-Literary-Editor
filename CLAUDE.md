@@ -59,6 +59,8 @@ Windows, Android and Linux.
   `DbContext` subclass and their own migrations. After any model change, add a migration to **both**:
   `dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/ReunionLiterary.Data.Sqlite`
   (and `.Postgres`). `ProviderTests.Migrations_match_the_model_R14` fails if one is missing.
+  EF can't scaffold some parts, which the `Initial` migrations hold by hand: SQLite's two FTS5 search tables, and on PostgreSQL the
+  row-level security, roles and functions (`RowLevelSecuritySql`). Keep them when recreating a migration; a later change to them is a hand-written migration.
 
 ## Tests
 - xUnit v3 on Microsoft.Testing.Platform (opted in through `global.json`). Run all: `dotnet test --solution ReunionLiterary.slnx`.

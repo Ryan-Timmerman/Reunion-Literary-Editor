@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace ReunionLiterary.Data.Sqlite.Migrations;
 
 /// <inheritdoc />
-public partial class _20261213225119_Initial : Migration
+public partial class _20261216001652_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -36,7 +36,10 @@ public partial class _20261213225119_Initial : Migration
                 CreatedAt = table.Column<string>(type: "TEXT", nullable: false),
                 CreatedBy = table.Column<Guid>(type: "TEXT", nullable: false),
                 ArchivedAt = table.Column<string>(type: "TEXT", nullable: true),
-                ArchivedBy = table.Column<Guid>(type: "TEXT", nullable: true)
+                ArchivedBy = table.Column<Guid>(type: "TEXT", nullable: true),
+                AdminLabel = table.Column<string>(type: "TEXT", nullable: true),
+                SearchIndexVersion = table.Column<int>(type: "INTEGER", nullable: false),
+                StructureVersion = table.Column<int>(type: "INTEGER", nullable: false)
             },
             constraints: table =>
             {
@@ -123,6 +126,8 @@ public partial class _20261213225119_Initial : Migration
                 ColorHex = table.Column<string>(type: "TEXT", nullable: true),
                 Icon = table.Column<string>(type: "TEXT", nullable: true),
                 IsArchived = table.Column<bool>(type: "INTEGER", nullable: false),
+                IsDirectional = table.Column<bool>(type: "INTEGER", nullable: false),
+                IsTimed = table.Column<bool>(type: "INTEGER", nullable: false),
                 Key = table.Column<string>(type: "TEXT", nullable: false)
             },
             constraints: table =>
@@ -240,6 +245,7 @@ public partial class _20261213225119_Initial : Migration
                 PluralName = table.Column<string>(type: "TEXT", nullable: false),
                 DefaultNewName = table.Column<string>(type: "TEXT", nullable: false),
                 HasDocument = table.Column<bool>(type: "INTEGER", nullable: false),
+                DateMode = table.Column<int>(type: "INTEGER", nullable: false),
                 ViewId = table.Column<Guid>(type: "TEXT", nullable: true),
                 SortOrder = table.Column<int>(type: "INTEGER", nullable: false),
                 ColorHex = table.Column<string>(type: "TEXT", nullable: false),
@@ -319,7 +325,8 @@ public partial class _20261213225119_Initial : Migration
                 ChildDisplay = table.Column<int>(type: "INTEGER", nullable: false),
                 CreateLabel = table.Column<string>(type: "TEXT", nullable: true),
                 ColorHex = table.Column<string>(type: "TEXT", nullable: true),
-                Icon = table.Column<string>(type: "TEXT", nullable: true)
+                Icon = table.Column<string>(type: "TEXT", nullable: true),
+                IsArchived = table.Column<bool>(type: "INTEGER", nullable: false)
             },
             constraints: table =>
             {
@@ -352,7 +359,8 @@ public partial class _20261213225119_Initial : Migration
                 UniverseId = table.Column<Guid>(type: "TEXT", nullable: false),
                 ReferenceTypeId = table.Column<Guid>(type: "TEXT", nullable: false),
                 SourceNodeTypeId = table.Column<Guid>(type: "TEXT", nullable: true),
-                TargetNodeTypeId = table.Column<Guid>(type: "TEXT", nullable: true)
+                TargetNodeTypeId = table.Column<Guid>(type: "TEXT", nullable: true),
+                IsArchived = table.Column<bool>(type: "INTEGER", nullable: false)
             },
             constraints: table =>
             {
@@ -430,6 +438,8 @@ public partial class _20261213225119_Initial : Migration
                 SourceNodeId = table.Column<Guid>(type: "TEXT", nullable: false),
                 TargetNodeId = table.Column<Guid>(type: "TEXT", nullable: false),
                 ReferenceTypeId = table.Column<Guid>(type: "TEXT", nullable: false),
+                StartText = table.Column<string>(type: "TEXT", nullable: false),
+                EndText = table.Column<string>(type: "TEXT", nullable: false),
                 ValidFrom = table.Column<string>(type: "TEXT", nullable: false),
                 ValidTo = table.Column<string>(type: "TEXT", nullable: true),
                 CreatedBy = table.Column<Guid>(type: "TEXT", nullable: false),
@@ -490,6 +500,8 @@ public partial class _20261213225119_Initial : Migration
                 TagFill = table.Column<int>(type: "INTEGER", nullable: false),
                 TagStroke = table.Column<int>(type: "INTEGER", nullable: false),
                 TagBackground = table.Column<int>(type: "INTEGER", nullable: false),
+                StartText = table.Column<string>(type: "TEXT", nullable: false),
+                EndText = table.Column<string>(type: "TEXT", nullable: false),
                 Sort = table.Column<string>(type: "TEXT", nullable: false),
                 IsDeleted = table.Column<bool>(type: "INTEGER", nullable: false),
                 ValidFrom = table.Column<string>(type: "TEXT", nullable: false),
@@ -691,7 +703,6 @@ public partial class _20261213225119_Initial : Migration
             name: "IX_NodeReferences_Source_Target_Type_Current",
             table: "NodeReferences",
             columns: new[] { "SourceNodeId", "TargetNodeId", "ReferenceTypeId" },
-            unique: true,
             filter: "\"ValidTo\" IS NULL");
 
         migrationBuilder.CreateIndex(
@@ -911,11 +922,25 @@ public partial class _20261213225119_Initial : Migration
             table: "UserPreferences",
             columns: new[] { "UserId", "Key" },
             unique: true);
+
+        // The full-text search index (A.8): two FTS5 tables, written by hand because EF can't map virtual tables (they are not in the
+        // model snapshot). The index text is made in C# by SearchText (words and stems, no accents), so plain unicode61 only splits it.
+        // The ID columns are UNINDEXED: stored with the row, never searched. The start-up pass fills them per universe.
+        migrationBuilder.Sql("""
+            CREATE VIRTUAL TABLE "SearchDocuments" USING fts5(
+                "Body", "RevisionId" UNINDEXED, "NodeId" UNINDEXED, "UniverseId" UNINDEXED, tokenize = 'unicode61');
+            """);
+        migrationBuilder.Sql("""
+            CREATE VIRTUAL TABLE "SearchNames" USING fts5(
+                "Name", "Description", "RevisionId" UNINDEXED, "NodeId" UNINDEXED, "UniverseId" UNINDEXED, tokenize = 'unicode61');
+            """);
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.Sql("""DROP TABLE "SearchNames";""");
+        migrationBuilder.Sql("""DROP TABLE "SearchDocuments";""");
         migrationBuilder.DropTable(
             name: "DocumentAutoSaves");
 

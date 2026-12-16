@@ -47,8 +47,12 @@
                     {
                         <option value="@Visibility.Everyone">Everyone on this server</option>
                     }
+                    @if (_allowGlobal)
+                    {
+                        <option value="@Visibility.Global">Anyone, even without signing in (read-only)</option>
+                    }
                 </select>
-                @if (_visibility != Visibility.Private)
+                @if (_visibility is not (Visibility.Private or Visibility.Global))
                 {
                     <select class="rl-select" @bind="_visibilityRole" aria-label="What they can do">
                         <option value="@UniverseRole.Viewer">can view</option>
@@ -93,12 +97,14 @@
     {
         public const string Private = "private";
         public const string Everyone = "everyone";
+        public const string Global = "global";
     }
 
     private string _visibility = Visibility.Private;
     private UniverseRole _visibilityRole = UniverseRole.Viewer;
     private IReadOnlyList<GroupInfo> _groups = [];
     private bool _allowEveryone;
+    private bool _allowGlobal;
 
     /// <summary>The universes whose structure can be copied (F-110.4).</summary>
     [Parameter] public IReadOnlyList<UniverseSummary>? Universes { get; set; }
@@ -116,6 +122,7 @@
             // Only the groups you belong to can be chosen here, and "everyone" only if the server allows it.
             _groups = [.. (await Groups.ListAsync()).Where(g => g.MyRole is not null)];
             _allowEveryone = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowEveryoneSharing);
+            _allowGlobal = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowGlobalSharing);
         }
     }
 
@@ -162,7 +169,9 @@
         if (created is not null && _visibility != Visibility.Private)
         {
             // The universe exists and is private; if sharing fails the creator is told and can share from the settings page.
-            var shared = await Writes.RunAsync(() => _visibility == Visibility.Everyone
+            var shared = await Writes.RunAsync(() => _visibility == Visibility.Global
+                ? Sharing.SetGrantAsync(created.Id, GrantAudienceType.Global, null, UniverseRole.Viewer)
+                : _visibility == Visibility.Everyone
                 ? Sharing.SetGrantAsync(created.Id, GrantAudienceType.Everyone, null, _visibilityRole)
                 : Sharing.SetGrantAsync(created.Id, GrantAudienceType.Group, Guid.Parse(_visibility[2..]), _visibilityRole));
             if (shared is not null)
