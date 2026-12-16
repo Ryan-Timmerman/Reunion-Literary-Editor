@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -112,6 +113,10 @@ builder.Services.AddRazorComponents()
     // connection for longer documents (Phase 0). Phase 5 caps document size to match.
     .AddHubOptions(o => o.MaximumReceiveMessageSize = 2 * 1024 * 1024);
 
+// Health (self-hosting requirements): "live" means the process answers. "ready" also means the database connects; migrations have
+// already run because startup finishes before the server listens (AppStartup, below).
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
+
 var app = builder.Build();
 
 if (serverMode)
@@ -162,6 +167,10 @@ app.MapStaticAssets().AllowAnonymous(); // the sign-in pages' styles and script;
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);
+
+// Anonymous and free of data: a service manager or install script polls these (Phase 10.1).
+app.MapHealthChecks("/healthz", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/healthz/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
 
 if (serverMode)
 {
