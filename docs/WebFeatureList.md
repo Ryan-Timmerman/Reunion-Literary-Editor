@@ -973,6 +973,8 @@ The order of work, decided in the planning session (2026-12). Principles:
 
 **Phase 10 — Packaging & deployment.** Linux release artifacts and the [self-hosting requirements](#self-hosting-requirements-hosted-server) (install script, systemd service, migrations on start, health endpoint, update path), MAUI app packages, universe download (W-08, W-13.1), keyboard shortcuts and help overlay (F-102), responsive polish (W-12).
 
+**Phase 10 plan** *(2026-12-15)*: the work items, order and risks are in [Phase10Plan.md](Phase10Plan.md). Decisions: the Linux server build is **self-contained** `linux-x64` (installer needs only PostgreSQL; .NET fixes arrive with a new release); Windows app ships as an **unpackaged zip** (unsigned, SmartScreen may warn); Linux desktop as **tar.gz** (`.deb`/Flatpak later); universe download goes through `IFileSaver` first (measure with a large universe) and the **search index is rebuilt on first open**; versions are `0.x` by phase until a 1.0 decision. Open: license and repository visibility (needed only before a public release).
+
 **Not scheduled yet:** re-uploading an offline universe (W-13.3), which waits for the merge-rules session (W-13.4); comments (W-11, ⏳); additional view kinds (F-110.6, ⏳); encrypted universes (F-112, ⏳), which would come after Phase 6 and Phase 7 because it changes sharing and search. Every phase follows the [A.13 readiness rules](#a13-encryption-readiness-for-f-112) in the meantime.
 
 ## Schema Analysis & Recommendations (R-xx)
