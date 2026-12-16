@@ -24,6 +24,16 @@ using ReunionLiterary.UI.Services;
 // The content root is the app's own folder, not the current directory, so appsettings.json (and its
 // AllowedHosts) is read wherever the server is started from.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
+
+// A server install keeps its settings in a fixed place (self-hosting requirements). Order, last wins: the app's appsettings.json,
+// /etc/reunion/appsettings.json, environment variables, command line. Absent on a development machine, so nothing changes there.
+if (OperatingSystem.IsLinux())
+{
+    builder.Configuration.AddJsonFile(WebHostSettings.ServerConfigPath, optional: true, reloadOnChange: false);
+    builder.Configuration.AddEnvironmentVariables();
+    builder.Configuration.AddCommandLine(args);
+}
+
 var settings = builder.Configuration.GetSection(WebHostSettings.Section).Get<WebHostSettings>() ?? new WebHostSettings();
 
 // PostgreSQL is the real server: accounts, sharing and row-level security (Phase 6). SQLite is for development only (A.1, R-14):

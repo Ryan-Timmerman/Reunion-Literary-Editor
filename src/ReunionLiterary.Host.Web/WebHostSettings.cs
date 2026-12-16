@@ -46,9 +46,17 @@ public sealed class WebHostSettings
     /// <summary>The largest <c>.trw3</c> file the import accepts (W-07.8).</summary>
     public long MaxImportBytes { get; set; } = 512L * 1024 * 1024;
 
+    /// <summary>Where a Linux server install keeps its settings (the install script creates it).</summary>
+    public const string ServerConfigPath = "/etc/reunion/appsettings.json";
+
+    /// <summary>The service user's data folder on a Linux server install; used for the keys when it exists.</summary>
+    public const string ServerDataFolder = "/var/lib/reunion";
+
     /// <summary>The folder for the cookie-signing keys when none is configured.</summary>
     public static string DefaultKeysPath() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReunionLiterary", "keys");
+        OperatingSystem.IsLinux() && Directory.Exists(ServerDataFolder)
+            ? Path.Combine(ServerDataFolder, "keys")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReunionLiterary", "keys");
 
     /// <summary>The development SQLite file, in the user's local application data.</summary>
     public static string DefaultSqlitePath() =>
