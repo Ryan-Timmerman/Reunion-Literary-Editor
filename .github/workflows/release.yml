@@ -1,0 +1,59 @@
+name: Release
+
+# Run by a tag such as v0.10.0, or by hand from a branch to try it (no release is made then; the files are kept as a build artifact).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux-server:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      # Self-contained (decided in Phase 10): the server needs no .NET runtime. Not trimmed: EF Core and Razor use reflection.
+      - name: Publish the server
+        run: >
+          dotnet publish src/ReunionLiterary.Host.Web -c Release -r linux-x64 --self-contained
+          -p:Version=${{ steps.v.outputs.version }} -o out/reunion-server
+
+      - name: Publish the command-line tool
+        run: >
+          dotnet publish src/ReunionLiterary.Cli -c Release -r linux-x64 --self-contained
+          -p:Version=${{ steps.v.outputs.version }} -o out/reunion-cli
+
+      - name: Pack
+        run: |
+          mkdir dist
+          v=${{ steps.v.outputs.version }}
+          tar -C out/reunion-server -czf dist/reunion-server-$v-linux-x64.tar.gz .
+          tar -C out/reunion-cli -czf dist/reunion-cli-$v-linux-x64.tar.gz .
+          cd dist && sha256sum *.tar.gz > SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-server
+          path: dist/*
+
+      - name: Attach to the GitHub release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
