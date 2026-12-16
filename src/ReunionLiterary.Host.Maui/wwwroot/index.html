@@ -8,9 +8,18 @@
     <!-- Everything is served from inside the app: no CDN, no web fonts from elsewhere. The stylesheets come
          from MainLayout, which switches them with the user's theme. -->
     <link rel="icon" href="data:," />
+    <!-- Before Blazor starts none of the app's stylesheets are loaded: this keeps the error bar hidden until it is
+         needed and shows the splash in the system's light or dark colors. -->
+    <style>
+        #blazor-error-ui { display: none; }
+        html, body { margin: 0; height: 100%; background: #ffffff; }
+        .rl-boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+        .rl-boot img { width: min(70vw, 24rem); height: auto; }
+        @media (prefers-color-scheme: dark) { html, body { background: #121212; } }
+    </style>
 </head>
 <body class="rl-local-app">
-    <div id="app">Loading…</div>
+    <div id="app"><div class="rl-boot"><img src="_content/ReunionLiterary.UI/logo.svg" alt="Reunion Literary Editor" /></div></div>
     <div id="blazor-error-ui" data-nosnippet>
         An unhandled error has occurred.
         <a href="." class="reload">Reload</a>

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ReunionLiterary.Data.Access;
 
 namespace ReunionLiterary.Server.Accounts;
 
@@ -42,6 +43,13 @@ public sealed class ReunionAuthenticationStateProvider(ILoggerFactory loggerFact
         if (authenticationState.User.Identity?.IsAuthenticated != true)
         {
             return true;
+        }
+
+        // The guest has no account to check: it lasts while the server still lets visitors in, and ends when an administrator turns that off.
+        if (GuestPrincipal.IsGuest(authenticationState.User))
+        {
+            await using var guestScope = scopes.CreateAsyncScope();
+            return await guestScope.ServiceProvider.GetRequiredService<GuestAccessService>().IsOpenAsync(cancellationToken).ConfigureAwait(false);
         }
 
         // A fresh scope: the circuit's own context could be busy with a page's work.

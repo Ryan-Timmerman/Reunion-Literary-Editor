@@ -11,4 +11,6 @@ public sealed class WebHostAccount(WebCurrentUser user) : IHostAccount
     public string DisplayName => user.DisplayName;
 
     public string SignOutPath => "/logout";
+
+    public bool IsGuest => user.IsGuest;
 }

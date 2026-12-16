@@ -17,6 +17,9 @@ public interface IHostAccount
 
     /// <summary>Where a form POSTs to sign out.</summary>
     string SignOutPath { get; }
+
+    /// <summary>True for a visitor who hasn't signed in (Global universes): read-only, with a link to sign in instead of an account.</summary>
+    bool IsGuest => false;
 }
 
 /// <summary>The local apps: one implicit user, no sign-in.</summary>

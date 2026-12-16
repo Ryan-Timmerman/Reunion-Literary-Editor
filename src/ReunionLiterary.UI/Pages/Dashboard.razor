@@ -15,14 +15,18 @@
 <PageTitle>Reunion Literary Editor</PageTitle>
 
 <div class="rl-dashboard">
+    <div class="rl-dashboard-logo"><Logo /></div>
     <header class="rl-dashboard-header">
-        <h1>Your universes</h1>
+        <h1>@(User.IsGuest ? "Public universes" : "Your universes")</h1>
         @if (_continue is not null)
         {
             <RadzenButton class="rl-continue" Icon="play_arrow" Text="@_continue.Label" Click="() => Navigation.NavigateTo(_continue.Href)" />
         }
         <div class="rl-actions">
-            <RadzenButton Icon="add" Text="New universe" Click="() => Show(Panel.New)" ButtonStyle="ButtonStyle.Primary" />
+            @if (!User.IsGuest)
+            {
+                <RadzenButton Icon="add" Text="New universe" Click="() => Show(Panel.New)" ButtonStyle="ButtonStyle.Primary" />
+            }
             @if (User.IsServerAdmin)
             {
                 <RadzenButton Icon="upload_file" Text="Import .trw3" Click="() => Show(Panel.Import)" ButtonStyle="ButtonStyle.Light" />
@@ -136,7 +140,14 @@
         </div>    }
 
     <footer class="rl-app-info">
-        @if (Account.HasAccounts)
+        @if (Account.IsGuest)
+        {
+            <div class="rl-info-row">
+                <span class="rl-label">You are browsing as a guest: you can read what is shared publicly.</span>
+                <a class="rl-link" href="login">Sign in</a>
+            </div>
+        }
+        else if (Account.HasAccounts)
         {
             <div class="rl-info-row">
                 <span class="rl-label">Signed in as <b>@Account.DisplayName</b></span>

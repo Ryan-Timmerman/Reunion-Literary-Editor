@@ -199,6 +199,11 @@
                     <RadzenLabel Text="Let people share a universe with everyone on this server" Component="allowEveryone" />
                 </div>
                 <p class="rl-hint">Turning this off stops new “everyone” grants; ones that exist stay until removed.</p>
+                <div class="rl-editor-row">
+                    <RadzenSwitch Value="_allowGlobal" ValueChanged="SetAllowGlobalAsync" Name="allowGlobal" />
+                    <RadzenLabel Text="Let people make a universe public: readable by anyone, without signing in" Component="allowGlobal" />
+                </div>
+                <p class="rl-hint">For demos. Visitors who haven't signed in act as a read-only guest and can read only the universes made public, never write anything. Turning this off closes that door at once and stops new public universes; universes already marked public stay readable to people with an account until their sharing is changed.</p>
             </section>
         }
     }
@@ -221,6 +226,7 @@
     private string _reportName = string.Empty;
     private readonly HashSet<Guid> _inviteGroups = [];
     private bool _allowEveryone;
+    private bool _allowGlobal;
     private string? _link;
     private string _linkWhat = string.Empty;
     private DateTime _linkExpires;
@@ -263,6 +269,7 @@
                     break;
                 case "settings":
                     _allowEveryone = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowEveryoneSharing);
+                    _allowGlobal = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowGlobalSharing);
                     break;
             }
         });
@@ -329,6 +336,12 @@
     private async Task SetAllowEveryoneAsync(bool value)
     {
         _problem = await Writes.RunAsync(() => ServerSettings.SetBoolAsync(ServerSettingKeys.AllowEveryoneSharing, value));
+        await ShowAsync("settings");
+    }
+
+    private async Task SetAllowGlobalAsync(bool value)
+    {
+        _problem = await Writes.RunAsync(() => ServerSettings.SetBoolAsync(ServerSettingKeys.AllowGlobalSharing, value));
         await ShowAsync("settings");
     }
 

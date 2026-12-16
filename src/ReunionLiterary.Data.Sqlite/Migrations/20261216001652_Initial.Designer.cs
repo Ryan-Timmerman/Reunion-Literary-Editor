@@ -11,8 +11,8 @@ using ReunionLiterary.Data.Sqlite;
 namespace ReunionLiterary.Data.Sqlite.Migrations;
 
 [DbContext(typeof(SqliteReunionDbContext))]
-[Migration("20261215145903_StructureEditing")]
-partial class _20261215145903_StructureEditing
+[Migration("20261216001652_Initial")]
+partial class _20261216001652_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -190,6 +190,10 @@ partial class _20261215145903_StructureEditing
                 b.Property<Guid>("CreatedBy")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("EndText")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<Guid?>("EndedBy")
                     .HasColumnType("TEXT");
 
@@ -197,6 +201,10 @@ partial class _20261215145903_StructureEditing
                     .HasColumnType("TEXT");
 
                 b.Property<Guid>("SourceNodeId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("StartText")
+                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<Guid>("TargetNodeId")
@@ -231,7 +239,6 @@ partial class _20261215145903_StructureEditing
                 b.HasIndex("UniverseId", "ValidTo");
 
                 b.HasIndex("SourceNodeId", "TargetNodeId", "ReferenceTypeId")
-                    .IsUnique()
                     .HasDatabaseName("IX_NodeReferences_Source_Target_Type_Current")
                     .HasFilter("\"ValidTo\" IS NULL");
 
@@ -250,6 +257,10 @@ partial class _20261215145903_StructureEditing
                 b.Property<Guid>("EditedBy")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("EndText")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("INTEGER");
 
@@ -264,6 +275,10 @@ partial class _20261215145903_StructureEditing
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Sort")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("StartText")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
@@ -319,6 +334,9 @@ partial class _20261215145903_StructureEditing
                 b.Property<string>("ColorHex")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<int>("DateMode")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("DefaultNewName")
                     .IsRequired()
@@ -460,6 +478,12 @@ partial class _20261215145903_StructureEditing
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("IsArchived")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsDirectional")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsTimed")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Key")

@@ -20,6 +20,26 @@ public class AccessRulesTests
     private static GrantEntry ToEveryone(UniverseRole role) => new(GrantAudienceType.Everyone, null, role);
 
     [Fact]
+    public void The_guest_gets_only_Viewer_from_a_global_grant_whatever_else_says_W_03_5()
+    {
+        var guest = GuestAccount.UserId;
+        GrantEntry[] more = [ToUser(guest, UniverseRole.Manager), ToGroup(Family, UniverseRole.Editor), ToEveryone(UniverseRole.Editor)];
+
+        // Its own grant, a group it is in and Everyone's give it nothing; nor does owning the universe.
+        Assert.Equal(EffectiveAccess.None, Effective(guest, more, Family));
+        Assert.Equal(EffectiveAccess.None, AccessRules.Effective(guest, guest, more, new HashSet<Guid> { Family }));
+
+        // A global grant gives it Viewer and no more, even with all the rest.
+        var global = new GrantEntry(GrantAudienceType.Global, null, UniverseRole.Viewer);
+        foreach (var owner in new[] { Owner, guest })
+        {
+            var result = AccessRules.Effective(owner, guest, [.. more, global], new HashSet<Guid> { Family });
+            Assert.Equal(UniverseRole.Viewer, result.Role);
+            Assert.Equal(AccessSource.GlobalGrant, result.Source);
+        }
+    }
+
+    [Fact]
     public void The_owner_is_always_Owner_even_with_a_blocking_grant_W_03_4_1()
     {
         var result = Effective(Owner, [ToUser(Owner, UniverseRole.None)]);

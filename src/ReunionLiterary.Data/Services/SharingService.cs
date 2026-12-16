@@ -106,7 +106,7 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
     public async Task<IReadOnlyList<PersonInfo>> ListPeopleAsync(CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
-        var people = await db.Users.AsNoTracking().Select(u => new PersonInfo(u.Id, u.DisplayName)).ToListAsync(ct).ConfigureAwait(false);
+        var people = await db.Users.AsNoTracking().Where(u => u.Id != GuestAccount.UserId).Select(u => new PersonInfo(u.Id, u.DisplayName)).ToListAsync(ct).ConfigureAwait(false);
         return [.. people.OrderBy(p => p.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id)];
     }
 
@@ -269,6 +269,7 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
             var viaGroups = grants.Where(g => g.AudienceType == GrantAudienceType.Group && groups.Any(m => m.Id == g.AudienceId))
                 .Select(g => $"{groups.Single(m => m.Id == g.AudienceId).Name} ({g.Role})").ToList();
             var everyone = grants.SingleOrDefault(g => g.AudienceType == GrantAudienceType.Everyone);
+            var global = grants.SingleOrDefault(g => g.AudienceType == GrantAudienceType.Global);
 
             if (own is not null)
             {
@@ -285,6 +286,11 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
             if (everyone is not null)
             {
                 lines.Add($"Shared with everyone on the server: {everyone.Role}." + (own is not null ? " Not used, because of their own grant." : string.Empty));
+            }
+
+            if (global is not null)
+            {
+                lines.Add($"Global: anyone can read it ({global.Role})." + (own is not null ? " Not used, because of their own grant." : string.Empty));
             }
 
             lines.Add(effective.Source == AccessSource.NoAccess
@@ -320,6 +326,7 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
         AccessSource.UserGrant => "their own grant",
         AccessSource.GroupGrant => "the highest of their groups' grants",
         AccessSource.EveryoneGrant => "the grant to everyone",
+        AccessSource.GlobalGrant => "the global grant",
         _ => "no rule",
     };
 
@@ -337,7 +344,7 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
         audience switch
         {
             GrantAudienceType.Group => LockAudienceAsync(db, audienceId, ct),
-            GrantAudienceType.Everyone => LockAudienceAsync(db, null, ct),
+            GrantAudienceType.Everyone or GrantAudienceType.Global => LockAudienceAsync(db, null, ct),
             _ => Task.CompletedTask,
         };
 
@@ -347,6 +354,7 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
         {
             GrantAudienceType.Group => UniverseCapability.GroupGrants,
             GrantAudienceType.Everyone => UniverseCapability.EveryoneGrants,
+            GrantAudienceType.Global => UniverseCapability.GlobalGrants,
             _ => (UniverseCapability?)null,
         };
         if (capability is { } c)
@@ -394,6 +402,14 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
                 }
 
                 break;
+
+            case GrantAudienceType.Global:
+                if (!await ServerSettingsService.GetBoolAsync(db, ServerSettingKeys.AllowGlobalSharing, ct).ConfigureAwait(false))
+                {
+                    throw new DataException(DataErrorCode.Invalid, "This server doesn't allow global (public) universes.");
+                }
+
+                break;
         }
     }
 
@@ -415,6 +431,7 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
             names[(type, id)] = type switch
             {
                 GrantAudienceType.Everyone => "Everyone",
+                GrantAudienceType.Global => "Anyone, signed in or not",
                 GrantAudienceType.User => id is { } u && users.TryGetValue(u, out var n) ? n : "(unknown user)",
                 _ => id is { } g && groups.TryGetValue(g, out var n) ? n : "(unknown group)",
             };

@@ -20,6 +20,9 @@ public interface ICurrentUser
 
     /// <summary>The user's universe keys for this session. Empty until F-112.</summary>
     IUserKeyRing KeyRing { get; }
+
+    /// <summary>True for a visitor who hasn't signed in (<see cref="GuestAccount"/>): read-only, and nothing personal is saved.</summary>
+    bool IsGuest => UserId == GuestAccount.UserId;
 }
 
 /// <summary>A user fixed when it's created: the local app's user, a test user, or a job's requester.</summary>

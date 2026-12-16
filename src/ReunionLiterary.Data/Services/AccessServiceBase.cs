@@ -39,9 +39,17 @@ public abstract class AccessServiceBase(DataServiceDependencies deps) : DataServ
     protected bool RaisesMyAccess(IReadOnlyList<AccessChange> changes) =>
         IsAdmin && changes.Any(c => c.UserId == UserId && c.NewRole > c.OldRole);
 
-    /// <summary>The user must exist and not be removed: a removed account (W-02.6) can't be given anything.</summary>
+    /// <summary>
+    /// The user must be a real account that exists and isn't removed: a removed account (W-02.6) can't be given anything, and nor
+    /// can the guest (W-03.5), which is every visitor who hasn't signed in: a grant, group, ownership or reset link for it would be one for them all.
+    /// </summary>
     protected static async Task EnsureUserExistsAsync(ReunionDbContext db, Guid userId, CancellationToken ct)
     {
+        if (userId == GuestAccount.UserId)
+        {
+            throw new DataException(DataErrorCode.Invalid, "Visitors who haven't signed in can only be given read access, by making the universe global.");
+        }
+
         if (!await db.Users.AnyAsync(u => u.Id == userId && EF.Property<DateTime?>(u, AccessModel.RetiredAt) == null, ct).ConfigureAwait(false))
         {
             throw NotFound("user", userId);

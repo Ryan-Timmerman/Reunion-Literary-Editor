@@ -28,7 +28,7 @@ public sealed class AdminService(DataServiceDependencies deps) : AccessServiceBa
             .OrderBy(u => u.AdminLabel ?? string.Empty, StringComparer.CurrentCultureIgnoreCase).ThenBy(u => u.Id)];
     }
 
-    /// <summary>Every user with the groups they belong to. Administrators and group administrators (who add members).</summary>
+    /// <summary>Every account (not the guest) with the groups they belong to. Administrators and group administrators (who add members).</summary>
     public async Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
@@ -37,7 +37,7 @@ public sealed class AdminService(DataServiceDependencies deps) : AccessServiceBa
             throw new UniverseAccessDeniedException("Only a server administrator or a group administrator can list users.");
         }
 
-        var users = await db.Users.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        var users = await db.Users.AsNoTracking().Where(u => u.Id != GuestAccount.UserId).ToListAsync(ct).ConfigureAwait(false);
         var memberships = await db.Set<GroupMembership>().AsNoTracking().Current()
             .Join(db.Set<Group>().AsNoTracking(), m => m.GroupId, g => g.Id, (m, g) => new { m.UserId, g.Name }).ToListAsync(ct).ConfigureAwait(false);
         return [.. users

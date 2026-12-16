@@ -5,20 +5,20 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace ReunionLiterary.Data.Postgres.Migrations;
 
 /// <inheritdoc />
-public partial class _20261215145924_AdminStructureRead : Migration
+public partial class _20261216010344_GlobalVisibility : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        // Administrators read every universe's structure, palette and settings, never its content (F-111.1). Hand-written: EF has no model for policies.
+        // Hand-written: EF has no model for functions or policies. Global visibility (see GlobalVisibilitySql).
         ArgumentNullException.ThrowIfNull(migrationBuilder);
-        migrationBuilder.Sql(RowLevelSecuritySql.AdminStructureReadUp());
+        migrationBuilder.Sql(GlobalVisibilitySql.Up());
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         ArgumentNullException.ThrowIfNull(migrationBuilder);
-        migrationBuilder.Sql(RowLevelSecuritySql.AdminStructureReadDown());
+        migrationBuilder.Sql(GlobalVisibilitySql.Down());
     }
 }

@@ -12,11 +12,17 @@ public static class ServerSettingKeys
     /// <summary>Whether an external sign-in may create an account for anyone from the configured provider (W-01.3). Default false.</summary>
     public const string AllowExternalAutoProvisioning = "AllowExternalAutoProvisioning";
 
+    /// <summary>
+    /// Whether universes can be made Global: readable by anyone, without signing in. Default false, and it also switches the anonymous
+    /// guest access itself on or off, so turning it off closes the public door at once.
+    /// </summary>
+    public const string AllowGlobalSharing = "AllowGlobalSharing";
+
     /// <summary>The default for a key nobody has set.</summary>
     public static bool Default(string key) => key == AllowEveryoneSharing;
 
     /// <summary>Whether the key is one the server knows.</summary>
-    public static bool IsKnown(string key) => key is AllowEveryoneSharing or AllowExternalAutoProvisioning;
+    public static bool IsKnown(string key) => key is AllowEveryoneSharing or AllowExternalAutoProvisioning or AllowGlobalSharing;
 }
 
 /// <summary>Reads and changes the server's settings (versioned, so changes are audited). Only administrators change them.</summary>

@@ -64,6 +64,9 @@ public sealed class WebCurrentUser : ICurrentUser, IDisposable
 
     public bool IsServerAdmin => Principal.IsInRole(ReunionRoles.Admin);
 
+    /// <summary>Whether this is a visitor who hasn't signed in (the guest account, Global universes).</summary>
+    public bool IsGuest => GuestPrincipal.IsGuest(Principal);
+
     public IUserKeyRing KeyRing => EmptyUserKeyRing.Instance;
 
     public void Dispose() => _authentication.AuthenticationStateChanged -= OnChanged;

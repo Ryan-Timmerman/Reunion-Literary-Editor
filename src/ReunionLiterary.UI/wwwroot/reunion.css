@@ -165,6 +165,35 @@ html, body {
     background: var(--rl-bg);
     color: var(--rl-text);
 }
+/* The splash: the logo centered, in the theme's colors. */
+.rl-splash {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--rl-bg);
+}
+
+.rl-logo {
+    display: block;
+    height: auto;
+}
+
+.rl-splash .rl-logo {
+    width: min(70vw, 24rem);
+}
+
+.rl-dashboard-logo {
+    width: min(70vw, 16rem);
+    margin: 0 0 1rem;
+}
+
+.rl-logo .t { fill: var(--rl-text); }
+.rl-logo .o { fill: none; stroke: var(--rl-muted); }
+.rl-logo .b { fill: var(--rl-accent); stroke: var(--rl-bg); }
+.rl-logo .l { fill: var(--rl-bg); stroke: var(--rl-bg); stroke-width: 0.05; }
+
 #blazor-error-ui {
     display: none; /* shown by Blazor when needed */
     position: fixed;
