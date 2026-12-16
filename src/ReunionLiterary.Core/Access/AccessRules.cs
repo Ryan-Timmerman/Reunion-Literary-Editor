@@ -78,7 +78,8 @@ public static class AccessRules
     /// <paramref name="userGroupIds"/> the groups the user belongs to now.
     /// </summary>
     /// <remarks>
-    /// The guest account (<see cref="GuestAccount.UserId"/>) only ever gets the Global grant: Everyone's and the rest are for accounts.
+    /// The guest account (<see cref="GuestAccount.UserId"/>) is every visitor who hasn't signed in, so it is read-only whatever
+    /// the rows say: it gets Viewer from a Global grant and nothing else, never ownership, its own grant, a group's or Everyone's.
     /// 1. The owner is always Owner. 2. Otherwise a grant to the user wins, even if lower than a group's or
     /// Everyone's, and a user grant of None blocks access. 3. Otherwise the highest of the user's group grants
     /// and the Everyone grant. 4. Otherwise nothing.
@@ -88,6 +89,13 @@ public static class AccessRules
     {
         ArgumentNullException.ThrowIfNull(grants);
         ArgumentNullException.ThrowIfNull(userGroupIds);
+        if (userId == GuestAccount.UserId)
+        {
+            return grants.Any(g => g.IsValid && g.Audience == GrantAudienceType.Global)
+                ? new EffectiveAccess(UniverseRole.Viewer, AccessSource.GlobalGrant, [])
+                : EffectiveAccess.None;
+        }
+
         if (userId == ownerUserId)
         {
             return new EffectiveAccess(UniverseRole.Owner, AccessSource.Owner, []);
@@ -126,7 +134,7 @@ public static class AccessRules
 
                     break;
 
-                case GrantAudienceType.Everyone when grant.Role > best && userId != GuestAccount.UserId:
+                case GrantAudienceType.Everyone when grant.Role > best:
                     best = grant.Role;
                     source = AccessSource.EveryoneGrant;
                     groups.Clear();

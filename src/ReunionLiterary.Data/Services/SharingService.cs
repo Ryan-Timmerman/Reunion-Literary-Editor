@@ -106,7 +106,7 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
     public async Task<IReadOnlyList<PersonInfo>> ListPeopleAsync(CancellationToken ct = default)
     {
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
-        var people = await db.Users.AsNoTracking().Select(u => new PersonInfo(u.Id, u.DisplayName)).ToListAsync(ct).ConfigureAwait(false);
+        var people = await db.Users.AsNoTracking().Where(u => u.Id != GuestAccount.UserId).Select(u => new PersonInfo(u.Id, u.DisplayName)).ToListAsync(ct).ConfigureAwait(false);
         return [.. people.OrderBy(p => p.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id)];
     }
 

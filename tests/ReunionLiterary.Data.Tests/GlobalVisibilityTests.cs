@@ -136,4 +136,77 @@ public sealed class GlobalVisibilityTests(PostgresServer server) : DataTestBase(
         await using var admin = H.OpenAdminDb();
         Assert.False(await admin.UserPreferences.AnyAsync(p => p.UserId == GuestAccount.UserId));
     }
+
+    [Fact]
+    public async Task Nobody_can_give_the_guest_more_than_read_access_W_03_5()
+    {
+        // The guest is every visitor who hasn't signed in: a grant, group, ownership or reset link for it would be one for them all.
+        await AllowGlobalAsync();
+        var u = await H.CreateClassicAsync();
+        await H.Get<GuestAccessService>().EnsureAsync();
+        await using var admin = H.As(await H.NewUserAsync("Admin"), isServerAdmin: true);
+        var group = await admin.Groups.CreateAsync("Family");
+
+        await Assert.ThrowsAsync<DataException>(() => H.Sharing().SetGrantAsync(u.Id, GrantAudienceType.User, GuestAccount.UserId, UniverseRole.Editor));
+        await Assert.ThrowsAsync<DataException>(() => admin.Sharing.SetGrantAsync(u.Id, GrantAudienceType.User, GuestAccount.UserId, UniverseRole.Viewer));
+        await Assert.ThrowsAsync<DataException>(() => H.Sharing().TransferOwnershipAsync(u.Id, GuestAccount.UserId));
+        await Assert.ThrowsAsync<DataException>(() => admin.Sharing.TransferOwnershipAsync(u.Id, GuestAccount.UserId));
+        await Assert.ThrowsAsync<DataException>(() => admin.Groups.AddMemberAsync(group.Id, GuestAccount.UserId));
+        await Assert.ThrowsAsync<DataException>(() => admin.Invites.CreatePasswordResetAsync(GuestAccount.UserId));
+
+        // Nor is it offered: the pickers list accounts only.
+        Assert.DoesNotContain(GuestAccount.UserId, (await H.Sharing().ListPeopleAsync()).Select(p => p.Id));
+        Assert.DoesNotContain(GuestAccount.UserId, (await admin.Admin.ListUsersAsync()).Select(p => p.Id));
+
+        await using var db = H.OpenAdminDb();
+        Assert.False(await db.Set<UniverseGrant>().AnyAsync(g => g.AudienceId == GuestAccount.UserId));
+        Assert.False(await db.Set<GroupMembership>().AnyAsync(m => m.UserId == GuestAccount.UserId));
+        Assert.Equal(H.UserId, (await db.Universes.SingleAsync(x => x.Id == u.Id)).OwnerUserId);
+    }
+
+    [Fact]
+    public async Task Rows_that_give_the_guest_more_than_global_read_access_give_it_nothing_and_the_rule_agrees_with_the_SQL_A_11()
+    {
+        // Whatever got into the tables (an older server, a hand edit), the recompute keeps the guest at Global's Viewer.
+        await AllowGlobalAsync();
+        var granted = await H.CreateClassicAsync("Granted");
+        var grouped = await H.CreateClassicAsync("Grouped");
+        var owned = await H.CreateClassicAsync("Owned");
+        var global = await H.CreateClassicAsync("Global");
+        await H.Get<GuestAccessService>().EnsureAsync();
+        await using var admin = H.As(await H.NewUserAsync("Admin"), isServerAdmin: true);
+        var group = await admin.Groups.CreateAsync("Family");
+        await admin.Groups.AddMemberAsync(group.Id, H.UserId);
+        await H.Sharing().SetGrantAsync(grouped.Id, GrantAudienceType.Group, group.Id, UniverseRole.Editor);
+        await H.Sharing().SetGrantAsync(global.Id, GrantAudienceType.Global, null, UniverseRole.Viewer);
+
+        await using (var raw = H.OpenAdminDb())
+        {
+            var now = H.Now;
+            raw.Set<UniverseGrant>().AddRange(
+                new UniverseGrant { Id = Guid.CreateVersion7(), UniverseId = granted.Id, AudienceType = GrantAudienceType.User, AudienceId = GuestAccount.UserId, Role = UniverseRole.Manager, ValidFrom = now, EditedBy = H.UserId },
+                new UniverseGrant { Id = Guid.CreateVersion7(), UniverseId = global.Id, AudienceType = GrantAudienceType.User, AudienceId = GuestAccount.UserId, Role = UniverseRole.Editor, ValidFrom = now, EditedBy = H.UserId });
+            raw.Set<GroupMembership>().Add(new GroupMembership { Id = Guid.CreateVersion7(), GroupId = group.Id, UserId = GuestAccount.UserId, Role = GroupRole.Member, ValidFrom = now, EditedBy = H.UserId });
+            await raw.SaveChangesAsync();
+            await raw.Universes.Where(x => x.Id == owned.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.OwnerUserId, GuestAccount.UserId));
+            Guid[] all = [granted.Id, grouped.Id, owned.Id, global.Id];
+            await raw.Database.ExecuteSqlAsync($"SELECT count(*) FROM reunion_recompute_universes({all})");
+        }
+
+        await using var db = H.OpenAdminDb();
+        var rows = await db.Set<UniverseAccessRow>().AsNoTracking().Where(r => r.UserId == GuestAccount.UserId).ToDictionaryAsync(r => r.UniverseId, r => r.Role);
+        Assert.Equal(new Dictionary<Guid, UniverseRole> { [global.Id] = UniverseRole.Viewer }, rows);
+
+        var groupIds = new HashSet<Guid> { group.Id };
+        foreach (var universe in await db.Universes.AsNoTracking().Where(x => x.Id == granted.Id || x.Id == grouped.Id || x.Id == owned.Id || x.Id == global.Id).ToListAsync())
+        {
+            var grants = (await db.Set<UniverseGrant>().AsNoTracking().Current().Where(g => g.UniverseId == universe.Id).ToListAsync())
+                .Select(g => new GrantEntry(g.AudienceType, g.AudienceId, g.Role)).ToList();
+            Assert.Equal(AccessRules.Effective(universe.OwnerUserId, GuestAccount.UserId, grants, groupIds).Role, rows.GetValueOrDefault(universe.Id, UniverseRole.None));
+        }
+
+        await using var guest = H.As(GuestAccount.UserId);
+        await Assert.ThrowsAsync<UniverseAccessDeniedException>(() => guest.Nodes.CreateAsync(global.Root, global.Types["series"]));
+        await Assert.ThrowsAsync<UniverseAccessDeniedException>(() => guest.Universes.GetAsync(owned.Id));
+    }
 }

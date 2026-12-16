@@ -13,6 +13,49 @@ internal static class GlobalVisibilitySql
         REVOKE EXECUTE ON FUNCTION reunion_is_guest() FROM PUBLIC;
         GRANT EXECUTE ON FUNCTION reunion_is_guest() TO reunion_app;
 
+        """ + RecomputeUniverse + """
+        CREATE OR REPLACE FUNCTION reunion_recompute_everyone()
+        RETURNS TABLE (out_universe uuid, out_user uuid, out_old integer, out_new integer)
+        LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+            SELECT * FROM reunion_recompute_universes(ARRAY(
+                SELECT "UniverseId" FROM "UniverseGrants" WHERE "AudienceType" IN (2, 3) AND "ValidTo" IS NULL))
+        $$;
+
+        CREATE OR REPLACE FUNCTION reunion_recompute_user(p_user uuid)
+        RETURNS TABLE (out_universe uuid, out_user uuid, out_old integer, out_new integer)
+        LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+            SELECT * FROM reunion_recompute_universes(ARRAY(
+                SELECT "UniverseId" FROM "UniverseAccess" WHERE "UserId" = p_user
+                UNION SELECT "Id" FROM "Universes" WHERE "OwnerUserId" = p_user
+                UNION SELECT g."UniverseId" FROM "UniverseGrants" g
+                    WHERE g."ValidTo" IS NULL AND (
+                        g."AudienceType" IN (2, 3)
+                        OR (g."AudienceType" = 0 AND g."AudienceId" = p_user)
+                        OR (g."AudienceType" = 1 AND g."AudienceId" IN (SELECT "GroupId" FROM "GroupMemberships" WHERE "UserId" = p_user AND "ValidTo" IS NULL)))))
+        $$;
+
+        -- The guest reads only the people it needs to name: itself and the owners of the universes it can read (which are the global ones).
+        DROP POLICY rl_read ON "Users";
+        CREATE POLICY rl_read ON "Users" FOR SELECT
+            USING ((reunion_signed_in() AND NOT reunion_is_guest()) OR "Id" = reunion_uid()
+                   OR (reunion_is_guest() AND "Id" IN (SELECT "OwnerUserId" FROM "Universes")));
+
+        -- The guest owns nothing, saves no preferences (they would be shared by every visitor) and invites no one.
+        DROP POLICY rl_insert ON "Universes";
+        CREATE POLICY rl_insert ON "Universes" FOR INSERT WITH CHECK ("OwnerUserId" = reunion_uid() AND NOT reunion_is_guest());
+
+        DROP POLICY rl_all ON "UserPreferences";
+        CREATE POLICY rl_all ON "UserPreferences" FOR ALL USING ("UserId" = reunion_uid()) WITH CHECK ("UserId" = reunion_uid() AND NOT reunion_is_guest());
+
+        DROP POLICY rl_insert ON "Invites";
+        CREATE POLICY rl_insert ON "Invites" FOR INSERT
+            WITH CHECK (reunion_is_admin() OR (NOT reunion_is_guest() AND "CreatedBy" = reunion_uid() AND "Kind" = 0 AND "TargetUserId" IS NULL));
+        """;
+
+    /// <summary>
+    /// <c>reunion_recompute_universe</c> as this migration made it. The <c>GuestReadOnly</c> migration replaces it, and puts this back on the way down.
+    /// </summary>
+    public static string RecomputeUniverse => """
         CREATE OR REPLACE FUNCTION reunion_recompute_universe(p_universe uuid)
         RETURNS TABLE (out_universe uuid, out_user uuid, out_old integer, out_new integer)
         LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
@@ -70,42 +113,6 @@ internal static class GlobalVisibilitySql
         END
         $fn$;
 
-        CREATE OR REPLACE FUNCTION reunion_recompute_everyone()
-        RETURNS TABLE (out_universe uuid, out_user uuid, out_old integer, out_new integer)
-        LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-            SELECT * FROM reunion_recompute_universes(ARRAY(
-                SELECT "UniverseId" FROM "UniverseGrants" WHERE "AudienceType" IN (2, 3) AND "ValidTo" IS NULL))
-        $$;
-
-        CREATE OR REPLACE FUNCTION reunion_recompute_user(p_user uuid)
-        RETURNS TABLE (out_universe uuid, out_user uuid, out_old integer, out_new integer)
-        LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-            SELECT * FROM reunion_recompute_universes(ARRAY(
-                SELECT "UniverseId" FROM "UniverseAccess" WHERE "UserId" = p_user
-                UNION SELECT "Id" FROM "Universes" WHERE "OwnerUserId" = p_user
-                UNION SELECT g."UniverseId" FROM "UniverseGrants" g
-                    WHERE g."ValidTo" IS NULL AND (
-                        g."AudienceType" IN (2, 3)
-                        OR (g."AudienceType" = 0 AND g."AudienceId" = p_user)
-                        OR (g."AudienceType" = 1 AND g."AudienceId" IN (SELECT "GroupId" FROM "GroupMemberships" WHERE "UserId" = p_user AND "ValidTo" IS NULL)))))
-        $$;
-
-        -- The guest reads only the people it needs to name: itself and the owners of the universes it can read (which are the global ones).
-        DROP POLICY rl_read ON "Users";
-        CREATE POLICY rl_read ON "Users" FOR SELECT
-            USING ((reunion_signed_in() AND NOT reunion_is_guest()) OR "Id" = reunion_uid()
-                   OR (reunion_is_guest() AND "Id" IN (SELECT "OwnerUserId" FROM "Universes")));
-
-        -- The guest owns nothing, saves no preferences (they would be shared by every visitor) and invites no one.
-        DROP POLICY rl_insert ON "Universes";
-        CREATE POLICY rl_insert ON "Universes" FOR INSERT WITH CHECK ("OwnerUserId" = reunion_uid() AND NOT reunion_is_guest());
-
-        DROP POLICY rl_all ON "UserPreferences";
-        CREATE POLICY rl_all ON "UserPreferences" FOR ALL USING ("UserId" = reunion_uid()) WITH CHECK ("UserId" = reunion_uid() AND NOT reunion_is_guest());
-
-        DROP POLICY rl_insert ON "Invites";
-        CREATE POLICY rl_insert ON "Invites" FOR INSERT
-            WITH CHECK (reunion_is_admin() OR (NOT reunion_is_guest() AND "CreatedBy" = reunion_uid() AND "Kind" = 0 AND "TargetUserId" IS NULL));
         """;
 
     /// <summary>
