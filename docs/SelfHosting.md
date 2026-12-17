@@ -16,6 +16,7 @@ Order, last wins: the app's `appsettings.json`, `/etc/reunion/appsettings.json`,
 |---|---|
 | `Reunion__Database` | `Postgres` for a server |
 | `ConnectionStrings__Reunion` | PostgreSQL connection string, as `reunion_owner` |
+| `AllowedHosts` | Names and addresses people use to reach the server, `;`-separated. `install.sh` fills in the machine's own; add a DNS name or proxy domain, or a new address, or requests get 400 |
 | `ASPNETCORE_URLS` | Listen address, default `http://0.0.0.0:5000` |
 | `Reunion__TrustForwardedHeaders` | `true` only behind a reverse proxy |
 | `Reunion__DataProtectionKeysPath` | Cookie-signing keys, default `/var/lib/reunion/keys` |

@@ -34,11 +34,15 @@ if [[ ! -f "$ETC/reunion.env" ]]; then
   PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)"
   runuser -u postgres -- psql -v ON_ERROR_STOP=1 -c "CREATE ROLE $OWNER LOGIN CREATEROLE PASSWORD '$PASSWORD'"
   runuser -u postgres -- psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DB OWNER $OWNER"
+  # The app refuses requests under any other name (400 Bad Request). Add a DNS name or a proxy's domain to AllowedHosts.
+  HOSTS="localhost;127.0.0.1;[::1];$(hostname);$(hostname).local;$(hostname -I | xargs | tr ' ' ';')"
   umask 077
   cat > "$ETC/reunion.env" <<EOF
 Reunion__Database=Postgres
 ConnectionStrings__Reunion=Host=localhost;Database=$DB;Username=$OWNER;Password=$PASSWORD
 ASPNETCORE_URLS=http://0.0.0.0:5000
+# Semicolon-separated names and addresses people type to reach this server (IPv6 in [brackets]).
+AllowedHosts=$HOSTS
 # Set to true only behind a reverse proxy that sets X-Forwarded-* (see docs/SelfHosting.md).
 Reunion__TrustForwardedHeaders=false
 EOF
