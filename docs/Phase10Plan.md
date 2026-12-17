@@ -1,6 +1,6 @@
 # Phase 10 plan: packaging and deployment
 
-Prepared 2026-12-15 without writing code. Source of truth stays `WebFeatureList.md`; when a decision below is
+Prepared 2026-12-15 without writing code; **built 2026-12-17, see Phase 10 progress in `WebFeatureList.md`** for what is done and left. Source of truth stays `WebFeatureList.md`; when a decision below is
 made, record it there (Phase 10 progress) and delete it from "Open decisions" here.
 
 Scope, from the roadmap: Linux release artifacts and the self-hosting requirements (install script, systemd
@@ -73,7 +73,7 @@ A.10), keyboard shortcuts and help overlay (F-102), responsive polish (W-12).
   `Universes.OwnerUserId`.
   - Create the file with the Sqlite context and its migrations, copy rows in batches by `IdChunks`, working through
     `IContentProtector` rules (A.13): content is copied as stored, unprotected-to-unprotected only; **refuse an
-    encrypted/protected universe** (W-13.6, W-03.9). Copy the search index too or rebuild it on open (decide below).
+    encrypted universe** (not `IsProtected`, which only marks real work) (W-13.6, W-03.9). Copy the search index too or rebuild it on open (decide below).
   - Require `Manager` or higher (W-03.9), `IUniverseAccess` check, one read transaction so the file is a consistent
     snapshot; log it in the audit trail if one exists for downloads.
   - Works on both providers (SQLite source for local apps' "backup" and PostgreSQL for the server).
@@ -84,7 +84,7 @@ A.10), keyboard shortcuts and help overlay (F-102), responsive polish (W-12).
 - Opening the file: the local apps already open a SQLite file (F-111.7); verify a downloaded file opens there and the
   structure/history match (round-trip test: export, open, compare `UniverseModel` output and counts).
 - Tests (both providers): file contains exactly the universe's rows; other universes' and access rows absent; refused
-  without Manager; refused when protected; imported-history universe round-trips; migrations table matches so the local
+  without Manager; refused without the Download capability; imported-history universe round-trips; migrations table matches so the local
   app accepts it.
 - Re-upload (W-13.3) stays out of scope (merge rules W-13.4 undecided).
 

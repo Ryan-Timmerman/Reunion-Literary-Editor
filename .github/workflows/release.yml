@@ -33,6 +33,11 @@ jobs:
           dotnet publish src/ReunionLiterary.Host.Web -c Release -r linux-x64 --self-contained
           -p:Version=${{ steps.v.outputs.version }} -o out/reunion-server
 
+      - name: Publish the Linux desktop app
+        run: >
+          dotnet publish src/ReunionLiterary.Host.Linux -c Release -r linux-x64 --self-contained
+          -p:Version=${{ steps.v.outputs.version }} -o out/reunion-desktop
+
       - name: Publish the command-line tool
         run: >
           dotnet publish src/ReunionLiterary.Cli -c Release -r linux-x64 --self-contained
@@ -44,6 +49,9 @@ jobs:
           v=${{ steps.v.outputs.version }}
           tar -C out/reunion-server -czf dist/reunion-server-$v-linux-x64.tar.gz .
           tar -C out/reunion-cli -czf dist/reunion-cli-$v-linux-x64.tar.gz .
+          # install.sh, update.sh, backup.sh, restore.sh and the service unit, which the install needs beside them.
+          tar -czf dist/reunion-deploy-$v.tar.gz deploy
+          tar -C out/reunion-desktop -czf dist/reunion-desktop-$v-linux-x64.tar.gz .
           cd dist && sha256sum *.tar.gz > SHA256SUMS
 
       - uses: actions/upload-artifact@v4
@@ -57,3 +65,70 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+
+  windows-and-android:
+    # After the server job, so only one job creates the release.
+    needs: linux-server
+    runs-on: windows-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # Signing: without these secrets no APK is released, because an update must be signed with the same key as the install.
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet workload install maui-android maui-windows
+
+      - name: Version
+        id: v
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { "0.0.0-dev.$env:GITHUB_RUN_NUMBER" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          # Windows and Android take numbers only.
+          "display=$($v.Split('-')[0])" >> $env:GITHUB_OUTPUT
+
+      - name: Publish the Windows app and command-line tool
+        run: |
+          dotnet publish src/ReunionLiterary.Host.Maui -c Release -f net11.0-windows10.0.19041.0 -r win-x64 --self-contained `
+            -p:WindowsAppSDKSelfContained=true -p:Version=${{ steps.v.outputs.version }} `
+            -p:ApplicationDisplayVersion=${{ steps.v.outputs.display }} -o out/windows
+          dotnet publish src/ReunionLiterary.Cli -c Release -r win-x64 --self-contained -p:Version=${{ steps.v.outputs.version }} -o out/cli
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive out/windows/* dist/reunion-windows-${{ steps.v.outputs.version }}-x64.zip
+          Compress-Archive out/cli/* dist/reunion-cli-${{ steps.v.outputs.version }}-win-x64.zip
+
+      - name: Publish the Android app
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        run: |
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP/reunion.keystore", [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
+          # The version code must rise with every build (4 was the last one set by hand).
+          $code = 100 + [int]$env:GITHUB_RUN_NUMBER
+          dotnet publish src/ReunionLiterary.Host.Maui -c Release -f net11.0-android -p:Version=${{ steps.v.outputs.version }} `
+            -p:ApplicationDisplayVersion=${{ steps.v.outputs.display }} -p:ApplicationVersion=$code `
+            -p:AndroidPackageFormat=apk -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$env:RUNNER_TEMP/reunion.keystore" `
+            -p:AndroidSigningKeyAlias=reunion -p:AndroidSigningKeyPass=env:ANDROID_KEYSTORE_PASSWORD `
+            -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD -o out/android
+          Copy-Item out/android/*-Signed.apk dist/reunion-android-${{ steps.v.outputs.version }}.apk
+
+      - name: Checksums
+        run: |
+          Get-ChildItem dist | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } |
+            Set-Content dist/SHA256SUMS-apps
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apps
+          path: dist/*
+
+      - name: Attach to the GitHub release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

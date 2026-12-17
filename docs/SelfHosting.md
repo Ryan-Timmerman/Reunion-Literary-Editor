@@ -1,9 +1,9 @@
 # Self-hosting Reunion Literary Editor
 
-For a Debian container (Proxmox LXC or similar). The scripts in `deploy/` are not yet tested on a real container.
+For a Debian 13 container (Proxmox LXC or similar). Tried in a Docker container with systemd, not yet on a real LXC.
 
 ## Install
-1. Download `reunion-server-<version>-linux-x64.tar.gz` and `SHA256SUMS` from the GitHub release, plus the `deploy/` folder.
+1. Download `reunion-server-<version>-linux-x64.tar.gz` and `SHA256SUMS` from the GitHub release, and `reunion-deploy-<version>.tar.gz` (unpack it: it holds `deploy/`).
 2. As root: `deploy/install.sh reunion-server-<version>-linux-x64.tar.gz`
 3. Find the setup token: `journalctl -u reunion | grep "FIRST-RUN SETUP"`, open `http://<host>:5000/setup`, enter it, make the first administrator.
 
@@ -41,7 +41,9 @@ Nginx Proxy Manager: turn on "Websockets Support". Traefik handles WebSockets by
 `deploy/update.sh reunion-server-<new>-linux-x64.tar.gz` backs up, switches, waits for `/healthz/ready`, and goes back to the old program if the new one doesn't start. Migrations only go forward: if the failed version had migrated the database, restore the backup.
 
 ## Backup and restore
-`deploy/backup.sh` writes a database dump and the keys to `/var/backups/reunion`. Keep both together and private. Restore steps are at the top of the script.
+`deploy/backup.sh` writes a database dump and the keys to `/var/backups/reunion`. Keep both together and private.
+
+`deploy/restore.sh <dump> <keys.tar.gz>` replaces the database and keys with a backup. On a new machine, run `install.sh` first.
 
 ## Troubleshooting
 `journalctl -u reunion -n 100`; `curl localhost:5000/healthz/ready`; check `/etc/reunion/reunion.env` exists and PostgreSQL runs.

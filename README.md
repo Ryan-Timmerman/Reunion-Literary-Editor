@@ -52,9 +52,9 @@ It runs two ways from one shared UI:
 ## Status
 
 Phases 0-9 are built (data layer, import, shared UI, documents, sharing, search, history, structure editor, exports and
-statistics). **Phase 10 (packaging and deployment) is in progress**: health endpoints, a release workflow, a systemd unit and
-install, update and backup scripts exist but have not yet been run on a real container. Local app packages, universe
-download, a shortcut help overlay and responsive polish are still to do. Features are tracked in
+statistics). **Phase 10 (packaging and deployment) is nearly done**: server install, update and backup scripts, universe
+download (a file the local apps open), a shortcut help (Ctrl+/) and release builds. No release has been published yet.
+Features are tracked in
 [docs/WebFeatureList.md](docs/WebFeatureList.md); the Phase 10 plan is [docs/Phase10Plan.md](docs/Phase10Plan.md).
 
 Not yet built: re-uploading an offline universe, comments, extra view kinds, encrypted universes.

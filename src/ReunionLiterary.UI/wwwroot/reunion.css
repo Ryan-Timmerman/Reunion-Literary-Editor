@@ -264,7 +264,7 @@ html, body {
 
 .rl-form {
     display: grid;
-    grid-template-columns: max-content 1fr;
+    grid-template-columns: max-content minmax(0, 1fr);
     gap: 0.5rem 0.75rem;
     align-items: center;
 }
@@ -423,6 +423,12 @@ html, body {
     align-items: center;
     gap: 0.4rem;
     white-space: nowrap;
+}
+
+/* A check box with a sentence for a label wraps in a form, so a phone doesn't scroll sideways (W-12). */
+.rl-form > .rl-check {
+    grid-column: 1 / -1;
+    white-space: normal;
 }
 
 .rl-app-info {
@@ -1229,7 +1235,7 @@ html, body {
     }
 
     .rl-form {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .rl-link-lists {
