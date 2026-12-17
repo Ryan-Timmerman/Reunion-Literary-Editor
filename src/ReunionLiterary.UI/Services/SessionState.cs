@@ -116,12 +116,17 @@ public sealed class SessionState
     /// <summary>Raised to open Quick add concept (F-25).</summary>
     public event Action? QuickAddRequested;
 
+    /// <summary>Raised to show the keyboard shortcuts (F-102).</summary>
+    public event Action? ShortcutHelpRequested;
+
     /// <summary>Raised after something outside a page's own writes changed a universe (Quick add), so open lists reload (F-25.3).</summary>
     public event Action<Guid>? UniverseChanged;
 
     public void RequestQuickOpen() => QuickOpenRequested?.Invoke();
 
     public void RequestQuickAdd() => QuickAddRequested?.Invoke();
+
+    public void RequestShortcutHelp() => ShortcutHelpRequested?.Invoke();
 
     public void NotifyUniverseChanged(Guid universeId) => UniverseChanged?.Invoke(universeId);
 

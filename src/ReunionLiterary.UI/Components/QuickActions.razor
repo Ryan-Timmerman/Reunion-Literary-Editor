@@ -11,8 +11,26 @@
 
 @* The two pop-ups that work from any page of a universe: Quick open (F-48), a type-ahead over every document's display
    name, and Quick add (F-25), a small form that creates a concept without leaving what you're writing. Both are opened
-   by their top-bar buttons or their shortcuts. F1 and F2 are the browser's (F-102), so they're Ctrl+K and Ctrl+Shift+K. *@
-@if (_open == Kind.QuickOpen && _model is not null)
+   by their top-bar buttons or their shortcuts. The shortcut help (F-102) is here too, so it works everywhere. *@
+@if (_open == Kind.Help)
+{
+    <Modal Title="Keyboard shortcuts" Class="rl-quick" OnClose="Close">
+        <ChildContent>
+            <table class="rl-shortcuts">
+                <thead>
+                    <tr><th>Keys</th><th>What it does</th><th>Where</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var shortcut in Shortcuts.All)
+                    {
+                        <tr><td><kbd>@shortcut.Keys</kbd></td><td>@shortcut.Description</td><td>@shortcut.Where</td></tr>
+                    }
+                </tbody>
+            </table>
+        </ChildContent>
+    </Modal>
+}
+else if (_open == Kind.QuickOpen && _model is not null)
 {
     <Modal Title="Quick open" Class="rl-quick" OnClose="Close" FocusDialog="false">
         <ChildContent>
@@ -78,7 +96,7 @@ else if (_open == Kind.QuickAdd && _model is not null)
 }
 
 @code {
-    private enum Kind { None, QuickOpen, QuickAdd }
+    private enum Kind { None, QuickOpen, QuickAdd, Help }
 
     private Kind _open;
     private HotKeysContext? _hotKeys;
@@ -98,6 +116,7 @@ else if (_open == Kind.QuickAdd && _model is not null)
     {
         Session.QuickOpenRequested += OnQuickOpen;
         Session.QuickAddRequested += OnQuickAdd;
+        Session.ShortcutHelpRequested += OnHelp;
     }
 
     protected override void OnAfterRender(bool firstRender)
@@ -110,14 +129,21 @@ else if (_open == Kind.QuickAdd && _model is not null)
         try
         {
             _hotKeys = HotKeys.CreateContext()
-                .Add(ModCode.Ctrl, Code.K, () => InvokeAsync(() => Session.RequestQuickOpen()), new HotKeyOptions { Exclude = Exclude.None, Description = "Quick open a document" })
-                .Add(ModCode.Ctrl | ModCode.Shift, Code.K, () => InvokeAsync(() => Session.RequestQuickAdd()), new HotKeyOptions { Exclude = Exclude.None, Description = "Quick add a concept" });
+                .Add(Shortcuts.QuickOpen, () => new(InvokeAsync(() => Session.RequestQuickOpen())))
+                .Add(Shortcuts.QuickAdd, () => new(InvokeAsync(() => Session.RequestQuickAdd())))
+                .Add(Shortcuts.Help, () => new(InvokeAsync(() => Session.RequestShortcutHelp())));
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
         {
             // Shortcuts are a convenience; the top-bar buttons still work.
         }
     }
+
+    private void OnHelp() => _ = InvokeAsync(() =>
+    {
+        _open = Kind.Help;
+        StateHasChanged();
+    });
 
     private void OnQuickOpen() => _ = InvokeAsync(() => ShowAsync(Kind.QuickOpen));
 
@@ -242,6 +268,7 @@ else if (_open == Kind.QuickAdd && _model is not null)
     {
         Session.QuickOpenRequested -= OnQuickOpen;
         Session.QuickAddRequested -= OnQuickAdd;
+        Session.ShortcutHelpRequested -= OnHelp;
         if (_hotKeys is not null)
         {
             try

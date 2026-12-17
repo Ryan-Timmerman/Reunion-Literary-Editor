@@ -3,6 +3,8 @@
 @inject UniverseService Universes
 @inject SettingsService Settings
 @inject StatisticsService Statistics
+@inject UniverseFileService Files
+@inject IFileSaver Saver
 @inject SnapshotService Snapshots
 @inject NotificationService Notifications
 @inject UiWrites Writes
@@ -109,6 +111,18 @@ else
             </section>
         }
 
+        @if (_model.Universe.Role >= ReunionLiterary.Core.Access.UniverseRole.Manager)
+        {
+            <section class="rl-panel">
+                <h2>Download</h2>
+                <p class="rl-hint">
+                    The whole universe, with its history, as one file that the local app opens. Changes made in that copy can't be sent back yet.
+                </p>
+                <RadzenButton Text="@(_downloading ? "Preparing…" : "Download this universe")" Icon="download" ButtonStyle="ButtonStyle.Light"
+                              Click="DownloadAsync" Disabled="_downloading" />
+            </section>
+        }
+
         <section class="rl-panel">
             <h2>Archive</h2>
             @if (_model.Universe.IsArchived)
@@ -139,6 +153,7 @@ else
     private readonly Dictionary<string, int> _clears = []; // how often each rate box was emptied
     private string? _problem;
     private string? _renameProblem;
+    private bool _downloading;
 
     [Parameter] public Guid UniverseId { get; set; }
 
@@ -238,6 +253,26 @@ else
         {
             _clears[key] = _clears.GetValueOrDefault(key) + 1;
             await ReloadAsync();
+        }
+    }
+
+    private async Task DownloadAsync()
+    {
+        _downloading = true;
+        try
+        {
+            var data = await Files.CreateAsync(UniverseId);
+            var saved = await Saver.SaveAsync(ExportFileNames.For(_model!.Universe.Name, ".db"), "application/vnd.sqlite3", data);
+            Notifications.Notify(NotificationSeverity.Success, "Downloaded", saved, TimeSpan.FromSeconds(8));
+        }
+        catch (Exception ex) when (ex is DataException or ReunionLiterary.Core.Access.UniverseAccessDeniedException
+            or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Notifications.Notify(NotificationSeverity.Warning, "Not downloaded", ex.Message, TimeSpan.FromSeconds(8));
+        }
+        finally
+        {
+            _downloading = false;
         }
     }
 

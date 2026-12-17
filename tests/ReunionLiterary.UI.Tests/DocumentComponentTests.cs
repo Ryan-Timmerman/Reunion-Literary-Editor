@@ -53,6 +53,17 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
 
     private Task<UniverseModel> ModelAsync() => Get<UniverseLoader>().LoadAsync(_universe.Id);
 
+    [Fact]
+    public async Task The_shortcut_help_lists_every_shortcut_even_outside_a_universe_F102()
+    {
+        var quick = RenderQuick(inUniverse: false);
+
+        await quick.InvokeAsync(Get<SessionState>().RequestShortcutHelp);
+
+        quick.WaitForElement(".rl-shortcuts");
+        Assert.Equal(UI.Services.Shortcuts.All.Select(x => x.Keys), quick.FindAll(".rl-shortcuts kbd").Select(k => k.TextContent));
+    }
+
     // ---- Quick add (F-25) and Quick open (F-48) ----
 
     private IRenderedComponent<QuickActions> RenderQuick(bool inUniverse = true)

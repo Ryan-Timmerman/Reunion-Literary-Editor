@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -25,13 +24,11 @@ using ReunionLiterary.UI.Services;
 // AllowedHosts) is read wherever the server is started from.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 
-// A server install keeps its settings in a fixed place (self-hosting requirements). Order, last wins: the app's appsettings.json,
-// /etc/reunion/appsettings.json, environment variables, command line. Absent on a development machine, so nothing changes there.
+// A server install keeps its settings in a fixed place and logs to the journal (self-hosting requirements).
 if (OperatingSystem.IsLinux())
 {
-    builder.Configuration.AddJsonFile(WebHostSettings.ServerConfigPath, optional: true, reloadOnChange: false);
-    builder.Configuration.AddEnvironmentVariables();
-    builder.Configuration.AddCommandLine(args);
+    builder.Configuration.AddServerConfigFile(WebHostSettings.ServerConfigPath, args);
+    builder.Logging.UseJournalLogging(Environment.GetEnvironmentVariable("JOURNAL_STREAM") is not null);
 }
 
 var settings = builder.Configuration.GetSection(WebHostSettings.Section).Get<WebHostSettings>() ?? new WebHostSettings();
@@ -48,6 +45,7 @@ if (serverMode)
     }
 
     builder.Services.AddReunionPostgres(connectionString, enforceRowSecurity: true);
+    builder.Services.AddReunionUniverseFiles();
     var postgres = new Npgsql.NpgsqlConnectionStringBuilder(connectionString);
     builder.Services.AddSingleton(new DatabaseLocation("PostgreSQL", $"{postgres.Database} on {postgres.Host}"));
 }
@@ -123,9 +121,7 @@ builder.Services.AddRazorComponents()
     // connection for longer documents (Phase 0). Phase 5 caps document size to match.
     .AddHubOptions(o => o.MaximumReceiveMessageSize = 2 * 1024 * 1024);
 
-// Health (self-hosting requirements): "live" means the process answers. "ready" also means the database connects; migrations have
-// already run because startup finishes before the server listens (AppStartup, below).
-builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
+builder.Services.AddReunionHealth();
 
 var app = builder.Build();
 
@@ -178,9 +174,7 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);
 
-// Anonymous and free of data: a service manager or install script polls these (Phase 10.1).
-app.MapHealthChecks("/healthz", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
-app.MapHealthChecks("/healthz/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
+app.MapReunionHealth();
 
 if (serverMode)
 {
