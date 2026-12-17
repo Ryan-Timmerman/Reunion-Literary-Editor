@@ -17,11 +17,13 @@ OWNER=reunion_owner
 
 # Verify against SHA256SUMS next to the tarball when it is there.
 if [[ -f "$(dirname "$TARBALL")/SHA256SUMS" ]]; then
-  (cd "$(dirname "$TARBALL")" && grep " $(basename "$TARBALL")\$" SHA256SUMS | sha256sum -c -)
+  (cd "$(dirname "$TARBALL")" && grep "[ *]$(basename "$TARBALL")\$" SHA256SUMS | sha256sum -c -)
 fi
 
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql libicu-dev ca-certificates curl
+systemctl enable --now postgresql
+for _ in $(seq 1 30); do runuser -u postgres -- pg_isready -q && break; sleep 1; done
 
 id reunion >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin reunion
 install -d -o reunion -g reunion "$DATA" "$DATA/keys"
@@ -45,8 +47,10 @@ fi
 
 # Unpack next to the old version, then switch the symlink (update.sh does the same with a rollback).
 mkdir -p "$APP/$VERSION"
-tar -xzf "$TARBALL" -C "$APP/$VERSION"
-chmod +x "$APP/$VERSION/ReunionLiterary.Host.Web"
+# The files belong to root and are readable by the service user, whoever built the archive.
+tar -xzf "$TARBALL" -C "$APP/$VERSION" --no-same-owner
+chmod -R u=rwX,go=rX "$APP/$VERSION"
+chmod 755 "$APP/$VERSION/ReunionLiterary.Host.Web"
 ln -sfn "$APP/$VERSION" "$APP/current"
 
 install -m 644 "$(dirname "$0")/reunion.service" /etc/systemd/system/reunion.service
