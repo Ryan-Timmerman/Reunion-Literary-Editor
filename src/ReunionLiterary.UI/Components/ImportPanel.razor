@@ -11,7 +11,8 @@
     <p class="rl-hint">Choose a <code>.trw3</code> or <code>.trwedit</code> file. It becomes a new universe with its whole history; the file itself isn't changed.</p>
     <div class="rl-form">
         <RadzenLabel Text="File" />
-        <InputFile OnChange="ChooseAsync" accept=".trw3,.trwedit" disabled="@_busy" />
+        @* No accept filter: Android has no file type for these extensions, so its picker greys them out. Checked in ChooseAsync. *@
+        <InputFile OnChange="ChooseAsync" disabled="@_busy" />
 
         @if (_fileName is not null)
         {
@@ -64,6 +65,13 @@
         Discard();
         _error = null;
         var file = e.File;
+        var extension = Path.GetExtension(file.Name);
+        if (!extension.Equals(".trw3", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".trwedit", StringComparison.OrdinalIgnoreCase))
+        {
+            _error = "Choose a .trw3 or .trwedit file.";
+            return;
+        }
+
         if (file.Size > Options.MaxFileBytes)
         {
             _error = $"The file is larger than the {Options.MaxFileBytes / (1024 * 1024)} MB this app accepts.";

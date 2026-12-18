@@ -10,6 +10,6 @@ public static class SqliteServiceCollectionExtensions
     {
         services.AddDbContextFactory<SqliteReunionDbContext>(o => o.UseSqlite(connectionString));
         services.AddReunionContextFactory<SqliteReunionDbContext>();
-        return services.AddReunionData();
+        return services.AddReunionData().AddReunionUniverseFiles();
     }
 }

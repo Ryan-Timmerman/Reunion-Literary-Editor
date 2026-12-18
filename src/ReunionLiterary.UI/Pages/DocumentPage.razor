@@ -428,7 +428,7 @@ else
         {
             // Ctrl+S saves even while the editor has the focus (the browser would offer to save the page).
             _hotKeys = HotKeys.CreateContext()
-                .Add(ModCode.Ctrl, Code.S, () => InvokeAsync(SaveNowAsync), new HotKeyOptions { Exclude = Exclude.None, Description = "Save the document" });
+                .Add(Shortcuts.Save, () => new(InvokeAsync(SaveNowAsync)));
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
         {

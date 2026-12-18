@@ -1,0 +1,50 @@
+# Self-hosting Reunion Literary Editor
+
+For a Debian 13 container (Proxmox LXC or similar). Tried in a Docker container with systemd, not yet on a real LXC.
+
+## Install
+1. Download `reunion-server-<version>-linux-x64.tar.gz` and `SHA256SUMS` from the GitHub release, and `reunion-deploy-<version>.tar.gz` (unpack it: it holds `deploy/`).
+2. As root: `deploy/install.sh reunion-server-<version>-linux-x64.tar.gz`
+3. Find the setup token: `journalctl -u reunion | grep "FIRST-RUN SETUP"`, open `http://<host>:5000/setup`, enter it, make the first administrator.
+
+The build is self-contained: no .NET to install. .NET security fixes arrive only with a new release, so update when one is published.
+
+## Settings
+Order, last wins: the app's `appsettings.json`, `/etc/reunion/appsettings.json`, environment variables (`/etc/reunion/reunion.env`), command line.
+
+| Setting (env name) | Meaning |
+|---|---|
+| `Reunion__Database` | `Postgres` for a server |
+| `ConnectionStrings__Reunion` | PostgreSQL connection string, as `reunion_owner` |
+| `AllowedHosts` | Names and addresses people use to reach the server, `;`-separated. `install.sh` fills in the machine's own; add a DNS name or proxy domain, or a new address, or requests get 400 |
+| `ASPNETCORE_URLS` | Listen address, default `http://0.0.0.0:5000` |
+| `Reunion__TrustForwardedHeaders` | `true` only behind a reverse proxy |
+| `Reunion__DataProtectionKeysPath` | Cookie-signing keys, default `/var/lib/reunion/keys` |
+| `Reunion__MaxImportBytes` | Largest `.trw3` import |
+| `Reunion__InstanceLabel`, `Reunion__InstanceColor` | Banner on every page |
+
+Health: `/healthz` (alive) and `/healthz/ready` (database answers).
+
+## HTTPS and reverse proxy
+Use HTTPS: passkeys and clipboard copy need it. Pass WebSockets through (Blazor Server needs them) and set `Reunion__TrustForwardedHeaders=true`, then `systemctl restart reunion`.
+
+Caddy:
+```
+reunion.example.lan {
+    reverse_proxy localhost:5000
+}
+```
+nginx (inside `server`): `location / { proxy_pass http://localhost:5000; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade"; proxy_set_header Host $host; proxy_set_header X-Forwarded-For $remote_addr; proxy_set_header X-Forwarded-Proto $scheme; }`
+
+Nginx Proxy Manager: turn on "Websockets Support". Traefik handles WebSockets by default.
+
+## Update
+`deploy/update.sh reunion-server-<new>-linux-x64.tar.gz` backs up, switches, waits for `/healthz/ready`, and goes back to the old program if the new one doesn't start. Migrations only go forward: if the failed version had migrated the database, restore the backup.
+
+## Backup and restore
+`deploy/backup.sh` writes a database dump and the keys to `/var/backups/reunion`. Keep both together and private.
+
+`deploy/restore.sh <dump> <keys.tar.gz>` replaces the database and keys with a backup. On a new machine, run `install.sh` first.
+
+## Troubleshooting
+`journalctl -u reunion -n 100`; `curl localhost:5000/healthz/ready`; check `/etc/reunion/reunion.env` exists and PostgreSQL runs.

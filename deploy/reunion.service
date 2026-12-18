@@ -1,0 +1,26 @@
+[Unit]
+Description=Reunion Literary Editor
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=reunion
+Group=reunion
+WorkingDirectory=/opt/reunion/current
+# The release is self-contained: no .NET runtime to install.
+ExecStart=/opt/reunion/current/ReunionLiterary.Host.Web
+# Reunion__Database=Postgres, ConnectionStrings__Reunion=..., ASPNETCORE_URLS=... (mode 600, written by install.sh)
+EnvironmentFile=/etc/reunion/reunion.env
+Restart=on-failure
+RestartSec=5
+# The first-run setup token and all logs go to the journal: journalctl -u reunion
+SyslogIdentifier=reunion
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/reunion
+
+[Install]
+WantedBy=multi-user.target

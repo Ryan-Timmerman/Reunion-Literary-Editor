@@ -23,6 +23,14 @@ using ReunionLiterary.UI.Services;
 // The content root is the app's own folder, not the current directory, so appsettings.json (and its
 // AllowedHosts) is read wherever the server is started from.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
+
+// A server install keeps its settings in a fixed place and logs to the journal (self-hosting requirements).
+if (OperatingSystem.IsLinux())
+{
+    builder.Configuration.AddServerConfigFile(WebHostSettings.ServerConfigPath, args);
+    builder.Logging.UseJournalLogging(Environment.GetEnvironmentVariable("JOURNAL_STREAM") is not null);
+}
+
 var settings = builder.Configuration.GetSection(WebHostSettings.Section).Get<WebHostSettings>() ?? new WebHostSettings();
 
 // PostgreSQL is the real server: accounts, sharing and row-level security (Phase 6). SQLite is for development only (A.1, R-14):
@@ -37,6 +45,7 @@ if (serverMode)
     }
 
     builder.Services.AddReunionPostgres(connectionString, enforceRowSecurity: true);
+    builder.Services.AddReunionUniverseFiles();
     var postgres = new Npgsql.NpgsqlConnectionStringBuilder(connectionString);
     builder.Services.AddSingleton(new DatabaseLocation("PostgreSQL", $"{postgres.Database} on {postgres.Host}"));
 }
@@ -112,6 +121,8 @@ builder.Services.AddRazorComponents()
     // connection for longer documents (Phase 0). Phase 5 caps document size to match.
     .AddHubOptions(o => o.MaximumReceiveMessageSize = 2 * 1024 * 1024);
 
+builder.Services.AddReunionHealth();
+
 var app = builder.Build();
 
 if (serverMode)
@@ -162,6 +173,8 @@ app.MapStaticAssets().AllowAnonymous(); // the sign-in pages' styles and script;
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);
+
+app.MapReunionHealth();
 
 if (serverMode)
 {

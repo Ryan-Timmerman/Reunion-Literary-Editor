@@ -28,7 +28,9 @@ public sealed class Program : GtkMauiApplication
     /// <summary>The file this run opens: <c>--db</c>, <c>REUNION_DB</c>, the file remembered from the dashboard, or the default (F-111.7).</summary>
     public static string DatabasePath => DatabaseChoice.Resolve(DefaultDatabasePath, Environment.GetCommandLineArgs());
 
-    public static void Main(string[] args) => new Program().Run(args);
+    // GTK reads any argument it is given as a file to open, and quits ("This application can not open files"). The app reads its
+    // own arguments (--db) from the environment, so GTK is given none.
+    public static void Main() => new Program().Run([]);
 
     protected override MauiApp CreateMauiApp()
     {
