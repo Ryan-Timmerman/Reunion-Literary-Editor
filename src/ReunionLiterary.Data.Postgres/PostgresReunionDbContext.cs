@@ -57,6 +57,13 @@ public class PostgresReunionDbContext(DbContextOptions<PostgresReunionDbContext>
         return true;
     }
 
+    /// <summary>Purges agent revisions in the <c>reunion_purge_agent_revisions</c> function, which checks the caller owns the universe (W-14.7).</summary>
+    protected override async Task<AgentPurgeCounts> PurgeAgentRevisionsAsync(Guid universeId, DateTime since, CancellationToken ct) =>
+        (await Database.SqlQuery<AgentPurgeCounts>($"""
+            SELECT out_node_revisions AS "NodeRevisions", out_document_revisions AS "DocumentRevisions", out_nodes AS "Nodes", out_skipped AS "Skipped"
+            FROM reunion_purge_agent_revisions({universeId}, {since})
+            """).ToListAsync(ct).ConfigureAwait(false)).Single();
+
     // The search index (A.8): a tsvector column on each revision row, filled by the app in the same transaction (not a GENERATED column,
     // so an encrypted universe can leave it NULL, A.13). The app hands over text it has already put through SearchText (words and stems,
     // lower case, no accents), so the 'simple' configuration only has to split on spaces: no stop words, no URL or path parsing, no

@@ -99,7 +99,8 @@ public sealed record NodeSnapshot(
     DateTime? ValidTo,
     Guid EditedBy,
     string Start = "",
-    string End = "");
+    string End = "",
+    Guid? AgentTokenId = null);
 
 /// <summary>A node in a subtree, with its depth below the subtree's root (0 = the root).</summary>
 public sealed record TreeNode(NodeSnapshot Node, int Depth);
@@ -116,10 +117,12 @@ public sealed record DocumentSnapshot(
     int WordCount,
     DateTime ValidFrom,
     DateTime? ValidTo,
-    Guid EditedBy);
+    Guid EditedBy,
+    Guid? AgentTokenId = null);
 
 /// <summary>One saved revision of a document without its content: what the history list shows (F-47.1), cheap to load for every revision.</summary>
-public sealed record DocumentRevisionInfo(Guid NodeId, Guid RevisionId, int WordCount, DateTime ValidFrom, DateTime? ValidTo, Guid EditedBy);
+/// <remarks><paramref name="AgentTokenId"/> is the agent that saved it for <paramref name="EditedBy"/> (W-14.6); null for a person.</remarks>
+public sealed record DocumentRevisionInfo(Guid NodeId, Guid RevisionId, int WordCount, DateTime ValidFrom, DateTime? ValidTo, Guid EditedBy, Guid? AgentTokenId = null);
 
 /// <summary>A user's draft of a document (F-44).</summary>
 public sealed record AutoSaveSnapshot(Guid NodeId, Guid BaseDocumentRevisionId, string ContentHtml, int WordCount, DateTime SavedAt);

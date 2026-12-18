@@ -1,0 +1,125 @@
+@page "/agents"
+@using ReunionLiterary.Core.Access
+@inject AgentService Agents
+@inject UiWrites Writes
+@inject IHostAccount Account
+@inject NavigationManager Navigation
+@inject SessionState Session
+@inject TimeProvider Clock
+
+@* Personal agent tokens (W-14.2): what an agent signs in with to act for this person. A token is shown once, at creation; it can be
+   capped to reading, and revoked at any time. *@
+<PageTitle>Agents</PageTitle>
+<div class="rl-settings">
+    <p><a class="rl-link" href="">← Your universes</a></p>
+    <h1>Agents</h1>
+
+    @if (!Account.HasAccounts || Account.IsGuest)
+    {
+        <p>Agents act for a person with an account on a server.</p>
+    }
+    else
+    {
+        <p class="rl-hint">
+            An agent is an AI assistant (in an app that speaks MCP) that reads and changes your universes for you. Give it a token from here and
+            this address: <code>@Endpoint</code>. It can reach only universes where agents are allowed, with your role there but never more
+            than Editor. <b>What it reads goes to the AI model that runs it.</b>
+        </p>
+
+        @if (_problem is not null)
+        {
+            <p class="rl-error" role="alert">@_problem</p>
+        }
+
+        @if (_created is not null)
+        {
+            <section class="rl-panel rl-invite-link">
+                <p>The token for <b>@_created.Info.Name</b>. Copy it now: it won't be shown again. Anyone who has it can act as you.</p>
+                <input readonly class="rl-copy" value="@_created.Token" aria-label="Token" />
+                <RadzenButton Text="Done" Click="() => _created = null" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" />
+            </section>
+        }
+
+        <section class="rl-panel">
+            <h2>New token</h2>
+            <div class="rl-editor-row">
+                <RadzenLabel Text="Name" Component="tokenName" />
+                <RadzenTextBox @bind-Value="_name" Name="tokenName" MaxLength="100" Placeholder="e.g. Laptop assistant" />
+                <label class="rl-check"><input type="checkbox" @bind="_readOnly" /> Read only</label>
+                <RadzenLabel Text="Days" Component="tokenDays" />
+                <RadzenNumeric TValue="int" @bind-Value="_days" Min="1" Max="366" Name="tokenDays" Style="width: 6rem" />
+                <RadzenButton Text="Make a token" Icon="key" ButtonStyle="ButtonStyle.Primary" Click="CreateAsync" Disabled="string.IsNullOrWhiteSpace(_name)" />
+            </div>
+        </section>
+
+        <h2>Your tokens</h2>
+        @if (_tokens is null) { <p>Loading…</p> }
+        else if (_tokens.Count == 0) { <p class="rl-muted">None.</p> }
+        else
+        {
+            <table class="rl-table">
+                <thead><tr><th>Name</th><th>Can</th><th>Made</th><th>Expires</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var token in _tokens)
+                {
+                    var live = token.IsLive(Now);
+                    <tr class="@(live ? "" : "rl-disabled")">
+                        <td>@token.Name</td>
+                        <td>@(token.RoleCap == UniverseRole.Editor ? "Read and write" : "Read")</td>
+                        <td>@Formats.LocalDateTime(token.CreatedAt, Session.TimeZone)</td>
+                        <td>@(token.RevokedAt is { } r ? $"Revoked {Formats.LocalDateTime(r, Session.TimeZone)}" : Formats.LocalDateTime(token.ExpiresAt, Session.TimeZone))</td>
+                        <td class="rl-row-actions">
+                            @if (live)
+                            {
+                                <ConfirmButton Text="Revoke" ConfirmText="Click again: the agent stops at once" Size="ButtonSize.Small" Style="ButtonStyle.Danger"
+                                               OnConfirm="() => RevokeAsync(token)" />
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+    }
+</div>
+
+@code {
+    private string? _problem;
+    private IReadOnlyList<AgentTokenInfo>? _tokens;
+    private NewAgentToken? _created;
+    private string _name = string.Empty;
+    private bool _readOnly;
+    private int _days = 90;
+
+    private DateTime Now => ReunionLiterary.Core.Time.UtcTime.Now(Clock);
+
+    private string Endpoint => Navigation.ToAbsoluteUri("mcp").ToString();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.CurrentUniverse = null;
+        if (Account.HasAccounts && !Account.IsGuest)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync() => _problem = await Writes.RunAsync(async () => _tokens = await Agents.ListTokensAsync());
+
+    private async Task CreateAsync()
+    {
+        _problem = await Writes.RunAsync(async () =>
+            _created = await Agents.CreateTokenAsync(_name.Trim(), _readOnly ? UniverseRole.Viewer : UniverseRole.Editor, TimeSpan.FromDays(_days)));
+        if (_created is not null)
+        {
+            _name = string.Empty;
+            await LoadAsync();
+        }
+    }
+
+    private async Task RevokeAsync(AgentTokenInfo token)
+    {
+        _problem = await Writes.RunAsync(() => Agents.RevokeTokenAsync(token.Id));
+        await LoadAsync();
+    }
+}

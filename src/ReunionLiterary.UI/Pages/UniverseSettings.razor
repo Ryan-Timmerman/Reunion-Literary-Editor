@@ -91,7 +91,7 @@ else
                 <RadzenSwitch Value="_protected" ValueChanged="SetProtectedAsync" Name="isProtected" />
                 <RadzenLabel Text="Protected universe" Component="isProtected" />
             </div>
-            <p class="rl-hint">Marks real work. Test and beta versions of the app will open a protected universe read-only, until it's unlocked for that session.</p>
+            <p class="rl-hint">Marks real work. Test and beta versions of the app will open a protected universe read-only, until it's unlocked for that session. Agents can't change a protected universe.</p>
         </section>
 
         @if (Account.HasAccounts && _model.Universe.Role >= ReunionLiterary.Core.Access.UniverseRole.Manager)
@@ -99,6 +99,14 @@ else
             <section class="rl-panel">
                 <h2>Sharing</h2>
                 <SharingPanel UniverseId="UniverseId" OnChanged="LoadAsync" />
+            </section>
+        }
+
+        @if (Account.HasAccounts && !Account.IsGuest && _model.Universe.Role >= ReunionLiterary.Core.Access.UniverseRole.Editor)
+        {
+            <section class="rl-panel">
+                <h2>Agents</h2>
+                <AgentPanel UniverseId="UniverseId" Role="_model.Universe.Role" />
             </section>
         }
 

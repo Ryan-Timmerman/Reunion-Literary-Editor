@@ -1,0 +1,197 @@
+@using ReunionLiterary.Core.Access
+@inject AgentService Agents
+@inject AgentUnwindService Unwinds
+@inject UiWrites Writes
+@inject SessionState Session
+@inject TimeProvider Clock
+
+@* A universe's agent access (W-14.3), what agents did here (W-14.6), and undoing it (W-14.7). Managers ask for access and turn it off;
+   an administrator approves. Any Editor can unwind; only the owner can purge. *@
+@if (_problem is not null)
+{
+    <p class="rl-error" role="alert">@_problem</p>
+}
+
+@if (_state is not null)
+{
+    <p>
+        Agents: <b>@AgentAdminPanel.StateText(_state.State)</b>
+        @if (_state.Since is { } since) { <span class="rl-muted">since @Formats.LocalDateTime(since, Session.TimeZone)</span> }
+    </p>
+
+    @if (Role >= UniverseRole.Manager)
+    {
+        @if (!_serverAllows && _state.State != AgentAccessState.Approved)
+        {
+            <p class="rl-hint">The server doesn't allow agents. An administrator can turn them on.</p>
+        }
+        else if (_state.State is AgentAccessState.Off or AgentAccessState.Denied)
+        {
+            <p class="rl-hint">
+                An agent is an AI assistant that reads and changes this universe for one of its people, with that person's role (never more than
+                Editor). An administrator approves it.
+            </p>
+            <div class="rl-agent-warning" role="note" aria-labelledby="agentWarningTitle">
+                <RadzenIcon Icon="cloud_upload" class="rl-agent-warning-icon" />
+                <div>
+                    <h3 id="agentWarningTitle">Your writing will leave this server</h3>
+                    <p>
+                        Everything an agent reads here (names, descriptions and documents) is sent to the AI model that runs it. That is usually a
+                        company's servers on the internet, under that company's terms, and it can't be called back.
+                    </p>
+                    <p><b>Don't allow agents if this universe holds anything sensitive</b>: real people's private details, private journals, or work you
+                        aren't free to share.</p>
+                    <label class="rl-check"><input type="checkbox" @bind="_understood" /> I understand: this universe's content will be sent to the agent's AI model.</label>
+                </div>
+            </div>
+            <RadzenButton Text="Ask to allow agents" Icon="smart_toy" ButtonStyle="ButtonStyle.Light" Disabled="!_understood"
+                          Click="() => ChangeAsync(() => Agents.RequestAsync(UniverseId))" />
+        }
+
+        @if (_state.State is AgentAccessState.Requested or AgentAccessState.Approved)
+        {
+            <p class="rl-agent-reminder"><RadzenIcon Icon="cloud_upload" /> What agents read in this universe is sent to their AI models. Turn agents off if it comes to hold anything sensitive.</p>
+        }
+
+        @if (_state.State is AgentAccessState.Requested or AgentAccessState.Approved)
+        {
+            <RadzenButton Text="@(_state.State == AgentAccessState.Requested ? "Withdraw the request" : "Turn agents off")" ButtonStyle="ButtonStyle.Light"
+                          Click="() => ChangeAsync(() => Agents.TurnOffAsync(UniverseId))" />
+        }
+
+        @if (_activity is { Count: > 0 })
+        {
+            <h3>What agents changed</h3>
+            <ul>
+                @foreach (var a in _activity)
+                {
+                    <li>@a.TokenName: @Formats.Count(a.NodeRevisions, "item change", "item changes"), @Formats.Count(a.DocumentRevisions, "document save", "document saves"), last @Formats.LocalDateTime(a.LastAt, Session.TimeZone)</li>
+                }
+            </ul>
+        }
+    }
+
+    @if (Role >= UniverseRole.Editor)
+    {
+        <h3>Undo agents' changes</h3>
+        <p class="rl-hint">
+            Puts back what agents changed from a time on. Only agents' changes are undone: anything a person changed since is listed for you to
+            look at. The undo is itself kept in history.
+        </p>
+        <div class="rl-editor-row">
+            <RadzenLabel Text="From" Component="unwindFrom" />
+            <RadzenDatePicker TValue="DateTime?" @bind-Value="_from" ShowTime="true" HourFormat="24" Name="unwindFrom" />
+            <label class="rl-check"><input type="checkbox" @bind="_documentsOnly" /> Documents only</label>
+            <RadzenButton Text="Preview" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="() => UnwindAsync(preview: true)" Disabled="_from is null" />
+            <ConfirmButton Text="Undo" ConfirmText="Click again to undo agents' changes" Size="ButtonSize.Small" Style="ButtonStyle.Danger"
+                           OnConfirm="() => UnwindAsync(preview: false)" />
+        </div>
+
+        @if (_unwind is not null)
+        {
+            <p>
+                @(_unwind.IsPreview ? "Would put back" : "Put back") @Formats.Count(_unwind.ItemsRestored, "item", "items"),
+                @(_unwind.IsPreview ? "remove" : "removed") @Formats.Count(_unwind.ItemsRemoved, "item an agent made", "items agents made"),
+                and @(_unwind.IsPreview ? "restore" : "restored") @Formats.Count(_unwind.DocumentsRestored, "document", "documents").
+            </p>
+            @if (_unwind.Skipped.Count > 0)
+            {
+                <p>Left for you to look at:</p>
+                <ul>
+                    @foreach (var skip in _unwind.Skipped)
+                    {
+                        <li>
+                            @(skip.IsDocument ? "The document of " : "")<b>@skip.Name</b>:
+                            @(skip.Reason == UnwindSkipReason.ChangedByAPerson ? "a person changed it after the agent did." : "a person added something under it.")
+                        </li>
+                    }
+                </ul>
+            }
+        }
+    }
+
+    @if (Role == UniverseRole.Owner)
+    {
+        <h3>Delete agents' changes for good</h3>
+        <p class="rl-hint">
+            Removes agents' revisions from the time above from history entirely, usually after undoing them. It can't be undone. Items a person
+            changed after the agent are left as they are.
+        </p>
+        <ConfirmButton Text="Delete for good" ConfirmText="Click again: this can't be undone" Size="ButtonSize.Small" Style="ButtonStyle.Danger"
+                       OnConfirm="PurgeAsync" />
+        @if (_purge is not null)
+        {
+            <p>Deleted @Formats.Count(_purge.NodeRevisions + _purge.DocumentRevisions, "revision", "revisions") and @Formats.Count(_purge.Nodes, "item", "items"); left @Formats.Count(_purge.Skipped, "item", "items") alone.</p>
+        }
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid UniverseId { get; set; }
+
+    [Parameter, EditorRequired] public UniverseRole Role { get; set; }
+
+    private string? _problem;
+    private UniverseAgentState? _state;
+    private bool _serverAllows;
+    private bool _understood;
+    private IReadOnlyList<AgentActivity>? _activity;
+    private DateTime? _from;
+    private bool _documentsOnly;
+    private UnwindResult? _unwind;
+    private PurgeResult? _purge;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _problem = await Writes.RunAsync(async () =>
+        {
+            _state = await Agents.GetStateAsync(UniverseId);
+            _serverAllows = await Agents.ServerAllowsAsync();
+            _activity = Role >= UniverseRole.Manager ? await Agents.GetActivityAsync(UniverseId) : null;
+        });
+        _from ??= TimeZoneInfo.ConvertTimeFromUtc((_state?.Since ?? Clock.GetUtcNow().UtcDateTime.AddDays(-1)), Session.TimeZone);
+    }
+
+    private async Task ChangeAsync(Func<Task> change)
+    {
+        _problem = await Writes.RunAsync(change);
+        var problem = _problem;
+        await LoadAsync();
+        _problem ??= problem;
+    }
+
+    /// <summary>The chosen time, read in the user's time zone, as UTC.</summary>
+    private DateTime? FromUtc => _from is { } local
+        ? ReunionLiterary.Core.Time.UtcTime.Truncate(TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), Session.TimeZone))
+        : null;
+
+    private async Task UnwindAsync(bool preview)
+    {
+        if (FromUtc is not { } from)
+        {
+            return;
+        }
+
+        _purge = null;
+        _problem = await Writes.RunAsync(async () =>
+            _unwind = await Unwinds.UnwindAsync(UniverseId, from, _documentsOnly ? UnwindScope.DocumentsOnly : UnwindScope.Everything, preview));
+        if (!preview)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task PurgeAsync()
+    {
+        if (FromUtc is not { } from)
+        {
+            return;
+        }
+
+        _unwind = null;
+        _problem = await Writes.RunAsync(async () => _purge = await Unwinds.PurgeAsync(UniverseId, from));
+        await LoadAsync();
+    }
+}

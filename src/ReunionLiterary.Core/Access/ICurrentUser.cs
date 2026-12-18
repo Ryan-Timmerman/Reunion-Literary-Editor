@@ -23,6 +23,12 @@ public interface ICurrentUser
 
     /// <summary>True for a visitor who hasn't signed in (<see cref="GuestAccount"/>): read-only, and nothing personal is saved.</summary>
     bool IsGuest => UserId == GuestAccount.UserId;
+
+    /// <summary>
+    /// The access token an agent signed in with (W-14), or null for a person. An agent acts as <see cref="UserId"/> with its role
+    /// capped (<see cref="AgentRules"/>), is never a server administrator, and its revisions record the token (W-14.6).
+    /// </summary>
+    Guid? AgentTokenId => null;
 }
 
 /// <summary>A user fixed when it's created: the local app's user, a test user, or a job's requester.</summary>

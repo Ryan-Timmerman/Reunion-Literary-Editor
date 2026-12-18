@@ -88,6 +88,30 @@ public static class AccessModel
             e.HasIndex(x => x.Key).IsUnique().HasFilter(ReunionDbContext.CurrentRowFilter).HasDatabaseName("IX_ServerSettings_Key_Current");
         });
 
+        model.Entity<AgentToken>(e =>
+        {
+            e.ToTable("AgentTokens");
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.RevokedBy);
+            e.HasIndex(x => x.TokenHash).IsUnique();
+        });
+
+        model.Entity<UniverseAgentAccess>(e =>
+        {
+            e.ToTable("UniverseAgentAccess");
+            e.HasOne<Universe>().WithMany().HasForeignKey(x => x.UniverseId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.EditedBy);
+            e.HasIndex(x => x.UniverseId).IsUnique().HasFilter(ReunionDbContext.CurrentRowFilter).HasDatabaseName("IX_UniverseAgentAccess_Current");
+            e.HasIndex(x => new { x.State, x.ValidTo });
+        });
+
+        model.Entity<AgentPurge>(e =>
+        {
+            e.ToTable("AgentPurges");
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.PurgedBy);
+            e.HasIndex(x => x.UniverseId);
+        });
+
         // The same rules as the shared model: app-made IDs (A.1), and no cascades (nothing user-visible is hard-deleted).
         foreach (var entity in model.Model.GetEntityTypes().Where(t => t.ClrType.Namespace == typeof(Group).Namespace && IsAccessEntity(t.ClrType)))
         {
@@ -105,5 +129,6 @@ public static class AccessModel
 
     private static bool IsAccessEntity(Type type) =>
         type == typeof(Group) || type == typeof(GroupMembership) || type == typeof(UniverseGrant)
-        || type == typeof(UniverseAccessRow) || type == typeof(UniverseOwnerChange) || type == typeof(Invite) || type == typeof(ServerSetting);
+        || type == typeof(UniverseAccessRow) || type == typeof(UniverseOwnerChange) || type == typeof(Invite) || type == typeof(ServerSetting)
+        || type == typeof(AgentToken) || type == typeof(UniverseAgentAccess) || type == typeof(AgentPurge);
 }

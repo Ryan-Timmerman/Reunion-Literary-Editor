@@ -117,7 +117,7 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
         var node = await FindNodeAsync(db, nodeId, ct).ConfigureAwait(false);
         await EnsureAsync(node.UniverseId, UniverseRole.Viewer, ct).ConfigureAwait(false);
         var revisions = await db.DocumentRevisions.AsNoTracking().Where(r => r.NodeId == nodeId)
-            .Select(r => new DocumentRevisionInfo(r.NodeId, r.Id, r.WordCount, r.ValidFrom, r.ValidTo, r.EditedBy))
+            .Select(r => new DocumentRevisionInfo(r.NodeId, r.Id, r.WordCount, r.ValidFrom, r.ValidTo, r.EditedBy, r.AgentTokenId))
             .ToListAsync(ct).ConfigureAwait(false);
         return [.. revisions.OrderBy(r => r.ValidFrom)];
     }

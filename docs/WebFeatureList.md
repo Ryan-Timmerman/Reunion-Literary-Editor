@@ -686,6 +686,7 @@ The order of work, decided in the planning session (2026-12). Principles:
 | 8 | **Template tools** | Advanced settings editor, admin structure editing, save as template | M | A custom template can be created and used for a new universe |
 | 9 | **Exports & statistics** | `.docx` manuscript, document exports and clipboard, statistics dashboard, daily counts | M | An imported book's manuscript opens correctly in Word |
 | 10 | **Packaging & deployment** | Linux release build, LXC install script, systemd service, update path, MAUI app packages, universe download, shortcuts, responsive polish | M | **Milestone 3:** a fresh LXC install works for the family |
+| 11 | **Agent access (MCP)** | MCP endpoint on the server, access tokens, request/approve per universe, agent tools, edit source, unwind and purge (W-14) | L | An agent edits an approved universe through a token, and an Editor unwinds its changes; every tool is refused when either switch is off |
 
 **Ordering note:** the app shell and documents (Phases 4–5) come **before** accounts and sharing (Phase 6), so a usable local app arrives sooner. Until Phase 6 the web host runs with a temporary single development user and **must not be exposed on a network**. Services take a current-user/access abstraction from Phase 2, so Phase 6 plugs in the real rules without rewriting them. If the server needs to go on the network earlier, Phase 6 can move ahead of Phase 4.
 
@@ -973,7 +974,7 @@ The order of work, decided in the planning session (2026-12). Principles:
 
 **Phase 10 — Packaging & deployment.** Linux release artifacts and the [self-hosting requirements](#self-hosting-requirements-hosted-server) (install script, systemd service, migrations on start, health endpoint, update path), MAUI app packages, universe download (W-08, W-13.1), keyboard shortcuts and help overlay (F-102), responsive polish (W-12).
 
-**Phase 10 plan** *(2026-12-15)*: the work items, order and risks are in [Phase10Plan.md](Phase10Plan.md). Decisions: the Linux server build is **self-contained** `linux-x64` (installer needs only PostgreSQL; .NET fixes arrive with a new release); Windows app ships as an **unpackaged zip** (unsigned, SmartScreen may warn); Linux desktop as **tar.gz** (`.deb`/Flatpak later); universe download goes through `IFileSaver` first (measure with a large universe) and the **search index is rebuilt on first open**; versions are `0.x` by phase until a 1.0 decision. Open: repository visibility (needed only before a public release). License decided 2026-12-18: AGPL-3.0.
+**Phase 10 plan** *(2026-12-15)*: the work items, order and risks are in [Phase10Plan.md](Phase10Plan.md). Decisions: the Linux server build is **self-contained** `linux-x64` (installer needs only PostgreSQL; .NET fixes arrive with a new release); Windows app ships as an **unpackaged zip** (unsigned, SmartScreen may warn); Linux desktop as **tar.gz** (`.deb`/Flatpak later); universe download goes through `IFileSaver` first (measure with a large universe) and the **search index is rebuilt on first open**; versions are `0.x` by phase until a 1.0 decision. Open: repository visibility (needed only before a public release). License decided 2026-12-18: AGPL-3.0. One-line Proxmox install decided 2026-12-18: each release publishes `proxmox-create.sh`, pinned to that release, which a Proxmox host runs to make an unprivileged Debian 13 container (nesting on), install with `install.sh`, and print the setup token (docs/SelfHosting.md).
 **Phase 10 progress** *(2026-12-17, branch `phase10/plan`)*:
 - ✅ **Server health and settings:** `/healthz`, `/healthz/ready` (database answers); on Linux `/etc/reunion/appsettings.json`, keys under `/var/lib/reunion`, one-line journal logging under systemd (`ServerHosting`).
 - ✅ **Install, tried in a Debian 13 container with systemd:** `deploy/install.sh`, `update.sh` (backup first, rollback when the new version isn't ready; keeps the new and previous versions), `backup.sh`, `restore.sh` (who may connect to the database is kept); [SelfHosting.md](SelfHosting.md). Not tried: a real Proxmox LXC, a reverse proxy.
@@ -982,6 +983,8 @@ The order of work, decided in the planning session (2026-12). Principles:
 - ✅ **Responsive (W-12):** every page fits 375 px and 800 px on an empty universe; fixed the New universe panel on phones, the year box (four digits), and Android drawing under the status bar.
 - ✅ **Release builds** (`release.yml`): server, deploy scripts, Linux desktop and CLI (tar.gz), Windows app and CLI (zip), Android APK only when the signing secrets exist. Each publish command was run locally; **the workflow itself has never run**. Fixed on the way: the Linux app quit on `--db`.
 - ⏳ **Left:** create the Android keystore (secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, key alias `reunion`); run the workflow once by hand; install on a real LXC; try manuscript export by hand on Windows, Android and Linux (Phase 9; the developer verified clipboard export on 2026-12-17); walk the layouts with real content (dated links, removed types).
+
+**Phase 11 — Agent access (MCP).** Everything in W-14 (Implied Web capabilities): the `/mcp` endpoint, personal access tokens and their page, the server switch and the per-universe request / approval, the tools, the edit-source column (migration on both providers), unwind, purge, limits, and the admin audit view. Depends on W-03, W-04, W-05, W-06 and A.11. Built; see W-14.10.
 
 **Not scheduled yet:** re-uploading an offline universe (W-13.3), which waits for the merge-rules session (W-13.4); comments (W-11, ⏳); additional view kinds (F-110.6, ⏳); encrypted universes (F-112, ⏳), which would come after Phase 6 and Phase 7 because it changes sharing and search. Every phase follows the [A.13 readiness rules](#a13-encryption-readiness-for-f-112) in the meantime.
 
@@ -1174,6 +1177,7 @@ These don't exist in the desktop app; they're listed so they can be curated alon
 | W-11 | Comments / review notes | A common collaborative-writing need; optional | ⏳ |
 | W-12 | Responsive / mobile layout | Desktop app assumes a ≥1000px window. **Decided:** phones and tablets; three layouts at 600px and 1024px (UI layout decisions) | ✅ |
 | W-13 | Offline round trip | Download a universe, edit it in the local app, re-upload. **Wanted.** See details below | ✅ |
+| W-14 | Agent access (MCP) | **Decided:** agents examine, search and edit universes on a user's behalf through an MCP endpoint; off by default, per-universe approval by an admin, never above Editor, unwind and purge. Phase 11. See details below | ✅ |
 
 ### W-01–W-03 Accounts, groups, and sharing (decided)
 Context: the server is installed by an individual in a homelab. The person who installs it manages the data locally, may let family and friends use it, and may need to keep some of them from seeing each other's work. Schema: [A.2 Access control](#access-control-server-only); database enforcement: [A.11](#a11-row-level-security-postgresql).
@@ -1233,6 +1237,62 @@ One editor at a time per document, built on what Appendix A already provides. Re
 - W-13.4 **Merge behavior is deferred** to a future session: conflicts, user mapping, clock skew, and what happens if the server universe changed meanwhile. The schema supports any approach because every change is an append-only, timestamped, attributed row with a global ID.
 - W-13.5 Related: W-07 (the `.trw3` importer is a one-way cousin of re-upload), W-08 (backup uses the same format), R-16 (fractional sort keys reduce reorder conflicts).
 - W-13.6 Not available for encrypted universes (F-112.5).
+
+### W-14 Agent access (MCP) — ✅ Decided 2026-12-18
+AI agents (Claude Code, Claude Desktop, local models) examine, search and modify a universe on behalf of a user, through a Model Context Protocol endpoint on the hosted server. Not in the local apps. Scheduled as Phase 11.
+
+**W-14.1 Data leaving the network (installer's choice)**
+- An agent backed by a cloud model sends what it reads to that model's provider, which the "no data leaves the network" rule otherwise forbids. So agent access is **off by default**, and turning it on (W-14.3) shows a warning saying so. Which agents to use, and whether to expose the server beyond the LAN, is the installer's choice.
+
+**W-14.2 Endpoint and sign-in**
+- `/mcp` in `Host.Web` (Streamable HTTP transport), from the C# SDK `ModelContextProtocol.AspNetCore`. PostgreSQL (the real server) only.
+- **Personal access tokens:** a user creates them on their own page, names each one, picks an expiry and a role cap (W-14.4), and can revoke them. Shown once, stored as a SHA-256 hash (like invites, D7). The request carries the token as a bearer header.
+- An `ICurrentUser` built from the request's token principal (`WebCurrentUser` reads a Blazor circuit, which MCP calls don't have). The guest account (W-03.5a) can never hold a token. Disabling a user, or revoking a token, stops its next call.
+- ⏳ **Deferred: OAuth 2.1** (the MCP authorization spec, with dynamic client registration), which claude.ai connectors need. Conflicts with nothing; tokens stay.
+
+**W-14.3 Turning it on**
+- Server setting `AllowAgentAccess` (default `false`), changed by a server admin. Off means no agent access anywhere, at once (the same immediacy as `AllowGlobalSharing`).
+- With it on, a universe's **Owner or Manager requests** agent access for that universe, and a **server admin approves** it. An admin can revoke it at any time; an Owner or Manager can turn it off without approval (only turning it on needs approval).
+- Requests, approvals, revocations and turn-offs are versioned rows, so the history shows when agents were allowed. A new table needs its RLS policy in the same migration (A.11).
+- Both switches are checked on every tool call, in one place.
+
+**W-14.4 What an agent can do**
+- An agent acts as the token's user with that user's effective role (W-03.4), **capped at Editor**: an agent never has Manager or Owner rights. A token can be capped lower (Viewer). A read-only universe (`UniverseModel.CanWrite`) stays read-only.
+- **Tools:** list universes; read trees and items; read documents (current and as-of, F-108); search (F-60); history; create items; edit name, description and tag; move and reorder; save documents; soft delete, undelete and restore a version (W-10).
+- **Not available** (they need Manager or Owner, or aren't for agents): sharing, ownership, admin tools, structure editing, downloads and exports (W-03.9), imports.
+- Every tool calls the existing services, so the write rules (A.4), `IUniverseAccess`, RLS, the search index (A.8) and `IContentProtector` (A.13) apply unchanged. No new SQL over content.
+- Agent writes push live updates to open sessions (W-05) like any other write.
+
+**W-14.5 Documents and conflicts**
+- Agents read and write **Markdown** by default and HTML on request. Markdown is converted to HTML (a Markdown NuGet package such as Markdig), and both go through `DocumentHtmlCleaner` and `DocumentMetrics.MaxHtmlLength`.
+- An agent save sends the revision it started from and is rejected if someone saved in between (W-04.1).
+- An agent save is also **refused while a person has that document open for editing** (presence, W-04.3) and **while a protected universe is locked** (F-05). The agent gets a clear message.
+- Agents have no autosave drafts.
+
+**W-14.6 Attribution**
+- An **edit-source column** on the revision tables names the token that made the change (NULL for a person). History, the delete log and the version list show "Alice (via agent: *token name*)". A migration on both providers; local apps carry the column but never fill it.
+- An admin audit view lists agent activity per universe and per token.
+
+**W-14.7 Unwind and purge**
+- **Unwind:** any Editor can undo agent changes back to a chosen time, for the whole universe or for documents only. It reverts **only revisions with an agent source**, by appending new revisions that restore the earlier state (so the unwind is itself audited and reversible). An item a person edited after the agent is skipped and listed for manual review.
+- **Purge:** an Owner can permanently delete agent revisions made after a chosen time. Refused for any item a person edited after the agent (the edit builds on agent text). This is the **one exception to append-only history** (A.1, A.4), so it must also clean up the search index (A.8), autosave drafts whose base revision is purged, and leave as-of reads (F-108) consistent. Recorded in the audit view (what was purged, by whom, not the content).
+
+**W-14.8 Limits**
+- A rate limit per token (default 60 calls a minute), paged results (default at most 200 items a call) and size caps per call (`DocumentMetrics`). Defaults in code; a server admin can change them in server settings.
+
+**W-14.9 Tests**
+- Sharing and RLS tests run as the production setup (`server.AsAppRole`). One test runs every tool and checks each is refused with either switch off, with a revoked or expired token, and as the guest. The role cap, the soft-lock and protection refusals, unwind (including skipped items) and purge each have tests.
+
+**W-14.10 As built (Phase 11, 2026-12-18)**
+- **Endpoint:** `ModelContextProtocol.AspNetCore`, stateless Streamable HTTP at `/mcp`, only in server mode (`AddReunionAgents` / `MapReunionAgents`). The `AgentToken` scheme reads `Authorization: Bearer rla_…`; a disabled account or a guest gets 401. The handler resolves services in its own scope so the request's scoped `ICurrentUser` becomes `AgentCurrentUser` (never an admin), and every tool checks that before running.
+- **Tools:** `list_universes`, `get_structure`, `get_tree`, `get_item`, `read_document` (markdown, html or text), `search`, `get_history`, `create_item`, `edit_item`, `move_item`, `save_document` (markdown or html, optimistic check on `expectedRevisionId`), `delete_item`, `undelete_item`, `restore_document_version`. Markdown is Markdig (raw HTML off) in and ReverseMarkdown out (`DocumentMarkdown`); saved HTML still goes through `IHtmlCleaner`.
+- **Access:** `AgentRules.Effective` = min(user's role, token cap, Editor), and `None` unless the server switch is on and the universe's state is Approved. States (`UniverseAgentAccess`, versioned, audited): Off, Requested, Approved, Denied; RLS lets a Manager write only Off or Requested.
+- **Attribution:** `AgentTokenId` on `NodeRevisions` and `DocumentRevisions`, stamped by the context on insert from the session user. Document history shows "via agent: *name*". Managers see per-token activity counts on the universe's settings page.
+- **Unwind marks its own revisions** (`IsAgentUndo`): they are a person's revisions, but purge doesn't count them as "a person edited after the agent", or purging after an unwind would skip everything. Unwinding twice changes nothing.
+- **Purge** is the SECURITY DEFINER function `reunion_purge_agent_revisions` (PostgreSQL only; owner check, advisory lock, re-chains `ValidTo`). It skips items a person changed after the agent, items with version labels or drafts it can't repoint, and agent-made items something else still refers to. Each purge is an `AgentPurges` row (counts only).
+- **Warning (W-14.1):** before a Manager or Owner can ask for agents, the universe's settings show a red-edged warning that everything an agent reads goes to its AI model and can't be called back, and not to allow agents in a universe that holds anything sensitive; the request button stays disabled until they tick "I understand". While agents are asked for or allowed, a short reminder stays above the controls.
+- **Limits:** server settings `AgentCallsPerMinute` (60) and `AgentMaxItems` (200), 1-100,000, on the admin page's Agents tab, next to the switch, the request list (approve, deny, turn off) and every token (revoke).
+- **Not built:** other people's open pages don't refresh when an agent writes (no cross-user live tree updates exist yet; agent writes behave like another person's). An admin view of a single token's history beyond counts. OAuth 2.1 (Deferred, W-14.2).
 
 ### W-07 Import `.trw3` files — ✅ Required
 - W-07.1 Upload a TRWEdit3 universe file and convert it into a new universe owned by the importing user (private until shared, W-03).

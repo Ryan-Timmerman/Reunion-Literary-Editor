@@ -124,3 +124,66 @@ public class ServerSetting : IVersioned
     public DateTime? ValidTo { get; set; }
     public Guid EditedBy { get; set; }
 }
+
+/// <summary>
+/// <c>AgentTokens</c> (W-14.2): a user's personal access token for an agent. Only a hash of the token is stored; it is shown once.
+/// Never deleted, because revisions name it (W-14.6): revoking sets <see cref="RevokedAt"/>.
+/// </summary>
+public class AgentToken
+{
+    public Guid Id { get; set; }
+
+    /// <summary>The user the agent acts as.</summary>
+    public Guid UserId { get; set; }
+
+    /// <summary>The name its user gave it, shown in history ("via agent: name").</summary>
+    public required string Name { get; set; }
+
+    public required string TokenHash { get; set; }
+
+    /// <summary>The highest role the agent has: Viewer or Editor (W-14.4).</summary>
+    public UniverseRole RoleCap { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+    public DateTime ExpiresAt { get; set; }
+    public DateTime? RevokedAt { get; set; }
+    public Guid? RevokedBy { get; set; }
+}
+
+/// <summary>
+/// <c>UniverseAgentAccess</c> (W-14.3): versioned, so the history shows who asked for agent access, who approved or revoked it, and when.
+/// The current row decides; no row is <see cref="AgentAccessState.Off"/>.
+/// </summary>
+public class UniverseAgentAccess : IVersioned
+{
+    public Guid Id { get; set; }
+    public Guid UniverseId { get; set; }
+    public AgentAccessState State { get; set; }
+    public DateTime ValidFrom { get; set; }
+    public DateTime? ValidTo { get; set; }
+    public Guid EditedBy { get; set; }
+}
+
+/// <summary>
+/// <c>AgentPurges</c> (W-14.7): an append-only record of every purge of agent revisions, which is the one place history is deleted.
+/// Counts and times only, never content. Not a foreign key to <c>Universes</c>, like <see cref="UniverseOwnerChange"/>.
+/// </summary>
+public class AgentPurge
+{
+    public Guid Id { get; set; }
+    public Guid UniverseId { get; set; }
+
+    /// <summary>Agent revisions from this time on were purged.</summary>
+    public DateTime Since { get; set; }
+
+    public DateTime PurgedAt { get; set; }
+    public Guid PurgedBy { get; set; }
+    public int NodeRevisionCount { get; set; }
+    public int DocumentRevisionCount { get; set; }
+
+    /// <summary>Nodes an agent made after <see cref="Since"/> and nobody else touched, removed with their revisions.</summary>
+    public int NodeCount { get; set; }
+
+    /// <summary>Items left alone because a person changed them after the agent did.</summary>
+    public int SkippedCount { get; set; }
+}
