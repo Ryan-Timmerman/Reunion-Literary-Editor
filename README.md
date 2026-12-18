@@ -75,3 +75,9 @@ dotnet test --solution ReunionLiterary.slnx
 ## Run a server
 
 See [docs/SelfHosting.md](docs/SelfHosting.md) (Debian container, systemd, reverse proxy, backup and update).
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). Anyone may use, change and share this software. If you run a
+modified version for other people over a network, you must offer them your modified source code (AGPL section 13).
+Copyright (C) 2026 Ryan Timmerman.
