@@ -18,7 +18,9 @@ public abstract class DataServiceBase(DataServiceDependencies deps)
     protected async Task<ReunionDbContext> OpenAsync(CancellationToken ct)
     {
         var db = await Deps.DbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        db.SetSessionUser(Deps.User.UserId, Deps.User.IsServerAdmin);
+        // An agent is never an administrator (W-14.4), whatever its user is; its revisions carry its token (W-14.6).
+        db.SetSessionUser(Deps.User.UserId, Deps.User.IsServerAdmin && Deps.User.AgentTokenId is null);
+        db.SessionAgentTokenId = Deps.User.AgentTokenId;
         return db;
     }
 
@@ -125,7 +127,8 @@ public abstract class DataServiceBase(DataServiceDependencies deps)
         r.ValidTo,
         r.EditedBy,
         UnprotectDate(r.UniverseId, r.StartText),
-        UnprotectDate(r.UniverseId, r.EndText));
+        UnprotectDate(r.UniverseId, r.EndText),
+        r.AgentTokenId);
 
     /// <summary>Dates are protected content, but empty stays empty (so unset needs no encryption).</summary>
     protected string ProtectDate(Guid universeId, string text) => text.Length == 0 ? "" : Protect(universeId, text);
@@ -140,7 +143,8 @@ public abstract class DataServiceBase(DataServiceDependencies deps)
         r.WordCount,
         r.ValidFrom,
         r.ValidTo,
-        r.EditedBy);
+        r.EditedBy,
+        r.AgentTokenId);
 
     /// <summary>The node's identity row, or <see cref="DataErrorCode.NotFound"/>.</summary>
     protected static async Task<Node> FindNodeAsync(ReunionDbContext db, Guid nodeId, CancellationToken ct) =>

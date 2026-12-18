@@ -59,6 +59,45 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
     }
 
     /// <summary>
+    /// The agent token this context writes for (W-14.6), or null for a person. Every node and document revision it adds is stamped with
+    /// it, so no write path can forget: history shows the change as an agent's, and unwind and purge find it.
+    /// </summary>
+    public Guid? SessionAgentTokenId { get; set; }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        StampAgentRevisions();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        StampAgentRevisions();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void StampAgentRevisions()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State != EntityState.Added)
+            {
+                continue;
+            }
+
+            switch (entry.Entity)
+            {
+                case NodeRevision node:
+                    node.AgentTokenId = SessionAgentTokenId;
+                    break;
+                case DocumentRevision document:
+                    document.AgentTokenId = SessionAgentTokenId;
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
     /// The value to pass for a timestamp parameter in raw SQL. EF applies value converters to
     /// LINQ parameters but not to raw SQL parameters, so a provider that stores timestamps in
     /// its own format (SQLite) converts them here.
@@ -155,6 +194,14 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
     protected internal virtual Task<bool> TryDeleteUniverseRowsAsync(
         Guid universeId, string filterKey, string viewKey, string selectionPrefix, string lastUniverseKey, CancellationToken ct) =>
         Task.FromResult(false);
+
+    /// <summary>
+    /// Permanently deletes agents' revisions from <paramref name="since"/> on (W-14.7), the one exception to append-only history (A.1).
+    /// Only the server has agents, so only PostgreSQL does it, in a function that checks for itself that the caller owns the universe and
+    /// that a person changed none of the items it touches (they are skipped). Reads IDs and times, never content (A.13).
+    /// </summary>
+    protected internal virtual Task<AgentPurgeCounts> PurgeAgentRevisionsAsync(Guid universeId, DateTime since, CancellationToken ct) =>
+        throw new DataException(DataErrorCode.Invalid, "Only the server has agents, so only the server can purge their changes.");
 
     /// <summary>
     /// Whether a failed save broke a unique index (e.g. a second current revision, R-04). A primary-key
@@ -270,6 +317,10 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
             // Exactly one current revision per node; also the optimistic-concurrency guard (R-04).
             e.HasIndex(x => x.NodeId).IsUnique().HasFilter(CurrentRowFilter).HasDatabaseName("IX_NodeRevisions_NodeId_Current");
             e.HasIndex(x => new { x.NodeId, x.ValidFrom });
+
+            // Agent revisions (W-14.6), found by unwind and purge; people's revisions (null) aren't in it.
+            e.HasIndex(x => new { x.UniverseId, x.AgentTokenId, x.ValidFrom }).HasFilter("\"AgentTokenId\" IS NOT NULL")
+                .HasDatabaseName("IX_NodeRevisions_Agent");
             e.HasIndex(x => new { x.ParentNodeId, x.ValidTo });
             e.HasIndex(x => new { x.UniverseId, x.ValidTo });
         });
@@ -283,6 +334,8 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
             e.HasOne<User>().WithMany().HasForeignKey(x => x.EditedBy);
             e.HasIndex(x => x.NodeId).IsUnique().HasFilter(CurrentRowFilter).HasDatabaseName("IX_DocumentRevisions_NodeId_Current");
             e.HasIndex(x => new { x.NodeId, x.ValidFrom });
+            e.HasIndex(x => new { x.UniverseId, x.AgentTokenId, x.ValidFrom }).HasFilter("\"AgentTokenId\" IS NOT NULL")
+                .HasDatabaseName("IX_DocumentRevisions_Agent");
             e.HasIndex(x => new { x.UniverseId, x.ValidTo });
         });
 
@@ -423,3 +476,12 @@ public sealed record StructureUsage(
     IReadOnlyDictionary<Guid, int> TopLevelNodes,
     IReadOnlyDictionary<Guid, int> AnyLinks,
     IReadOnlyDictionary<Guid, int> LiveLinks);
+
+/// <summary>What a purge of agent revisions removed, and how many items it left alone (W-14.7).</summary>
+public sealed class AgentPurgeCounts
+{
+    public int NodeRevisions { get; set; }
+    public int DocumentRevisions { get; set; }
+    public int Nodes { get; set; }
+    public int Skipped { get; set; }
+}

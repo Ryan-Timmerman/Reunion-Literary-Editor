@@ -6,6 +6,7 @@
 @inject DocumentService Documents
 @inject SettingsService Settings
 @inject UserService Users
+@inject AgentService Agents
 @inject UiWrites Writes
 @inject SessionState Session
 @inject NavigationManager Navigation
@@ -68,7 +69,13 @@ else
                             </td>
                             <td>@DocumentMetrics.FormatWords(revision.WordCount)</td>
                             <td>@DocumentMetrics.FormatPages(DocumentMetrics.Pages(revision.WordCount, _wordsPerPage))</td>
-                            <td>@(_names.GetValueOrDefault(revision.EditedBy) ?? "Someone")</td>
+                            <td>
+                                @(_names.GetValueOrDefault(revision.EditedBy) ?? "Someone")
+                                @if (revision.AgentTokenId is { } agent)
+                                {
+                                    <span class="rl-badge" title="Saved by an agent acting for them">via agent: @(_agentNames.GetValueOrDefault(agent) ?? "a removed token")</span>
+                                }
+                            </td>
                             <td class="rl-version">@label</td>
                             <td>
                                 @if (_changes.TryGetValue(revision.RevisionId, out var change))
@@ -147,6 +154,7 @@ else
     private IReadOnlyList<DocumentRevisionInfo> _revisions = [];
     private IReadOnlyDictionary<Guid, string> _labels = new Dictionary<Guid, string>();
     private IReadOnlyDictionary<Guid, string> _names = new Dictionary<Guid, string>();
+    private IReadOnlyDictionary<Guid, string> _agentNames = new Dictionary<Guid, string>();
     private readonly Dictionary<Guid, RevisionDiff> _changes = [];
     private int _wordsPerPage = DocumentMetrics.DefaultWordsPerPage;
     private DocumentSnapshot? _selected;
@@ -229,6 +237,8 @@ else
         _revisions = await Documents.GetRevisionsAsync(NodeId);
         _labels = (await Documents.GetLabelsAsync(NodeId)).ToDictionary(l => l.DocumentRevisionId, l => l.Text);
         _names = await Users.GetDisplayNamesAsync(_revisions.Select(r => r.EditedBy));
+        var agents = _revisions.Where(r => r.AgentTokenId is not null).Select(r => r.AgentTokenId!.Value).ToList();
+        _agentNames = agents.Count == 0 ? new Dictionary<Guid, string>() : await Agents.GetTokenNamesAsync(agents);
     }
 
     /// <summary>Selects a revision: its text and its change from the one before (F-47.4).</summary>

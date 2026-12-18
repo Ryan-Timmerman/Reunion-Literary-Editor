@@ -60,6 +60,15 @@ public class NodeRevision : IVersioned
     public DateTime? ValidTo { get; set; }
     public Guid EditedBy { get; set; }
 
+    /// <summary>The agent token that made this revision (W-14.6), or null for a person. Stamped when the row is saved.</summary>
+    public Guid? AgentTokenId { get; set; }
+
+    /// <summary>
+    /// Set on a revision an unwind wrote (W-14.7): a person putting back what was there before an agent changed it. A purge doesn't count it
+    /// as a person's change, because it doesn't build on the agent's text.
+    /// </summary>
+    public bool IsAgentUndo { get; set; }
+
     /// <summary>A copy for the next revision in the chain (A.4 "Insert revision").</summary>
     public NodeRevision CopyAsNext(Guid id, DateTime validFrom, Guid editedBy) => new()
     {
@@ -102,6 +111,15 @@ public class DocumentRevision : IVersioned
     public DateTime ValidFrom { get; set; }
     public DateTime? ValidTo { get; set; }
     public Guid EditedBy { get; set; }
+
+    /// <summary>The agent token that made this revision (W-14.6), or null for a person. Stamped when the row is saved.</summary>
+    public Guid? AgentTokenId { get; set; }
+
+    /// <summary>
+    /// Set on a revision an unwind wrote (W-14.7): a person putting back what was there before an agent changed it. A purge doesn't count it
+    /// as a person's change, because it doesn't build on the agent's text.
+    /// </summary>
+    public bool IsAgentUndo { get; set; }
 }
 
 /// <summary><c>DocumentVersionTags</c>: a user's label on one revision (F-47.2).</summary>

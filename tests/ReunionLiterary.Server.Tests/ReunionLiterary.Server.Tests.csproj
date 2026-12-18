@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Account tests: first-run setup, invites, password resets, disabling and removing accounts, against real PostgreSQL
+  <!-- Account and agent tests: first-run setup, invites, password resets, disabling and removing accounts, against real PostgreSQL
        (Testcontainers, shared with the data tests). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -8,6 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="bunit" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="xunit.v3" />
@@ -21,6 +23,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\ReunionLiterary.Server\ReunionLiterary.Server.csproj" />
     <ProjectReference Include="..\..\src\ReunionLiterary.Data.Sqlite\ReunionLiterary.Data.Sqlite.csproj" />
+    <!-- Panels that only a server with accounts shows (agents), rendered against PostgreSQL. -->
+    <ProjectReference Include="..\..\src\ReunionLiterary.UI\ReunionLiterary.UI.csproj" />
   </ItemGroup>
 
   <ItemGroup>

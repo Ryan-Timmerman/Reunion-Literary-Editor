@@ -2923,3 +2923,41 @@ del {
 .rl-daily-chart text { fill: var(--rl-muted); }
 .rl-daily-chart .rz-line { stroke: var(--rl-border); }
 .rl-daily-chart .rz-grid-line { stroke: var(--rl-border); }
+
+/* Agent access (W-14.1): the warning before a universe asks for agents, and the reminder while they are allowed. */
+.rl-agent-warning {
+    display: flex;
+    gap: 0.9rem;
+    align-items: flex-start;
+    margin: 0.75rem 0;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--rl-border);
+    border-left: 6px solid var(--rl-danger);
+    border-radius: 0.4rem;
+    background: var(--rl-warning-bg);
+}
+
+.rl-agent-warning h3 {
+    margin: 0 0 0.4rem;
+    font-size: 1.05rem;
+    color: var(--rl-danger);
+}
+
+.rl-agent-warning p {
+    margin: 0 0 0.5rem;
+}
+
+.rl-agent-warning-icon.rzi {
+    flex: none;
+    font-size: 2.2rem;
+    color: var(--rl-danger);
+}
+
+.rl-agent-reminder {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    padding: 0.4rem 0.6rem;
+    border-left: 4px solid var(--rl-danger);
+    background: var(--rl-warning-bg);
+}

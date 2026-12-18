@@ -9,10 +9,12 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ReunionLiterary.Data.Postgres\ReunionLiterary.Data.Postgres.csproj" />
+    <ProjectReference Include="..\ReunionLiterary.Html\ReunionLiterary.Html.csproj" />
   </ItemGroup>
 
   <ItemGroup>

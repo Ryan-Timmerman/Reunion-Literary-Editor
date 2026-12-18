@@ -52,7 +52,10 @@ jobs:
           # install.sh, update.sh, backup.sh, restore.sh and the service unit, which the install needs beside them.
           tar -czf dist/reunion-deploy-$v.tar.gz deploy
           tar -C out/reunion-desktop -czf dist/reunion-desktop-$v-linux-x64.tar.gz .
-          cd dist && sha256sum *.tar.gz > SHA256SUMS
+          # The one-line Proxmox install, pinned to this release and repository (see docs/SelfHosting.md).
+          sed -e "s|^PINNED_VERSION=.*|PINNED_VERSION=\"$v\"|" -e "s|^PINNED_REPO=.*|PINNED_REPO=\"$GITHUB_REPOSITORY\"|" \
+            deploy/proxmox-create.sh > dist/proxmox-create.sh
+          cd dist && sha256sum *.tar.gz proxmox-create.sh > SHA256SUMS
 
       - uses: actions/upload-artifact@v4
         with:

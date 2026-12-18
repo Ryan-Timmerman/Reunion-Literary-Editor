@@ -16,6 +16,7 @@ using ReunionLiterary.Host.Web.Components;
 using ReunionLiterary.Host.Web.Components.Account;
 using ReunionLiterary.Server;
 using ReunionLiterary.Server.Accounts;
+using ReunionLiterary.Server.Agents;
 using ReunionLiterary.UI;
 using ReunionLiterary.UI.Hosting;
 using ReunionLiterary.UI.Services;
@@ -71,7 +72,12 @@ if (serverMode)
     builder.Services.AddReunionServerAccess();
     builder.Services.AddReunionAccounts(connectionString!);
     builder.Services.AddScoped<IHostAccount, WebHostAccount>();
-    builder.Services.AddReunionUi(sp => sp.GetRequiredService<WebCurrentUser>());
+
+    // Agents (W-14): the MCP endpoint, open to agent tokens only. A request an agent makes acts as the agent; everything else as the
+    // circuit's signed-in user.
+    builder.Services.AddReunionAgents();
+    builder.Services.AddSingleton<IDocumentPresence, PresenceDocumentCheck>();
+    builder.Services.AddReunionUi(sp => (ICurrentUser?)AgentCurrentUser.FromRequest(sp) ?? sp.GetRequiredService<WebCurrentUser>());
     builder.Services.AddCascadingAuthenticationState();
 
     // Fail closed: anything without its own rule needs a signed-in account. The sign-in pages say [AllowAnonymous].
@@ -137,7 +143,7 @@ if (serverMode)
     // A visitor who hasn't signed in acts as the built-in guest while an administrator allows Global universes (W-03.5); the guest
     // reads only what the Global grants give it. The sign-in pages see nobody, so signing in works as before. Blazor starts a
     // circuit with this request's user, so the circuit is the guest too.
-    PathString[] accountPaths = ["/login", "/setup", "/invite", "/reset", "/logout"];
+    PathString[] accountPaths = ["/login", "/setup", "/invite", "/reset", "/logout", AgentServiceCollectionExtensions.EndpointPath];
     app.Use(async (context, next) =>
     {
         if (context.User.Identity?.IsAuthenticated != true
@@ -185,6 +191,8 @@ if (serverMode)
         await signIn.SignOutAsync();
         return Results.LocalRedirect("/login");
     }).AllowAnonymous().DisableAntiforgery();
+
+    app.MapReunionAgents();
 }
 else
 {

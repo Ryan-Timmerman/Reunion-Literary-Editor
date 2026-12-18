@@ -52,6 +52,8 @@ public static class DataServiceCollectionExtensions
         services.TryAddScoped<InviteService>();
         services.TryAddScoped<AdminService>();
         services.TryAddScoped<ServerSettingsService>();
+        services.TryAddScoped<AgentService>();
+        services.TryAddScoped<AgentUnwindService>();
         services.TryAddScoped<DatabaseInitializer>();
         return services;
     }

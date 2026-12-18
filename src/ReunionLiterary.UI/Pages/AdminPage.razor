@@ -190,6 +190,10 @@
                 </ul>
             }
         }
+        else if (_tab == "agents")
+        {
+            <AgentAdminPanel />
+        }
         else if (_tab == "settings")
         {
             <section class="rl-panel">
@@ -211,7 +215,7 @@
 
 @code {
     private static readonly (string Key, string Text)[] Tabs =
-        [("accounts", "Accounts"), ("invites", "Invites"), ("universes", "Universes"), ("audit", "Audit log"), ("settings", "Settings")];
+        [("accounts", "Accounts"), ("invites", "Invites"), ("universes", "Universes"), ("audit", "Audit log"), ("agents", "Agents"), ("settings", "Settings")];
 
     private string _tab = "accounts";
     private string? _problem;

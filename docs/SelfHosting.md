@@ -2,6 +2,13 @@
 
 For a Debian 13 container (Proxmox LXC or similar). Tried in a Docker container with systemd, not yet on a real LXC.
 
+## Install on Proxmox in one line
+On the Proxmox host, as root:
+```
+bash -c "$(curl -fsSL https://github.com/Ryan-Timmerman/Reunion-Literary-Editor/releases/latest/download/proxmox-create.sh)"
+```
+It makes an unprivileged Debian 13 container (next free ID, 2 cores, 2 GB, 8 GB disk, DHCP on `vmbr0`), installs that release in it with the steps below (downloads checked against `SHA256SUMS`), and prints the address and the setup token. Change the defaults by putting them in front, e.g. `CTID=150 MEMORY=4096 IP=192.168.1.50/24,gw=192.168.1.1 bash -c "$(curl ...)"`; the script's header lists them all (`CTID`, `CT_HOSTNAME`, `STORAGE`, `TEMPLATE_STORAGE`, `BRIDGE`, `IP`, `CORES`, `MEMORY`, `DISK`, `REUNION_VERSION`). If it stops partway, the container is left to look into or remove (`pct destroy <id>`). The container downloads from Debian and GitHub while it installs; the server itself makes no outbound calls.
+
 ## Install
 1. Download `reunion-server-<version>-linux-x64.tar.gz` and `SHA256SUMS` from the GitHub release, and `reunion-deploy-<version>.tar.gz` (unpack it: it holds `deploy/`).
 2. As root: `deploy/install.sh reunion-server-<version>-linux-x64.tar.gz`

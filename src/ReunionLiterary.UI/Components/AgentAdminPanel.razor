@@ -1,0 +1,143 @@
+@using ReunionLiterary.Core.Access
+@inject AgentService Agents
+@inject ServerSettingsService ServerSettings
+@inject UiWrites Writes
+@inject SessionState Session
+@inject TimeProvider Clock
+
+@* The administrators' side of agent access (W-14.3, W-14.8): the server switch, the call limits, the universes that asked for agent
+   access (approve, deny, turn off), and every token (revoke). *@
+@if (_problem is not null)
+{
+    <p class="rl-error" role="alert">@_problem</p>
+}
+
+<section class="rl-panel">
+    <h2>Agents</h2>
+    <div class="rl-editor-row">
+        <RadzenSwitch Value="_allow" ValueChanged="SetAllowAsync" Name="allowAgents" />
+        <RadzenLabel Text="Let agents (AI assistants) work in universes whose owners ask for it" Component="allowAgents" />
+    </div>
+    <p class="rl-hint">
+        <b>Content leaves this server.</b> An agent sends what it reads to whatever AI model runs it, which is usually a company on the
+        internet. Turn this on only if the people here accept that. Each universe still needs its owner or a manager to ask, and you to
+        approve. Turning this off stops every agent at once.
+    </p>
+    <div class="rl-editor-row">
+        <RadzenLabel Text="Calls a minute, per token" Component="agentCalls" />
+        <RadzenNumeric TValue="int" @bind-Value="_callsPerMinute" Min="1" Max="100000" Name="agentCalls" Style="width: 8rem" />
+        <RadzenLabel Text="Most items per call" Component="agentItems" />
+        <RadzenNumeric TValue="int" @bind-Value="_maxItems" Min="1" Max="100000" Name="agentItems" Style="width: 8rem" />
+        <RadzenButton Text="Save limits" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="SaveLimitsAsync" />
+    </div>
+</section>
+
+<h2>Universes</h2>
+@if (_access is null) { <p>Loading…</p> }
+else if (_access.Count == 0) { <p class="rl-muted">No universe has asked for agents.</p> }
+else
+{
+    <table class="rl-table">
+        <thead><tr><th>Label</th><th>Owner</th><th>Agents</th><th>Since</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var entry in _access)
+        {
+            <tr>
+                <td><a class="rl-link" href="@($"admin/universe/{entry.UniverseId:D}")">@(entry.AdminLabel ?? "(no label)")</a></td>
+                <td>@entry.OwnerName</td>
+                <td>@StateText(entry.State) <span class="rl-muted">(@entry.ChangedByName)</span></td>
+                <td>@Formats.LocalDateTime(entry.Since, Session.TimeZone)</td>
+                <td class="rl-row-actions">
+                    @if (entry.State == AgentAccessState.Requested)
+                    {
+                        <RadzenButton Text="Approve" Icon="check" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click="() => ChangeAsync(() => Agents.ApproveAsync(entry.UniverseId))" />
+                        <RadzenButton Text="Deny" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="() => ChangeAsync(() => Agents.DenyAsync(entry.UniverseId))" />
+                    }
+                    else if (entry.State == AgentAccessState.Approved)
+                    {
+                        <RadzenButton Text="Turn off" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="() => ChangeAsync(() => Agents.TurnOffAsync(entry.UniverseId))" />
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+<h2>Tokens</h2>
+@if (_tokens is null) { <p>Loading…</p> }
+else if (_tokens.Count == 0) { <p class="rl-muted">Nobody has made a token.</p> }
+else
+{
+    <table class="rl-table">
+        <thead><tr><th>Name</th><th>Account</th><th>Can</th><th>Expires</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var token in _tokens)
+        {
+            var live = token.IsLive(Now);
+            <tr class="@(live ? "" : "rl-disabled")">
+                <td>@token.Name</td>
+                <td>@token.UserName</td>
+                <td>@(token.RoleCap == UniverseRole.Editor ? "Read and write" : "Read")</td>
+                <td>@(token.RevokedAt is { } r ? $"Revoked {Formats.LocalDateTime(r, Session.TimeZone)}" : Formats.LocalDateTime(token.ExpiresAt, Session.TimeZone))</td>
+                <td class="rl-row-actions">
+                    @if (live)
+                    {
+                        <ConfirmButton Text="Revoke" ConfirmText="Click again: the agent stops at once" Size="ButtonSize.Small" Style="ButtonStyle.Danger"
+                                       OnConfirm="() => ChangeAsync(() => Agents.RevokeTokenAsync(token.Id))" />
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    private string? _problem;
+    private bool _allow;
+    private int _callsPerMinute;
+    private int _maxItems;
+    private IReadOnlyList<AgentAccessEntry>? _access;
+    private IReadOnlyList<AgentTokenInfo>? _tokens;
+
+    private DateTime Now => ReunionLiterary.Core.Time.UtcTime.Now(Clock);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _problem = await Writes.RunAsync(async () =>
+        {
+            _allow = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowAgentAccess);
+            _callsPerMinute = await ServerSettings.GetNumberAsync(ServerSettingKeys.AgentCallsPerMinute);
+            _maxItems = await ServerSettings.GetNumberAsync(ServerSettingKeys.AgentMaxItems);
+            _access = await Agents.ListAccessAsync();
+            _tokens = await Agents.ListTokensAsync(allUsers: true);
+        });
+    }
+
+    private async Task SetAllowAsync(bool value) => await ChangeAsync(() => ServerSettings.SetBoolAsync(ServerSettingKeys.AllowAgentAccess, value));
+
+    private Task SaveLimitsAsync() => ChangeAsync(async () =>
+    {
+        await ServerSettings.SetNumberAsync(ServerSettingKeys.AgentCallsPerMinute, _callsPerMinute);
+        await ServerSettings.SetNumberAsync(ServerSettingKeys.AgentMaxItems, _maxItems);
+    });
+
+    private async Task ChangeAsync(Func<Task> change)
+    {
+        _problem = await Writes.RunAsync(change);
+        var problem = _problem;
+        await LoadAsync();
+        _problem ??= problem;
+    }
+
+    internal static string StateText(AgentAccessState state) => state switch
+    {
+        AgentAccessState.Requested => "Asked for",
+        AgentAccessState.Approved => "Allowed",
+        AgentAccessState.Denied => "Denied",
+        _ => "Off",
+    };
+}

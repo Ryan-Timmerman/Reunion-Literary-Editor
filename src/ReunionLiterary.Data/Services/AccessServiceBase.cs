@@ -8,7 +8,11 @@ namespace ReunionLiterary.Data.Services;
 /// <summary>Shared checks for the server's access services (sharing, groups, invites, admin tools). They need the PostgreSQL model.</summary>
 public abstract class AccessServiceBase(DataServiceDependencies deps) : DataServiceBase(deps)
 {
-    protected bool IsAdmin => Deps.User.IsServerAdmin;
+    /// <summary>A server administrator, and a person: an agent never has its user's administrator rights (W-14.4).</summary>
+    protected bool IsAdmin => Deps.User.IsServerAdmin && !IsAgent;
+
+    /// <summary>Whether an agent (W-14) is acting, rather than a person.</summary>
+    protected bool IsAgent => Deps.User.AgentTokenId is not null;
 
     /// <summary>Refuses anyone but a server administrator (W-02.1).</summary>
     protected void RequireAdmin()
@@ -65,7 +69,7 @@ public abstract class AccessServiceBase(DataServiceDependencies deps) : DataServ
     /// <summary>Allows a server administrator or an administrator of the group (W-02.3).</summary>
     protected async Task RequireGroupAdminAsync(ReunionDbContext db, Guid groupId, CancellationToken ct)
     {
-        if (!IsAdmin && await MyGroupRoleAsync(db, groupId, ct).ConfigureAwait(false) != GroupRole.GroupAdmin)
+        if (IsAgent || (!IsAdmin && await MyGroupRoleAsync(db, groupId, ct).ConfigureAwait(false) != GroupRole.GroupAdmin))
         {
             throw new UniverseAccessDeniedException("Only a server administrator or this group's administrator can do this.");
         }

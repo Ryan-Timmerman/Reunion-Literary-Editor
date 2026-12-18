@@ -85,6 +85,14 @@ public sealed class DataHarness : IAsyncDisposable
         return new UserScope(scope);
     }
 
+    /// <summary>An agent (W-14) acting as <paramref name="userId"/> with the token <paramref name="tokenId"/>, with its own services.</summary>
+    public UserScope AsAgent(Guid userId, Guid tokenId, bool userIsServerAdmin = false)
+    {
+        var scope = _provider.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ScopedUser>().User = new TestUser(userId) { IsServerAdmin = userIsServerAdmin, AgentTokenId = tokenId };
+        return new UserScope(scope);
+    }
+
     /// <summary>Adds a user row (with a display name) and returns its ID.</summary>
     public async Task<Guid> NewUserAsync(string displayName)
     {
@@ -158,6 +166,10 @@ public sealed class UserScope(AsyncServiceScope scope) : IAsyncDisposable
     public GroupService Groups => Get<GroupService>();
     public InviteService Invites => Get<InviteService>();
     public AdminService Admin => Get<AdminService>();
+    public DocumentService Documents => Get<DocumentService>();
+    public AgentService Agents => Get<AgentService>();
+    public AgentUnwindService Unwind => Get<AgentUnwindService>();
+    public SettingsService Settings => Get<SettingsService>();
 
     public ValueTask DisposeAsync() => scope.DisposeAsync();
 }
@@ -168,6 +180,7 @@ public sealed class TestUser(Guid userId) : ICurrentUser
     public Guid UserId { get; } = userId;
     public bool IsServerAdmin { get; set; }
     public IUserKeyRing KeyRing => EmptyUserKeyRing.Instance;
+    public Guid? AgentTokenId { get; set; }
 }
 
 /// <summary>A TRWEdit3 Classic universe: node type and reference type IDs by system key (A.9).</summary>

@@ -15,7 +15,7 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216001652_Initial";
+    public override string LastMigrationId => "20261218223059_AgentAccess";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -71,12 +71,18 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("TEXT");
 
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("ContentHtml")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<Guid>("EditedBy")
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("NodeId")
                     .HasColumnType("TEXT");
@@ -112,6 +118,10 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UniverseId", "NodeId");
 
                 b.HasIndex("UniverseId", "ValidTo");
+
+                b.HasIndex("UniverseId", "AgentTokenId", "ValidFrom")
+                    .HasDatabaseName("IX_DocumentRevisions_Agent")
+                    .HasFilter("\"AgentTokenId\" IS NOT NULL");
 
                 b.ToTable("DocumentRevisions");
             });
@@ -252,6 +262,9 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("TEXT");
 
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Description")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -262,6 +275,9 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("EndText")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("INTEGER");
@@ -324,6 +340,10 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UniverseId", "ParentNodeId");
 
                 b.HasIndex("UniverseId", "ValidTo");
+
+                b.HasIndex("UniverseId", "AgentTokenId", "ValidFrom")
+                    .HasDatabaseName("IX_NodeRevisions_Agent")
+                    .HasFilter("\"AgentTokenId\" IS NOT NULL");
 
                 b.ToTable("NodeRevisions");
             });

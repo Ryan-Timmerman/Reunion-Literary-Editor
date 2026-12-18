@@ -17,7 +17,7 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216010344_GlobalVisibility";
+    public override string LastMigrationId => "20261218223101_AgentAccess";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,87 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.AgentPurge", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("DocumentRevisionCount")
+                    .HasColumnType("integer");
+
+                b.Property<int>("NodeCount")
+                    .HasColumnType("integer");
+
+                b.Property<int>("NodeRevisionCount")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("PurgedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("PurgedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("Since")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("SkippedCount")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("UniverseId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PurgedBy");
+
+                b.HasIndex("UniverseId");
+
+                b.ToTable("AgentPurges");
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.AgentToken", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("RevokedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("RevokedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("RoleCap")
+                    .HasColumnType("integer");
+
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("RevokedBy");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique();
+
+                b.HasIndex("UserId");
+
+                b.ToTable("AgentTokens");
+            });
 
         modelBuilder.Entity("ReunionLiterary.Data.Entities.DocumentAutoSave", b =>
             {
@@ -76,12 +157,18 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("uuid");
+
                 b.Property<string>("ContentHtml")
                     .IsRequired()
                     .HasColumnType("text");
 
                 b.Property<Guid>("EditedBy")
                     .HasColumnType("uuid");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("boolean");
 
                 b.Property<Guid>("NodeId")
                     .HasColumnType("uuid");
@@ -124,6 +211,10 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UniverseId", "NodeId");
 
                 b.HasIndex("UniverseId", "ValidTo");
+
+                b.HasIndex("UniverseId", "AgentTokenId", "ValidFrom")
+                    .HasDatabaseName("IX_DocumentRevisions_Agent")
+                    .HasFilter("\"AgentTokenId\" IS NOT NULL");
 
                 b.ToTable("DocumentRevisions");
             });
@@ -375,6 +466,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("uuid");
+
                 b.Property<string>("Description")
                     .IsRequired()
                     .HasColumnType("text");
@@ -385,6 +479,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("EndText")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("boolean");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -455,6 +552,10 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UniverseId", "ParentNodeId");
 
                 b.HasIndex("UniverseId", "ValidTo");
+
+                b.HasIndex("UniverseId", "AgentTokenId", "ValidFrom")
+                    .HasDatabaseName("IX_NodeRevisions_Agent")
+                    .HasFilter("\"AgentTokenId\" IS NOT NULL");
 
                 b.ToTable("NodeRevisions");
             });
@@ -823,6 +924,40 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("UniverseAccess");
             });
 
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseAgentAccess", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("EditedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("State")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("UniverseId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("ValidFrom")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("ValidTo")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EditedBy");
+
+                b.HasIndex("UniverseId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_UniverseAgentAccess_Current")
+                    .HasFilter("\"ValidTo\" IS NULL");
+
+                b.HasIndex("State", "ValidTo");
+
+                b.ToTable("UniverseAgentAccess");
+            });
+
         modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseGrant", b =>
             {
                 b.Property<Guid>("Id")
@@ -1082,6 +1217,29 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("UserPreferences");
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.AgentPurge", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("PurgedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.AgentToken", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("RevokedBy")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("ReunionLiterary.Data.Entities.DocumentAutoSave", b =>
@@ -1427,6 +1585,21 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("ReunionLiterary.Data.Entities.User", null)
                     .WithMany()
                     .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseAgentAccess", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("EditedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ReunionLiterary.Data.Entities.Universe", null)
+                    .WithMany()
+                    .HasForeignKey("UniverseId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
