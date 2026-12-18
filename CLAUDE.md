@@ -97,3 +97,23 @@ Windows, Android and Linux.
   checked); importers build a `HistoryImport` and never write rows themselves. Import reports and warnings name
   keys and legacy IDs, never content. `REUNION_TEST_TRW3` (+ `_PASSWORD`) opts in to the real-file test.
 - Never commit real documents or `.trw3` files.
+- **Editing files:** use the Edit tool, not Perl (`perl -0pi` and the like). Perl's quoting fights Razor's braces, and its multi-line replacements silently fail on CRLF files (seen in the Phase 5 and 7 sessions).
+
+## Communication
+- Keep responses and summaries short. Use bullet points. Give results, failures, and next steps only. Don't restate the work you did step by step. Assume my usage limit is tight.
+
+## Testing
+- 'Done' means the full test suite passes on BOTH Windows and WSL (SQLite and PostgreSQL).
+- Known flaky tests: the history-page UI tests can fail under full-suite load. Rerun them alone before treating a failure as real.
+- After browser or preview testing, stop every dev or preview server you started before finishing. Leftover servers lock files and force rebuilds.
+
+## Adversarial Reviews
+- Reviews are READ-ONLY unless I say otherwise. Never modify my checkout.
+- Reproduce findings with throwaway tests in a scratch copy of the repo (temp dir).
+- Output a ranked report (High/Medium/Low) with file:line for each finding and whether it was reproduced. Save it to the shared notes folder.
+- Record any decisions I make in the change list. Don't implement fixes until I ask.
+
+## Shell & Git gotchas
+- Avoid Perl one-liners on .razor files because '@' clashes with Razor syntax. Use the Edit tool instead.
+- For git merge commit messages, use `-m` or `-F <file>`, never stdin.
+- Record design decisions in docs/WebFeatureList.md. Mark deferred features as 'Deferred' and list which features they conflict with.
