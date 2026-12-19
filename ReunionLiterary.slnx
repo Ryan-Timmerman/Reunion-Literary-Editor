@@ -19,6 +19,7 @@
     <Project Path="src/ReunionLiterary.Server/ReunionLiterary.Server.csproj" />
     <Project Path="src/ReunionLiterary.Importer/ReunionLiterary.Importer.csproj" />
     <Project Path="src/ReunionLiterary.Cli/ReunionLiterary.Cli.csproj" />
+    <Project Path="src/ReunionLiterary.LoadTest/ReunionLiterary.LoadTest.csproj" />
     <Project Path="src/ReunionLiterary.UI/ReunionLiterary.UI.csproj" />
     <Project Path="src/ReunionLiterary.Host.Web/ReunionLiterary.Host.Web.csproj" />
     <Project Path="src/ReunionLiterary.Host.Maui/ReunionLiterary.Host.Maui.csproj" />

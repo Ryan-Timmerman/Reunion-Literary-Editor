@@ -17,7 +17,7 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218223101_AgentAccess";
+    public override string LastMigrationId => "20261219132733_Initial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -34,6 +34,12 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid");
 
                 b.Property<int>("DocumentRevisionCount")
+                    .HasColumnType("integer");
+
+                b.Property<int>("LabelCount")
+                    .HasColumnType("integer");
+
+                b.Property<int>("LinkCount")
                     .HasColumnType("integer");
 
                 b.Property<int>("NodeCount")
@@ -224,11 +230,23 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("uuid");
+
                 b.Property<Guid>("DocumentRevisionId")
                     .HasColumnType("uuid");
 
                 b.Property<Guid>("EditedBy")
                     .HasColumnType("uuid");
+
+                b.Property<Guid?>("EndedByAgentTokenId")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("IsEndedByAgentUndo")
+                    .HasColumnType("boolean");
 
                 b.Property<string>("Text")
                     .IsRequired()
@@ -404,6 +422,9 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("uuid");
+
                 b.Property<Guid>("CreatedBy")
                     .HasColumnType("uuid");
 
@@ -413,6 +434,15 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid?>("EndedBy")
                     .HasColumnType("uuid");
+
+                b.Property<Guid?>("EndedByAgentTokenId")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("IsEndedByAgentUndo")
+                    .HasColumnType("boolean");
 
                 b.Property<Guid>("ReferenceTypeId")
                     .HasColumnType("uuid");

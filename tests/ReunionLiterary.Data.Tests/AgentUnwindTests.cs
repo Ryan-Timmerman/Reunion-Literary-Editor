@@ -13,7 +13,7 @@ namespace ReunionLiterary.Data.Tests;
 /// Unwind and purge (W-14.7) in the cases where the tree, links and later unwinds meet. PostgreSQL only (the server has agents), run as the
 /// production role so row-level security applies (A.11).
 /// </summary>
-public sealed class AgentUnwindTests(PostgresServer server) : DataTestBase(server.AsAppRole)
+public sealed partial class AgentUnwindTests(PostgresServer server) : DataTestBase(server.AsAppRole)
 {
     protected override void ConfigureServices(IServiceCollection services) => services.AddReunionServerAccess();
 

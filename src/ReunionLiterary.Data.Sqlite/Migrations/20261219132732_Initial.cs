@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace ReunionLiterary.Data.Sqlite.Migrations;
 
 /// <inheritdoc />
-public partial class _20261216001652_Initial : Migration
+public partial class _20261219132732_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -403,7 +403,9 @@ public partial class _20261216001652_Initial : Migration
                 WordCount = table.Column<int>(type: "INTEGER", nullable: false),
                 ValidFrom = table.Column<string>(type: "TEXT", nullable: false),
                 ValidTo = table.Column<string>(type: "TEXT", nullable: true),
-                EditedBy = table.Column<Guid>(type: "TEXT", nullable: false)
+                EditedBy = table.Column<Guid>(type: "TEXT", nullable: false),
+                AgentTokenId = table.Column<Guid>(type: "TEXT", nullable: true),
+                IsAgentUndo = table.Column<bool>(type: "INTEGER", nullable: false)
             },
             constraints: table =>
             {
@@ -443,7 +445,11 @@ public partial class _20261216001652_Initial : Migration
                 ValidFrom = table.Column<string>(type: "TEXT", nullable: false),
                 ValidTo = table.Column<string>(type: "TEXT", nullable: true),
                 CreatedBy = table.Column<Guid>(type: "TEXT", nullable: false),
-                EndedBy = table.Column<Guid>(type: "TEXT", nullable: true)
+                EndedBy = table.Column<Guid>(type: "TEXT", nullable: true),
+                AgentTokenId = table.Column<Guid>(type: "TEXT", nullable: true),
+                IsAgentUndo = table.Column<bool>(type: "INTEGER", nullable: false),
+                EndedByAgentTokenId = table.Column<Guid>(type: "TEXT", nullable: true),
+                IsEndedByAgentUndo = table.Column<bool>(type: "INTEGER", nullable: false)
             },
             constraints: table =>
             {
@@ -506,7 +512,9 @@ public partial class _20261216001652_Initial : Migration
                 IsDeleted = table.Column<bool>(type: "INTEGER", nullable: false),
                 ValidFrom = table.Column<string>(type: "TEXT", nullable: false),
                 ValidTo = table.Column<string>(type: "TEXT", nullable: true),
-                EditedBy = table.Column<Guid>(type: "TEXT", nullable: false)
+                EditedBy = table.Column<Guid>(type: "TEXT", nullable: false),
+                AgentTokenId = table.Column<Guid>(type: "TEXT", nullable: true),
+                IsAgentUndo = table.Column<bool>(type: "INTEGER", nullable: false)
             },
             constraints: table =>
             {
@@ -589,7 +597,11 @@ public partial class _20261216001652_Initial : Migration
                 Text = table.Column<string>(type: "TEXT", nullable: false),
                 ValidFrom = table.Column<string>(type: "TEXT", nullable: false),
                 ValidTo = table.Column<string>(type: "TEXT", nullable: true),
-                EditedBy = table.Column<Guid>(type: "TEXT", nullable: false)
+                EditedBy = table.Column<Guid>(type: "TEXT", nullable: false),
+                AgentTokenId = table.Column<Guid>(type: "TEXT", nullable: true),
+                IsAgentUndo = table.Column<bool>(type: "INTEGER", nullable: false),
+                EndedByAgentTokenId = table.Column<Guid>(type: "TEXT", nullable: true),
+                IsEndedByAgentUndo = table.Column<bool>(type: "INTEGER", nullable: false)
             },
             constraints: table =>
             {
@@ -639,6 +651,12 @@ public partial class _20261216001652_Initial : Migration
             name: "IX_DocumentAutoSaves_UserId",
             table: "DocumentAutoSaves",
             column: "UserId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_DocumentRevisions_Agent",
+            table: "DocumentRevisions",
+            columns: new[] { "UniverseId", "AgentTokenId", "ValidFrom" },
+            filter: "\"AgentTokenId\" IS NOT NULL");
 
         migrationBuilder.CreateIndex(
             name: "IX_DocumentRevisions_EditedBy",
@@ -734,6 +752,12 @@ public partial class _20261216001652_Initial : Migration
             name: "IX_NodeReferences_UniverseId_ValidTo",
             table: "NodeReferences",
             columns: new[] { "UniverseId", "ValidTo" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_NodeRevisions_Agent",
+            table: "NodeRevisions",
+            columns: new[] { "UniverseId", "AgentTokenId", "ValidFrom" },
+            filter: "\"AgentTokenId\" IS NOT NULL");
 
         migrationBuilder.CreateIndex(
             name: "IX_NodeRevisions_EditedBy",

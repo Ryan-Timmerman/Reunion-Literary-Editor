@@ -1,6 +1,7 @@
 @* The links of one kind as a plain list (F-24), with nothing to expand: the other end's name, its type when the kind reaches
    several, and the dates of a timed link. Changing links is LinkEditor's job, which the side panel opens on request. *@
 @inject ReferenceService References
+@inject AgentService Agents
 
 @if (_rows is null)
 {
@@ -32,6 +33,7 @@ else if (Open)
                     {
                         <span class="rl-link-dates rl-node-dates" title="@($"The dates of {row.Other.Name}")">@dates</span>
                     }
+                    <AgentBadge TokenId="row.Link.AgentTokenId" Names="_agentNames" />
                 </li>
             }
         </ul>
@@ -43,6 +45,7 @@ else if (Open)
 
     private List<Row>? _rows;
     private Guid _loadedFor;
+    private IReadOnlyDictionary<Guid, string> _agentNames = AgentBadge.NoNames;
 
     [Parameter, EditorRequired] public UniverseModel Model { get; set; } = default!;
 
@@ -109,6 +112,7 @@ else if (Open)
         var live = all.Where(r => r.ReferenceTypeId == Kind.ReferenceType.Id && r.ValidTo is null).ToList();
         var nodes = Model.NodesOfTypes(Kind.OtherTypes.Select(t => t.Id)).ToDictionary(n => n.NodeId);
         var order = nodes.Keys.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+        _agentNames = await AgentBadge.LoadNamesAsync(Agents, Node.UniverseId, live.Select(r => r.AgentTokenId));
         _rows = [.. live
             .Where(l => nodes.ContainsKey(Other(l)))
             .Select(l => new Row(nodes[Other(l)], l))

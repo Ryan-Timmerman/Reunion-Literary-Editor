@@ -27,16 +27,24 @@ public enum UnwindSkipReason
 
     /// <summary>Its old place is no longer valid: the parent it had is deleted now, or putting it back would put it inside itself.</summary>
     OldPlaceNoLongerValid = 2,
+
+    /// <summary>Removing it (or putting it back as deleted) would leave a link a person made pointing at nothing.</summary>
+    LinkedByAPerson = 3,
 }
 
-/// <summary>An item an unwind didn't touch, for the person to review (W-14.7).</summary>
-public sealed record UnwindSkip(Guid NodeId, string Name, bool IsDocument, UnwindSkipReason Reason);
+/// <summary>
+/// Something an unwind didn't touch, for the person to review (W-14.7): an item, its document, a version label on it, or (with
+/// <paramref name="LinkedName"/>) a link from it to another item.
+/// </summary>
+public sealed record UnwindSkip(Guid NodeId, string Name, bool IsDocument, UnwindSkipReason Reason, string? LinkedName = null, bool IsLabel = false);
 
 /// <summary>What an unwind did (or, as a preview, would do).</summary>
-public sealed record UnwindResult(int ItemsRestored, int ItemsRemoved, int DocumentsRestored, IReadOnlyList<UnwindSkip> Skipped, bool IsPreview);
+public sealed record UnwindResult(
+    int ItemsRestored, int ItemsRemoved, int DocumentsRestored, IReadOnlyList<UnwindSkip> Skipped, bool IsPreview,
+    int LinksRestored = 0, int LabelsRestored = 0);
 
 /// <summary>What a purge removed (W-14.7).</summary>
-public sealed record PurgeResult(int NodeRevisions, int DocumentRevisions, int Nodes, int Skipped);
+public sealed record PurgeResult(int NodeRevisions, int DocumentRevisions, int Nodes, int Skipped, int Links = 0, int Labels = 0);
 
 /// <summary>
 /// Undoing what agents did (W-14.7). <see cref="UnwindAsync"/> puts items and documents back as they were at a time, by adding revisions,
@@ -65,21 +73,19 @@ public sealed class AgentUnwindService(DataServiceDependencies deps) : DataServi
         var skipped = new List<UnwindSkip>();
         var plan = scope == UnwindScope.Everything ? await PlanNodesAsync(db, universeId, since, skipped, ct).ConfigureAwait(false) : NodePlan.Empty;
         var documentWrites = await PlanDocumentsAsync(db, universeId, since, plan.KeptMade, skipped, ct).ConfigureAwait(false);
-        var result = new UnwindResult(plan.Writes.Count - plan.Removed, plan.Removed, documentWrites.Count, skipped, preview);
-        if (preview)
-        {
-            return result;
-        }
-
-        var reopened = await PlanReopenedReferencesAsync(db, universeId, plan, ct).ConfigureAwait(false);
-        if (plan.Writes.Count == 0 && documentWrites.Count == 0 && reopened.Count == 0)
+        var links = scope == UnwindScope.Everything ? await PlanLinksAsync(db, universeId, since, plan, skipped, ct).ConfigureAwait(false) : [];
+        var labels = scope == UnwindScope.Everything ? await PlanLabelsAsync(db, universeId, since, skipped, ct).ConfigureAwait(false) : [];
+        var result = new UnwindResult(
+            plan.Writes.Count - plan.Removed, plan.Removed, documentWrites.Count, skipped, preview, links.Count, labels.Count);
+        if (preview || (plan.Writes.Count == 0 && documentWrites.Count == 0 && links.Count == 0 && labels.Count == 0))
         {
             return result;
         }
 
         var now = WriteTime(plan.Writes.Select(w => w.Current.ValidFrom)
             .Concat(documentWrites.Select(w => w.Current.ValidFrom))
-            .Concat(reopened.Select(r => r.ValidTo!.Value)));
+            .Concat(links.SelectMany(w => new[] { w.Current?.ValidFrom, w.Target?.ValidTo }.OfType<DateTime>()))
+            .Concat(labels.SelectMany(w => new[] { w.Current?.ValidFrom, w.Target?.ValidTo }.OfType<DateTime>())));
         foreach (var (current, next, textChanged) in plan.Writes)
         {
             await CloseAsync(db.NodeRevisions, current.Id, now, ct).ConfigureAwait(false);
@@ -91,21 +97,64 @@ public sealed class AgentUnwindService(DataServiceDependencies deps) : DataServi
             }
         }
 
-        // A link the agent's delete ended starts a new lifetime (A.1 reference rows: re-adding inserts a new row).
-        foreach (var ended in reopened)
+        // Links and labels (W-14.7): what the agent started ends, and what it ended starts a new lifetime (A.1: re-adding inserts a row).
+        var userId = UserId;
+        foreach (var (current, target) in links)
         {
-            db.NodeReferences.Add(new NodeReference
+            if (current is not null)
             {
-                Id = NewId(),
-                UniverseId = universeId,
-                SourceNodeId = ended.SourceNodeId,
-                TargetNodeId = ended.TargetNodeId,
-                ReferenceTypeId = ended.ReferenceTypeId,
-                StartText = ended.StartText, // stored values copied as they are, like a revision's copy (A.13)
-                EndText = ended.EndText,
-                ValidFrom = now,
-                CreatedBy = UserId,
-            });
+                var closed = await db.NodeReferences.Where(r => r.Id == current.Id && r.ValidTo == null)
+                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.ValidTo, now).SetProperty(r => r.EndedBy, userId).SetProperty(r => r.IsEndedByAgentUndo, true), ct)
+                    .ConfigureAwait(false);
+                if (closed != 1)
+                {
+                    throw Conflict();
+                }
+            }
+
+            if (target is not null)
+            {
+                db.NodeReferences.Add(new NodeReference
+                {
+                    Id = NewId(),
+                    UniverseId = universeId,
+                    SourceNodeId = target.SourceNodeId,
+                    TargetNodeId = target.TargetNodeId,
+                    ReferenceTypeId = target.ReferenceTypeId,
+                    StartText = target.StartText, // stored values copied as they are, like a revision's copy (A.13)
+                    EndText = target.EndText,
+                    ValidFrom = now,
+                    CreatedBy = userId,
+                    IsAgentUndo = true,
+                });
+            }
+        }
+
+        foreach (var (current, target) in labels)
+        {
+            if (current is not null)
+            {
+                var closed = await db.DocumentVersionTags.Where(t => t.Id == current.Id && t.ValidTo == null)
+                    .ExecuteUpdateAsync(u => u.SetProperty(t => t.ValidTo, now).SetProperty(t => t.IsEndedByAgentUndo, true), ct).ConfigureAwait(false);
+                if (closed != 1)
+                {
+                    throw Conflict();
+                }
+            }
+
+            if (target is not null)
+            {
+                db.DocumentVersionTags.Add(new DocumentVersionTag
+                {
+                    Id = NewId(),
+                    DocumentRevisionId = target.DocumentRevisionId,
+                    UniverseId = universeId,
+                    Text = target.Text,
+                    ValidFrom = now,
+                    EditedBy = userId,
+                    IsAgentUndo = true,
+                });
+            }
         }
 
         foreach (var (current, target) in documentWrites)
@@ -140,10 +189,9 @@ public sealed class AgentUnwindService(DataServiceDependencies deps) : DataServi
         List<(NodeRevision Current, NodeRevision Next, bool TextChanged)> Writes,
         int Removed,
         HashSet<Guid> KeptMade,
-        List<(Guid NodeId, List<DateTime> AgentDeletes)> Handled,
         Dictionary<Guid, (Guid? Parent, bool Live)> Planned)
     {
-        public static NodePlan Empty { get; } = new([], 0, [], [], []);
+        public static NodePlan Empty { get; } = new([], 0, [], []);
     }
 
     /// <summary>The revision that was current just before <paramref name="at"/>, from <paramref name="revisions"/> of one node; null if none.</summary>
@@ -180,7 +228,6 @@ public sealed class AgentUnwindService(DataServiceDependencies deps) : DataServi
         var restores = new Dictionary<Guid, (NodeRevision Current, NodeRevision Target)>();
         var removals = new Dictionary<Guid, NodeRevision>();
         var keptMade = new HashSet<Guid>();
-        var handled = new List<(Guid, List<DateTime>)>();
         var currents = new Dictionary<Guid, NodeRevision>();
         foreach (var group in candidates)
         {
@@ -199,8 +246,6 @@ public sealed class AgentUnwindService(DataServiceDependencies deps) : DataServi
                 continue;
             }
 
-            var agentDeletes = group.Where(r => r.AgentTokenId is not null && r.IsDeleted && r.ValidFrom >= first).Select(r => r.ValidFrom).ToList();
-            handled.Add((group.Key, agentDeletes));
             if (target is null)
             {
                 if (!current.IsDeleted)
@@ -233,7 +278,29 @@ public sealed class AgentUnwindService(DataServiceDependencies deps) : DataServi
         {
             planned[id] = tree[id];
             skipped.Add(new UnwindSkip(id, Unprotect(universeId, currents[id].Name), false, reason));
-            handled.RemoveAll(h => h.Item1 == id);
+        }
+
+        // An item the unwind would delete stays if a person's link to it would still be there: any such link for an item the agent made,
+        // and one added since the agent brought an item back.
+        if (removals.Count > 0 || restores.Values.Any(r => r.Target.IsDeleted))
+        {
+            var links = await PersonLinksAsync(db, universeId, since, tree, ct).ConfigureAwait(false);
+            foreach (var id in removals.Keys.Where(id => links[id].Any()).ToList())
+            {
+                removals.Remove(id);
+                keptMade.Add(id);
+                Drop(id, UnwindSkipReason.LinkedByAPerson);
+            }
+
+            foreach (var (id, (current, target)) in restores.ToList())
+            {
+                var first = candidates.Single(g => g.Key == id).Where(r => r.AgentTokenId is not null).Min(r => r.ValidFrom);
+                if (target.IsDeleted && !current.IsDeleted && links[id].Any(at => at > first))
+                {
+                    restores.Remove(id);
+                    Drop(id, UnwindSkipReason.LinkedByAPerson);
+                }
+            }
         }
 
         for (var changed = true; changed;)
@@ -292,7 +359,32 @@ public sealed class AgentUnwindService(DataServiceDependencies deps) : DataServi
             writes.Add((current, tombstone, false));
         }
 
-        return new NodePlan(writes, removals.Count, keptMade, handled, planned);
+        return new NodePlan(writes, removals.Count, keptMade, planned);
+    }
+
+    /// <summary>
+    /// For each item, when each of a person's links to or from it that the unwind would leave in place (or put back) was written. Only
+    /// links whose other end is an item that exists now.
+    /// </summary>
+    private static async Task<ILookup<Guid, DateTime>> PersonLinksAsync(
+        ReunionDbContext db, Guid universeId, DateTime since, Dictionary<Guid, (Guid? Parent, bool Live)> tree, CancellationToken ct)
+    {
+        var rows = await db.NodeReferences.AsNoTracking().Where(r => r.UniverseId == universeId).ToListAsync(ct).ConfigureAwait(false);
+        var after = Chains(rows).Select(chain =>
+        {
+            if (!chain.Any(r => AgentChangedSince(r, since)))
+            {
+                return chain.SingleOrDefault(r => r.ValidTo is null);
+            }
+
+            var (current, target, byPerson) = Compare(chain, since);
+            return byPerson ? current : target;
+        });
+        bool Exists(Guid id) => tree.TryGetValue(id, out var n) && n.Live;
+        return after.OfType<NodeReference>().Where(r => r.AgentTokenId is null)
+            .SelectMany(r => new[] { (End: r.SourceNodeId, Other: r.TargetNodeId, r.ValidFrom), (End: r.TargetNodeId, Other: r.SourceNodeId, r.ValidFrom) })
+            .Where(l => Exists(l.Other))
+            .ToLookup(l => l.End, l => l.ValidFrom);
     }
 
     /// <summary>Whether <paramref name="nodeId"/> is <paramref name="parent"/> or one of its ancestors in the planned tree.</summary>
@@ -323,42 +415,163 @@ public sealed class AgentUnwindService(DataServiceDependencies deps) : DataServi
         && UnprotectDate(universeId, a.EndText) == UnprotectDate(universeId, b.EndText);
 
     /// <summary>
-    /// The links an agent's delete ended (A.4 "Delete node": closed at the tombstone's time) on items the unwind puts back or leaves live,
-    /// to start again: only when both ends stay live, the reference type isn't archived and no live link of that type joins them.
+    /// Plans the link part. A link's history is a chain of rows: a change of dates closes one and opens the next, and an unwind's row
+    /// continues the chain it restores. For each chain an agent started or ended a row of since <paramref name="since"/>, the row that was
+    /// live just before the agent's first such change is what should be live again; a person's change after that keeps the chain as it is
+    /// (W-14.7). A link only comes back when both its items will be live, its type isn't archived and no live link already says the same.
     /// </summary>
-    private static async Task<List<NodeReference>> PlanReopenedReferencesAsync(ReunionDbContext db, Guid universeId, NodePlan plan, CancellationToken ct)
+    private async Task<List<(NodeReference? Current, NodeReference? Target)>> PlanLinksAsync(
+        ReunionDbContext db, Guid universeId, DateTime since, NodePlan plan, List<UnwindSkip> skipped, CancellationToken ct)
     {
-        var deletes = plan.Handled.Where(h => h.AgentDeletes.Count > 0 && plan.Planned.TryGetValue(h.NodeId, out var p) && p.Live)
-            .ToDictionary(h => h.NodeId, h => h.AgentDeletes.ToHashSet());
-        if (deletes.Count == 0)
+        var writes = new List<(NodeReference? Current, NodeReference? Target)>();
+        var rows = await db.NodeReferences.AsNoTracking().Where(r => r.UniverseId == universeId).ToListAsync(ct).ConfigureAwait(false);
+        var candidates = Chains(rows).Where(c => c.Any(r => AgentChangedSince(r, since))).ToList();
+        if (candidates.Count == 0)
         {
-            return [];
+            return writes;
         }
 
-        var since = deletes.Values.SelectMany(d => d).Min();
-        var nodeIds = deletes.Keys.ToList();
-        var links = (await IdChunks.LoadAsync(nodeIds, chunk => db.NodeReferences.AsNoTracking()
-                .Where(r => r.UniverseId == universeId && r.ValidTo != null && r.ValidTo >= since && (chunk.Contains(r.SourceNodeId) || chunk.Contains(r.TargetNodeId)))
-                .ToListAsync(ct)).ConfigureAwait(false))
-            .DistinctBy(r => r.Id)
-            .Where(r => EndedByAgent(r.SourceNodeId, r.ValidTo!.Value) || EndedByAgent(r.TargetNodeId, r.ValidTo!.Value))
-            .Where(r => Live(r.SourceNodeId) && Live(r.TargetNodeId))
-            .ToList();
-        if (links.Count == 0)
+        var nodes = (await db.NodeRevisions.AsNoTracking().Current().Where(r => r.UniverseId == universeId)
+                .Select(r => new { r.NodeId, r.Name, r.IsDeleted }).ToListAsync(ct).ConfigureAwait(false))
+            .ToDictionary(r => r.NodeId, r => (r.Name, Live: !r.IsDeleted));
+        bool Live(Guid id) => plan.Planned.TryGetValue(id, out var p) ? p.Live : nodes.TryGetValue(id, out var n) && n.Live;
+        string Name(Guid id) => nodes.TryGetValue(id, out var n) ? Unprotect(universeId, n.Name) : "";
+
+        var types = await db.ReferenceTypes.AsNoTracking().Where(t => t.UniverseId == universeId).ToDictionaryAsync(t => t.Id, ct).ConfigureAwait(false);
+        foreach (var chain in candidates)
         {
-            return [];
+            var (current, target, byPerson) = Compare(chain, since);
+            if (current is null ? target is null : target is not null
+                && UnprotectDate(universeId, current.StartText) == UnprotectDate(universeId, target.StartText)
+                && UnprotectDate(universeId, current.EndText) == UnprotectDate(universeId, target.EndText))
+            {
+                continue; // as it was: an earlier unwind, or the agent undid itself
+            }
+
+            var any = chain[0];
+            if (byPerson)
+            {
+                skipped.Add(new UnwindSkip(any.SourceNodeId, Name(any.SourceNodeId), false, UnwindSkipReason.ChangedByAPerson, Name(any.TargetNodeId)));
+                continue;
+            }
+
+            if (target is not null && (!Live(target.SourceNodeId) || !Live(target.TargetNodeId)
+                || !types.TryGetValue(target.ReferenceTypeId, out var type) || type.IsArchived))
+            {
+                continue;
+            }
+
+            writes.Add((current, target));
         }
 
-        var archived = await db.ReferenceTypes.AsNoTracking().Where(t => t.UniverseId == universeId && t.IsArchived).Select(t => t.Id).ToListAsync(ct).ConfigureAwait(false);
-        var live = (await IdChunks.LoadAsync(nodeIds, chunk => db.NodeReferences.AsNoTracking()
-                .Where(r => r.UniverseId == universeId && r.ValidTo == null && (chunk.Contains(r.SourceNodeId) || chunk.Contains(r.TargetNodeId)))
-                .Select(r => new { r.SourceNodeId, r.TargetNodeId, r.ReferenceTypeId }).ToListAsync(ct)).ConfigureAwait(false))
-            .ToHashSet();
-        return [.. links.Where(r => !archived.Contains(r.ReferenceTypeId))
-            .Where(r => live.Add(new { r.SourceNodeId, r.TargetNodeId, r.ReferenceTypeId }))];
+        // Drop restores another live link (one that stays, or one restored just before) already covers.
+        var ending = writes.Where(w => w.Current is not null).Select(w => w.Current!.Id).ToHashSet();
+        var live = rows.Where(r => r.ValidTo is null && !ending.Contains(r.Id)).ToList();
+        for (var i = 0; i < writes.Count; i++)
+        {
+            if (writes[i].Target is not { } target)
+            {
+                continue;
+            }
 
-        bool EndedByAgent(Guid nodeId, DateTime endedAt) => deletes.TryGetValue(nodeId, out var times) && times.Contains(endedAt);
-        bool Live(Guid nodeId) => plan.Planned.TryGetValue(nodeId, out var p) && p.Live;
+            var timed = types[target.ReferenceTypeId].IsTimed;
+            var start = UnprotectDate(universeId, target.StartText);
+            if (live.Any(r => r.SourceNodeId == target.SourceNodeId && r.TargetNodeId == target.TargetNodeId && r.ReferenceTypeId == target.ReferenceTypeId
+                && (!timed || UnprotectDate(universeId, r.StartText) == start)))
+            {
+                writes[i] = (writes[i].Current, null);
+            }
+            else
+            {
+                live.Add(target);
+            }
+        }
+
+        writes.RemoveAll(w => w.Current is null && w.Target is null);
+        return writes;
+    }
+
+    private static List<List<NodeReference>> Chains(List<NodeReference> rows)
+    {
+        var chains = new List<List<NodeReference>>();
+        foreach (var key in rows.OrderBy(r => r.ValidFrom).ThenBy(r => r.Id).GroupBy(r => (r.SourceNodeId, r.TargetNodeId, r.ReferenceTypeId)))
+        {
+            var own = new List<List<NodeReference>>();
+            foreach (var row in key)
+            {
+                var chain = own.FirstOrDefault(c => c[^1].ValidTo == row.ValidFrom)
+                    ?? (row.IsAgentUndo
+                        ? own.FirstOrDefault(c => c[^1].ValidTo <= row.ValidFrom && c.Any(r => r.StartText == row.StartText && r.EndText == row.EndText))
+                        : null);
+                if (chain is null)
+                {
+                    own.Add([row]);
+                }
+                else
+                {
+                    chain.Add(row);
+                }
+            }
+
+            chains.AddRange(own);
+        }
+
+        return chains;
+    }
+
+    /// <summary>
+    /// Plans the version label part: for each document revision whose label an agent set or removed since <paramref name="since"/>, the
+    /// label it had just before the agent's first change, unless a person changed it after that.
+    /// </summary>
+    private async Task<List<(DocumentVersionTag? Current, DocumentVersionTag? Target)>> PlanLabelsAsync(
+        ReunionDbContext db, Guid universeId, DateTime since, List<UnwindSkip> skipped, CancellationToken ct)
+    {
+        var writes = new List<(DocumentVersionTag?, DocumentVersionTag?)>();
+        var rows = await db.DocumentVersionTags.AsNoTracking().Where(t => t.UniverseId == universeId).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var revision in rows.GroupBy(t => t.DocumentRevisionId).Where(g => g.Any(t => AgentChangedSince(t, since))))
+        {
+            var (current, target, byPerson) = Compare([.. revision.OrderBy(t => t.ValidFrom)], since);
+            if (current is null ? target is null : target is not null && SameText(universeId, current.Text, target.Text))
+            {
+                continue;
+            }
+
+            if (!byPerson)
+            {
+                writes.Add((current, target));
+                continue;
+            }
+
+            var owner = await (
+                from d in db.DocumentRevisions
+                join n in db.NodeRevisions.Current() on d.NodeId equals n.NodeId
+                where d.Id == revision.Key
+                select new { d.NodeId, n.Name }).SingleAsync(ct).ConfigureAwait(false);
+            skipped.Add(new UnwindSkip(owner.NodeId, Unprotect(universeId, owner.Name), false, UnwindSkipReason.ChangedByAPerson, IsLabel: true));
+        }
+
+        return writes;
+    }
+
+    private static bool AgentChangedSince(IAgentLifetime row, DateTime since) =>
+        (row.AgentTokenId is not null && row.ValidFrom >= since) || (row.EndedByAgentTokenId is not null && row.ValidTo >= since);
+
+    /// <summary>
+    /// A chain's row now, its row just before the agent's first change since <paramref name="since"/>, and whether a person started or
+    /// ended one of its rows after that change. What an unwind wrote or ended is neither an agent's change nor a person's.
+    /// </summary>
+    private static (T? Current, T? Target, bool ByPerson) Compare<T>(List<T> chain, DateTime since)
+        where T : class, IAgentLifetime
+    {
+        var first = chain.SelectMany(r => new[]
+            {
+                r.AgentTokenId is not null && r.ValidFrom >= since ? r.ValidFrom : (DateTime?)null,
+                r.EndedByAgentTokenId is not null && r.ValidTo >= since ? r.ValidTo : null,
+            })
+            .Min()!.Value;
+        var byPerson = chain.Any(r => (r.AgentTokenId is null && !r.IsAgentUndo && r.ValidFrom > first)
+            || (r.ValidTo > first && r.EndedByAgentTokenId is null && !r.IsEndedByAgentUndo));
+        return (chain.SingleOrDefault(r => r.ValidTo is null), Before(chain, first), byPerson);
     }
 
     /// <summary>
@@ -438,11 +651,13 @@ public sealed class AgentUnwindService(DataServiceDependencies deps) : DataServi
             NodeRevisionCount = counts.NodeRevisions,
             DocumentRevisionCount = counts.DocumentRevisions,
             NodeCount = counts.Nodes,
+            LinkCount = counts.Links,
+            LabelCount = counts.Labels,
             SkippedCount = counts.Skipped,
         });
         await SaveAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
-        return new PurgeResult(counts.NodeRevisions, counts.DocumentRevisions, counts.Nodes, counts.Skipped);
+        return new PurgeResult(counts.NodeRevisions, counts.DocumentRevisions, counts.Nodes, counts.Skipped, counts.Links, counts.Labels);
     }
 
     /// <summary>Undoing an agent is a person's job: an agent can't unwind or purge.</summary>

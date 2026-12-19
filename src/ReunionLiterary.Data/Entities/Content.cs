@@ -123,7 +123,7 @@ public class DocumentRevision : IVersioned
 }
 
 /// <summary><c>DocumentVersionTags</c>: a user's label on one revision (F-47.2).</summary>
-public class DocumentVersionTag : IVersioned
+public class DocumentVersionTag : IAgentLifetime
 {
     public Guid Id { get; set; }
     public Guid DocumentRevisionId { get; set; }
@@ -135,10 +135,22 @@ public class DocumentVersionTag : IVersioned
     public DateTime ValidFrom { get; set; }
     public DateTime? ValidTo { get; set; }
     public Guid EditedBy { get; set; }
+
+    /// <summary>The agent that wrote this row (W-14.6); null for a person.</summary>
+    public Guid? AgentTokenId { get; set; }
+
+    /// <summary>Written by undoing agents' changes (W-14.7): a person's row, but not a change of their own.</summary>
+    public bool IsAgentUndo { get; set; }
+
+    /// <summary>The agent that closed this row (W-14.6); null for a person or while it is open.</summary>
+    public Guid? EndedByAgentTokenId { get; set; }
+
+    /// <summary>Closed by undoing agents' changes (W-14.7).</summary>
+    public bool IsEndedByAgentUndo { get; set; }
 }
 
 /// <summary><c>NodeReferences</c>: typed links; each row is one lifetime of a link.</summary>
-public class NodeReference : IVersioned
+public class NodeReference : IAgentLifetime
 {
     public Guid Id { get; set; }
     public Guid UniverseId { get; set; }
@@ -159,6 +171,27 @@ public class NodeReference : IVersioned
     public DateTime? ValidTo { get; set; }
     public Guid CreatedBy { get; set; }
     public Guid? EndedBy { get; set; }
+
+    /// <summary>The agent that wrote this row (W-14.6); null for a person.</summary>
+    public Guid? AgentTokenId { get; set; }
+
+    /// <summary>Written by undoing agents' changes (W-14.7): a person's row, but not a change of their own.</summary>
+    public bool IsAgentUndo { get; set; }
+
+    /// <summary>The agent that closed this row (W-14.6); null for a person or while it is open.</summary>
+    public Guid? EndedByAgentTokenId { get; set; }
+
+    /// <summary>Closed by undoing agents' changes (W-14.7).</summary>
+    public bool IsEndedByAgentUndo { get; set; }
+}
+
+/// <summary>A row whose start and end can each be an agent's or an unwind's (links and version labels, W-14.6).</summary>
+public interface IAgentLifetime : IVersioned
+{
+    Guid? AgentTokenId { get; set; }
+    bool IsAgentUndo { get; set; }
+    Guid? EndedByAgentTokenId { get; set; }
+    bool IsEndedByAgentUndo { get; set; }
 }
 
 /// <summary><c>UniverseSettings</c>: versioned key/value (A.9 lists the keys).</summary>

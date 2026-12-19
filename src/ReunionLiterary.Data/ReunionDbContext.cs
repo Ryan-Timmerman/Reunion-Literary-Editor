@@ -93,6 +93,9 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
                 case DocumentRevision document:
                     document.AgentTokenId = SessionAgentTokenId;
                     break;
+                case IAgentLifetime row:
+                    row.AgentTokenId = SessionAgentTokenId;
+                    break;
             }
         }
     }
@@ -484,4 +487,6 @@ public sealed class AgentPurgeCounts
     public int DocumentRevisions { get; set; }
     public int Nodes { get; set; }
     public int Skipped { get; set; }
+    public int Links { get; set; }
+    public int Labels { get; set; }
 }
