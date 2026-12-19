@@ -7,7 +7,11 @@ On the Proxmox host, as root:
 ```
 bash -c "$(curl -fsSL https://github.com/Ryan-Timmerman/Reunion-Literary-Editor/releases/latest/download/proxmox-create.sh)"
 ```
-It makes an unprivileged Debian 13 container (next free ID, 2 cores, 2 GB, 8 GB disk, DHCP on `vmbr0`), installs that release in it with the steps below (downloads checked against `SHA256SUMS`), and prints the address and the setup token. Change the defaults by putting them in front, e.g. `CTID=150 MEMORY=4096 IP=192.168.1.50/24,gw=192.168.1.1 bash -c "$(curl ...)"`; the script's header lists them all (`CTID`, `CT_HOSTNAME`, `STORAGE`, `TEMPLATE_STORAGE`, `BRIDGE`, `IP`, `CORES`, `MEMORY`, `DISK`, `REUNION_VERSION`). If it stops partway, the container is left to look into or remove (`pct destroy <id>`). The container downloads from Debian and GitHub while it installs; the server itself makes no outbound calls.
+Choose **Default settings** (unprivileged Debian 13, next free ID, 2 cores, 2 GB, 8 GB disk, DHCP on `vmbr0`, no VLAN) or **Advanced settings** (ID, hostname, CPU, memory, disk, storage, bridge, VLAN tag, static IPv4 and gateway, MTU, DNS server and search domain, MAC, IPv6, version, verbose output). It installs that release with the steps below (downloads checked against `SHA256SUMS`) and prints the address and the setup token.
+
+Without menus (scripts, or no terminal): set `var_*` in front, e.g. `var_mode=default var_vlan=40 var_ip=192.168.40.50/24 var_gateway=192.168.40.1 bash -c "$(curl ...)"`. The script's header lists them all.
+
+If a step fails it shows the end of the log and offers to remove the half-made container. "Checking DNS inside the container" failing means the container can't reach the DNS server it copied from the host (common on a VLAN): run again with Advanced settings and set a DNS server on that network. The container downloads from Debian and GitHub while it installs; the server itself makes no outbound calls.
 
 ## Install
 1. Download `reunion-server-<version>-linux-x64.tar.gz` and `SHA256SUMS` from the GitHub release, and `reunion-deploy-<version>.tar.gz` (unpack it: it holds `deploy/`).
