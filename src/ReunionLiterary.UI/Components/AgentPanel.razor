@@ -41,10 +41,12 @@
                     </p>
                     <p><b>Don't allow agents if this universe holds anything sensitive</b>: real people's private details, private journals, or work you
                         aren't free to share.</p>
-                    <label class="rl-check"><input type="checkbox" @bind="_understood" /> I understand: this universe's content will be sent to the agent's AI model.</label>
+                    <label class="rl-check"><input type="checkbox" @bind="_understood" /> <span id="agentUnderstand">I understand: this universe's content will be sent to the agent's AI model.</span></label>
                 </div>
             </div>
+            @* A disabled button can't say why itself: point screen readers at the box to tick (W-14.1). *@
             <RadzenButton Text="Ask to allow agents" Icon="smart_toy" ButtonStyle="ButtonStyle.Light" Disabled="!_understood"
+                          aria-describedby="@(_understood ? null : "agentUnderstand")"
                           Click="() => ChangeAsync(() => Agents.RequestAsync(UniverseId))" />
         }
 
@@ -78,13 +80,20 @@
             Puts back what agents changed from a time on. Only agents' changes are undone: anything a person changed since is listed for you to
             look at. The undo is itself kept in history.
         </p>
+        @if (!CanWrite)
+        {
+            <p class="rl-hint">This universe is open read-only here, so agents' changes can be previewed but not undone or deleted.</p>
+        }
         <div class="rl-editor-row">
             <RadzenLabel Text="From" Component="unwindFrom" />
-            <RadzenDatePicker TValue="DateTime?" @bind-Value="_from" ShowTime="true" HourFormat="24" Name="unwindFrom" />
-            <label class="rl-check"><input type="checkbox" @bind="_documentsOnly" /> Documents only</label>
+            <RadzenDatePicker TValue="DateTime?" Value="_from" ValueChanged="FromChanged" ShowTime="true" HourFormat="24" Name="unwindFrom" />
+            <label class="rl-check"><input type="checkbox" class="rl-agent-documents-only" @bind="_documentsOnly" /> Documents only</label>
             <RadzenButton Text="Preview" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="() => UnwindAsync(preview: true)" Disabled="_from is null" />
-            <ConfirmButton Text="Undo" ConfirmText="Click again to undo agents' changes" Size="ButtonSize.Small" Style="ButtonStyle.Danger"
-                           OnConfirm="() => UnwindAsync(preview: false)" />
+            @if (CanWrite)
+            {
+                <ConfirmButton Text="Undo" ConfirmText="Click again to undo agents' changes" Size="ButtonSize.Small" Style="ButtonStyle.Danger"
+                               Disabled="_from is null" OnConfirm="() => UnwindAsync(preview: false)" />
+            }
         </div>
 
         @if (_unwind is not null)
@@ -102,7 +111,12 @@
                     {
                         <li>
                             @(skip.IsDocument ? "The document of " : "")<b>@skip.Name</b>:
-                            @(skip.Reason == UnwindSkipReason.ChangedByAPerson ? "a person changed it after the agent did." : "a person added something under it.")
+                            @(skip.Reason switch
+                            {
+                                UnwindSkipReason.ChangedByAPerson => "a person changed it after the agent did.",
+                                UnwindSkipReason.OldPlaceNoLongerValid => "its old place is no longer valid (its parent was deleted, or it would end up inside itself).",
+                                _ => "a person added something under it.",
+                            })
                         </li>
                     }
                 </ul>
@@ -110,15 +124,19 @@
         }
     }
 
-    @if (Role == UniverseRole.Owner)
+    @if (Role == UniverseRole.Owner && CanWrite)
     {
         <h3>Delete agents' changes for good</h3>
         <p class="rl-hint">
             Removes agents' revisions from the time above from history entirely, usually after undoing them. It can't be undone. Items a person
             changed after the agent are left as they are.
         </p>
+        @if (_documentsOnly)
+        {
+            <p class="rl-hint">This removes all agents' changes, items and documents, so it's off while "Documents only" is ticked.</p>
+        }
         <ConfirmButton Text="Delete for good" ConfirmText="Click again: this can't be undone" Size="ButtonSize.Small" Style="ButtonStyle.Danger"
-                       OnConfirm="PurgeAsync" />
+                       Disabled="_from is null || _documentsOnly" OnConfirm="PurgeAsync" />
         @if (_purge is not null)
         {
             <p>Deleted @Formats.Count(_purge.NodeRevisions + _purge.DocumentRevisions, "revision", "revisions") and @Formats.Count(_purge.Nodes, "item", "items"); left @Formats.Count(_purge.Skipped, "item", "items") alone.</p>
@@ -131,12 +149,17 @@
 
     [Parameter, EditorRequired] public UniverseRole Role { get; set; }
 
+    /// <summary>Whether this universe can be changed here (<c>UniverseModel.CanWrite</c>): false for a protected universe a test build opened read-only (F-05.5).</summary>
+    [Parameter] public bool CanWrite { get; set; } = true;
+
     private string? _problem;
     private UniverseAgentState? _state;
     private bool _serverAllows;
     private bool _understood;
     private IReadOnlyList<AgentActivity>? _activity;
     private DateTime? _from;
+    private DateTime? _defaultFromUtc;
+    private bool _fromEdited;
     private bool _documentsOnly;
     private UnwindResult? _unwind;
     private PurgeResult? _purge;
@@ -145,13 +168,32 @@
 
     private async Task LoadAsync()
     {
+        var before = _state?.State;
         _problem = await Writes.RunAsync(async () =>
         {
             _state = await Agents.GetStateAsync(UniverseId);
             _serverAllows = await Agents.ServerAllowsAsync();
             _activity = Role >= UniverseRole.Manager ? await Agents.GetActivityAsync(UniverseId) : null;
         });
-        _from ??= TimeZoneInfo.ConvertTimeFromUtc((_state?.Since ?? Clock.GetUtcNow().UtcDateTime.AddDays(-1)), Session.TimeZone);
+
+        // Agreeing to the warning is for one request: once the state moves on (asked, withdrawn, denied), it must be agreed to again (W-14.1).
+        if (_state?.State != before)
+        {
+            _understood = false;
+        }
+
+        if (_defaultFromUtc is null)
+        {
+            // Kept in UTC and used as is until the picker is changed: read back from local time, the repeated autumn hour would come back an hour late.
+            _defaultFromUtc = _state?.Since ?? Clock.GetUtcNow().UtcDateTime.AddDays(-1);
+            _from = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(_defaultFromUtc.Value, DateTimeKind.Utc), Session.TimeZone);
+        }
+    }
+
+    private void FromChanged(DateTime? value)
+    {
+        _from = value;
+        _fromEdited = true;
     }
 
     private async Task ChangeAsync(Func<Task> change)
@@ -162,21 +204,37 @@
         _problem ??= problem;
     }
 
-    /// <summary>The chosen time, read in the user's time zone, as UTC.</summary>
-    private DateTime? FromUtc => _from is { } local
-        ? ReunionLiterary.Core.Time.UtcTime.Truncate(TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), Session.TimeZone))
-        : null;
+    /// <summary>
+    /// The chosen time as UTC: the default exactly, until the picker is changed; then the picker's time read in the user's time zone
+    /// (<see cref="ViewerTimeZones.ToUtc"/>, which never throws on a time the clocks skipped). Null, with a message, when there is no usable time.
+    /// </summary>
+    private DateTime? FromUtc()
+    {
+        if (_from is not { } local)
+        {
+            return null;
+        }
+
+        var utc = !_fromEdited && _defaultFromUtc is { } exact ? exact : ViewerTimeZones.ToUtc(local, Session.TimeZone);
+        if (utc is null)
+        {
+            _problem = "That time can't be used. Choose another.";
+            return null;
+        }
+
+        return ReunionLiterary.Core.Time.UtcTime.Truncate(DateTime.SpecifyKind(utc.Value, DateTimeKind.Utc));
+    }
 
     private async Task UnwindAsync(bool preview)
     {
-        if (FromUtc is not { } from)
+        if (FromUtc() is not { } from)
         {
             return;
         }
 
         _purge = null;
         _problem = await Writes.RunAsync(async () =>
-            _unwind = await Unwinds.UnwindAsync(UniverseId, from, _documentsOnly ? UnwindScope.DocumentsOnly : UnwindScope.Everything, preview));
+            _unwind = await Unwinds.UnwindAsync(UniverseId, from, _documentsOnly ? UnwindScope.DocumentsOnly : UnwindScope.Everything, preview, protectionUnlocked: CanWrite));
         if (!preview)
         {
             await LoadAsync();
@@ -185,13 +243,13 @@
 
     private async Task PurgeAsync()
     {
-        if (FromUtc is not { } from)
+        if (_documentsOnly || FromUtc() is not { } from)
         {
             return;
         }
 
         _unwind = null;
-        _problem = await Writes.RunAsync(async () => _purge = await Unwinds.PurgeAsync(UniverseId, from));
+        _problem = await Writes.RunAsync(async () => _purge = await Unwinds.PurgeAsync(UniverseId, from, protectionUnlocked: CanWrite));
         await LoadAsync();
     }
 }

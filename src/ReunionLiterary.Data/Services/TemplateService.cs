@@ -219,7 +219,7 @@ public sealed class TemplateService(DataServiceDependencies deps) : DataServiceB
 
     private void RequireAdmin()
     {
-        if (!Deps.User.IsServerAdmin)
+        if (!IsPersonAdmin)
         {
             throw new UniverseAccessDeniedException("Only a server administrator can manage templates.");
         }

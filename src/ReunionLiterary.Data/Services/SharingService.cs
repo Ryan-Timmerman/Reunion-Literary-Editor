@@ -161,11 +161,25 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
         var userGrants = await db.Set<UniverseGrant>().Current()
             .Where(g => g.UniverseId == universeId && g.AudienceType == GrantAudienceType.User && (g.AudienceId == newOwnerUserId || g.AudienceId == previousOwner))
             .ToListAsync(ct).ConfigureAwait(false);
-        var now = WriteTime(userGrants.Select(g => g.ValidFrom));
+        // An administrator approved agents for the owner who asked (W-14.3), not for the next one: the new owner asks again.
+        var agentAccess = await db.Set<UniverseAgentAccess>().AsNoTracking().Current()
+            .SingleOrDefaultAsync(a => a.UniverseId == universeId && a.State != AgentAccessState.Off, ct).ConfigureAwait(false);
+        var now = WriteTime(userGrants.Select(g => g.ValidFrom).Concat(agentAccess is null ? [] : [agentAccess.ValidFrom]));
         foreach (var grant in userGrants)
         {
             await CloseAsync(db.Set<UniverseGrant>(), grant.Id, now, ct).ConfigureAwait(false);
             db.Entry(grant).State = EntityState.Detached;
+        }
+
+        // Written while the person transferring still holds the universe, which the policies check (A.11).
+        if (agentAccess is not null)
+        {
+            await CloseAsync(db.Set<UniverseAgentAccess>(), agentAccess.Id, now, ct).ConfigureAwait(false);
+            db.Set<UniverseAgentAccess>().Add(new UniverseAgentAccess
+            {
+                Id = NewId(), UniverseId = universeId, State = AgentAccessState.Off, ValidFrom = now, EditedBy = UserId,
+            });
+            await SaveAsync(db, ct).ConfigureAwait(false);
         }
 
         await db.Universes.Where(u => u.Id == universeId).ExecuteUpdateAsync(s => s.SetProperty(u => u.OwnerUserId, newOwnerUserId), ct).ConfigureAwait(false);

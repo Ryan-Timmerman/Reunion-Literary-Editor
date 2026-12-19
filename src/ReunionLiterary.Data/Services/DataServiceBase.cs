@@ -14,12 +14,18 @@ public abstract class DataServiceBase(DataServiceDependencies deps)
 
     protected Guid UserId => Deps.User.UserId;
 
+    /// <summary>
+    /// A server administrator acting in person. An agent is never an administrator (W-14.4), whatever its user is, so every
+    /// administrator check reads this, never <see cref="ICurrentUser.IsServerAdmin"/> itself.
+    /// </summary>
+    protected bool IsPersonAdmin => Deps.User.IsServerAdmin && Deps.User.AgentTokenId is null;
+
     /// <summary>A short-lived context that acts for the current user (A.11: row-level security filters by it).</summary>
     protected async Task<ReunionDbContext> OpenAsync(CancellationToken ct)
     {
         var db = await Deps.DbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        // An agent is never an administrator (W-14.4), whatever its user is; its revisions carry its token (W-14.6).
-        db.SetSessionUser(Deps.User.UserId, Deps.User.IsServerAdmin && Deps.User.AgentTokenId is null);
+        // Its revisions carry an agent's token (W-14.6).
+        db.SetSessionUser(Deps.User.UserId, IsPersonAdmin);
         db.SessionAgentTokenId = Deps.User.AgentTokenId;
         return db;
     }

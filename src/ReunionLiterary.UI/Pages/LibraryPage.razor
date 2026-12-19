@@ -6,6 +6,7 @@
 @inject DocumentService Documents
 @inject SnapshotService Snapshots
 @inject UserService Users
+@inject AgentService Agents
 @inject SessionState Session
 @inject NavigationManager Navigation
 @inject EditorTimings Timings
@@ -127,7 +128,7 @@ else
                                     </td>
                                     <td>@revision.NameThen</td>
                                     <td>@revision.Info.WordCount.ToString("N0", CultureInfo.CurrentCulture)</td>
-                                    <td>@(_names.GetValueOrDefault(revision.Info.EditedBy) ?? "Someone")</td>
+                                    <td>@(_names.GetValueOrDefault(revision.Info.EditedBy) ?? "Someone") <AgentBadge TokenId="revision.Info.AgentTokenId" Names="_agentNames" /></td>
                                 </tr>
                             }
                         </tbody>
@@ -166,6 +167,7 @@ else
     private LibraryRow? _document;
     private IReadOnlyList<LibraryRevision> _revisions = [];
     private IReadOnlyDictionary<Guid, string> _names = new Dictionary<Guid, string>();
+    private IReadOnlyDictionary<Guid, string> _agentNames = AgentBadge.NoNames;
     private DocumentSnapshot? _shown;
     private string? _problem;
     private string _text = "";
@@ -257,6 +259,7 @@ else
         var document = _document;
         var revisions = _revisions;
         var names = _names;
+        var agentNames = _agentNames;
         var loadedDocument = _loadedDocument;
         var shown = _shown;
         if (loadedDocument != nodeId)
@@ -265,6 +268,7 @@ else
             var saved = await Documents.GetRevisionsAsync(nodeId);
             var all = DocumentLibraryModel.Revisions(saved, await Snapshots.GetHistoryAsync(nodeId));
             var editors = await Users.GetDisplayNamesAsync(saved.Select(r => r.EditedBy));
+            var agents = await AgentBadge.LoadNamesAsync(Agents, UniverseId, saved.Select(r => r.AgentTokenId));
             if (request != _request)
             {
                 return;
@@ -273,6 +277,7 @@ else
             document = row;
             revisions = all;
             names = editors;
+            agentNames = agents;
             loadedDocument = nodeId;
             shown = null;
         }
@@ -292,6 +297,7 @@ else
         _document = document;
         _revisions = revisions;
         _names = names;
+        _agentNames = agentNames;
         _loadedDocument = loadedDocument;
         _shown = shown;
 

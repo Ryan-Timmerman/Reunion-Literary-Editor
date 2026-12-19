@@ -105,6 +105,9 @@ public sealed class ActingUser : ICurrentUser
     public bool IsServerAdmin { get; private set; }
     public Core.Protection.IUserKeyRing KeyRing => Core.Protection.EmptyUserKeyRing.Instance;
 
+    /// <summary>The agent token acting for the user (W-14.6), or null for the person themselves.</summary>
+    public Guid? AgentTokenId { get; set; }
+
     public void Become(Guid id, bool isAdmin)
     {
         UserId = id;

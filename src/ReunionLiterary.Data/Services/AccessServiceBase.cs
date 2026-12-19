@@ -9,7 +9,7 @@ namespace ReunionLiterary.Data.Services;
 public abstract class AccessServiceBase(DataServiceDependencies deps) : DataServiceBase(deps)
 {
     /// <summary>A server administrator, and a person: an agent never has its user's administrator rights (W-14.4).</summary>
-    protected bool IsAdmin => Deps.User.IsServerAdmin && !IsAgent;
+    protected bool IsAdmin => IsPersonAdmin;
 
     /// <summary>Whether an agent (W-14) is acting, rather than a person.</summary>
     protected bool IsAgent => Deps.User.AgentTokenId is not null;
