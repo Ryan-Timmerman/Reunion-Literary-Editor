@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Reunion Literary Editor: a new Proxmox LXC container with the server, PostgreSQL and a systemd service, then the setup token.
+# Where a Reunion container already exists, the same line also offers to update it to the latest release.
 # Run on the Proxmox host as root:
 #   bash -c "$(curl -fsSL https://github.com/Ryan-Timmerman/Reunion-Literary-Editor/releases/latest/download/proxmox-create.sh)"
 #
@@ -7,7 +8,8 @@
 # gateway, MTU, DNS, IPv6, version). Without a terminal, or with var_mode=default, it uses the defaults and any var_* below without asking:
 #   var_ctid var_hostname var_cpu var_ram var_disk var_storage var_template_storage var_bridge var_vlan var_ip (dhcp or CIDR)
 #   var_gateway var_mtu var_dns var_searchdomain var_mac var_ipv6 (none, auto, dhcp) var_version var_verbose (yes/no)
-#   var_mode (default, or advanced, which needs a terminal)
+#   var_mode (default, or advanced, which needs a terminal, or update)
+# Updating reads var_mode=update, var_ctid (needed if there are several Reunion containers), var_version and var_snapshot (yes/no).
 #   e.g.  var_vlan=40 var_mode=default bash -c "$(curl -fsSL .../proxmox-create.sh)"
 # The container downloads from Debian and GitHub while it installs (the installer's choice); the server itself makes no outbound calls.
 set -Eeuo pipefail
@@ -451,6 +453,94 @@ read_token() {
   return 0
 }
 
+# ---------------------------------------------------------------- update
+
+# Containers this script made (tagged reunion) on this node.
+reunion_containers() {
+  local id
+  for id in $(pct list 2>/dev/null | awk 'NR > 1 { print $1 }'); do
+    if pct config "$id" 2>/dev/null | grep -qE '^tags:(.*[ ;,])?reunion([ ;,]|$)'; then echo "$id"; fi
+  done
+}
+
+installed_version() {
+  local path
+  path="$(pct exec "$CTID" -- readlink /opt/reunion/current 2>/dev/null || true)"
+  printf '%s' "${path##*/}"
+}
+
+# $1 is older than $2. "~" sorts a pre-release (1.0.0-rc1) before its release.
+older_than() {
+  local tilde='~'
+  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "${1//-/$tilde}" "${2//-/$tilde}" | sort -V | head -n 1)" == "${1//-/$tilde}" ]]
+}
+
+pick_container() { # the containers found
+  local -a items=()
+  local id
+  if [[ $# -eq 1 ]]; then CTID="$1"; return; fi
+  [[ $# -gt 1 ]] || die "No container tagged reunion on this node: set var_ctid to the one to update."
+  [[ -t 0 && -t 1 ]] || die "Several Reunion containers ($*): set var_ctid to the one to update."
+  for id in "$@"; do items+=("$id" "$(pct config "$id" | awk '$1 == "hostname:" { print $2 }')"); done
+  CTID="$(whiptail --backtitle "$BACKTITLE" --title "Update" --menu "The container to update:" 16 64 6 "${items[@]}" 3>&1 1>&2 2>&3)" || cancelled
+}
+
+# The new release's own deploy/update.sh does the work: backup, switch, health check, and back to the old program if that fails.
+upgrade_reunion() {
+  local base="https://github.com/$REPO/releases/download/v$VERSION"
+  pct exec "$CTID" -- env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive bash -euo pipefail -c "
+    work=\$(mktemp -d /root/reunion-update.XXXXXX) && cd \"\$work\"
+    trap 'rm -rf \"\$work\"' EXIT
+    for f in reunion-server-$VERSION-linux-x64.tar.gz reunion-deploy-$VERSION.tar.gz SHA256SUMS; do
+      curl -fsSL --connect-timeout 10 --speed-limit 1024 --speed-time 60 --retry 3 --retry-delay 2 -o \"\$f\" '$base/'\"\$f\"
+    done
+    grep -F -e ' reunion-server-$VERSION-linux-x64.tar.gz' -e ' reunion-deploy-$VERSION.tar.gz' SHA256SUMS | sha256sum -c -
+    tar -xzf reunion-deploy-$VERSION.tar.gz
+    bash deploy/update.sh \"\$work/reunion-server-$VERSION-linux-x64.tar.gz\"
+  "
+}
+
+update_container() {
+  local current snapshot="${var_snapshot:-}" name problem
+  [[ -z "$snapshot" || "$snapshot" =~ ^(yes|no)$ ]] || die "var_snapshot must be yes or no."
+  if [[ -z "$CTID" ]]; then
+    # shellcheck disable=SC2046  # one argument per container ID
+    pick_container $(reunion_containers)
+  fi
+  valid_int "$CTID" 100 999999999 || die "Container ID must be a number from 100."
+  grep -q running <<<"$(pct status "$CTID" 2>/dev/null || true)" \
+    || die "Container $CTID isn't running on this node (pct start $CTID, then run this again)."
+  current="$(installed_version)"
+  [[ -n "$current" ]] || die "Container $CTID has no Reunion install (/opt/reunion/current)."
+  if [[ "$current" == "$VERSION" ]]; then
+    msg_ok "Container $CTID already runs $APP $VERSION."
+    return
+  fi
+  ! older_than "$VERSION" "$current" \
+    || die "Container $CTID runs $current, newer than $VERSION. Going back isn't supported: database migrations only go forward."
+  valid_version "$VERSION" || die "Version \"$VERSION\" must look like 0.11.0."
+  problem="$(release_problem)" || true
+  [[ -z "$problem" ]] || die "$problem"
+
+  if [[ -t 0 && -t 1 ]]; then
+    whiptail --backtitle "$BACKTITLE" --title "Update container $CTID?" \
+      --yesno "Update $APP from $current to $VERSION?\n\nThe database is backed up first. The server is down for a moment." 11 70 || cancelled
+    if [[ -z "$snapshot" ]]; then
+      snapshot=no
+      if whiptail --backtitle "$BACKTITLE" --title "Snapshot" --defaultno \
+           --yesno "Also take a container snapshot first? (Needs storage that supports snapshots.)" 9 70; then snapshot=yes; fi
+    fi
+  fi
+  if [[ "$snapshot" == "yes" ]]; then
+    name="reunion_pre_$(date -u +%Y%m%d_%H%M%S)"
+    step "Taking snapshot $name" pct snapshot "$CTID" "$name"
+  fi
+  step "Updating $current to $VERSION" upgrade_reunion
+  msg_ok "Container $CTID now runs $APP $VERSION."
+  grep 'Backup written:' "$LOG" | tail -n 1 | sed 's/^/   /' || true
+  [[ "$snapshot" != "yes" ]] || msg_info "Snapshot kept: $name. Remove it when you're happy: pct delsnapshot $CTID $name"
+}
+
 # ---------------------------------------------------------------- main
 
 header_info
@@ -460,8 +550,8 @@ if ! command -v pct >/dev/null || ! command -v pveam >/dev/null; then msg_error 
 : >"$LOG"
 
 case "$MODE" in
-  "" | default | advanced) ;;
-  *) msg_error "var_mode must be default or advanced, not \"$MODE\"."; exit 1 ;;
+  "" | default | advanced | update) ;;
+  *) msg_error "var_mode must be default, advanced or update, not \"$MODE\"."; exit 1 ;;
 esac
 if [[ "$MODE" == "advanced" ]] && ! [[ -t 0 && -t 1 ]]; then
   msg_error "Advanced settings need a terminal for their menus. Without one, use var_mode=default with var_* settings."
@@ -473,6 +563,21 @@ if [[ -z "$VERSION" ]]; then
   [[ -n "$VERSION" ]] || { msg_error "Can't find the latest release at github.com/$REPO (set var_version, or check this host's internet)."; exit 1; }
 fi
 VERSION="${VERSION#v}"
+
+if [[ -z "$MODE" && -t 0 && -t 1 ]]; then
+  FOUND="$(reunion_containers | xargs)"
+  if [[ -n "$FOUND" ]]; then
+    CHOICE="$(whiptail --backtitle "$BACKTITLE" --title "$APP $VERSION" --menu "Found Reunion in container: $FOUND" 12 64 2 \
+      update "Update it to $VERSION" create "Create a new container" 3>&1 1>&2 2>&3)" || cancelled
+    [[ "$CHOICE" != "update" ]] || MODE=update
+  fi
+fi
+if [[ "$MODE" == "update" ]]; then
+  update_container
+  trap - ERR INT TERM
+  exit 0
+fi
+
 if [[ -z "$CTID" ]]; then
   CTID="$(pvesh get /cluster/nextid 2>/dev/null || true)"
   [[ -n "$CTID" ]] || { msg_error "pvesh can't give the next free container ID: set var_ctid."; exit 1; }

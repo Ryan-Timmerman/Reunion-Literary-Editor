@@ -67,7 +67,7 @@
             <ul>
                 @foreach (var a in _activity)
                 {
-                    <li>@a.TokenName: @Formats.Count(a.NodeRevisions, "item change", "item changes"), @Formats.Count(a.DocumentRevisions, "document save", "document saves"), last @Formats.LocalDateTime(a.LastAt, Session.TimeZone)</li>
+                    <li>@a.TokenName: @Formats.Count(a.NodeRevisions, "item change", "item changes"), @Formats.Count(a.DocumentRevisions, "document save", "document saves"), @Formats.Count(a.LinkChanges, "link change", "link changes"), @Formats.Count(a.LabelChanges, "version label change", "version label changes"), last @Formats.LocalDateTime(a.LastAt, Session.TimeZone)</li>
                 }
             </ul>
         }
@@ -101,7 +101,9 @@
             <p>
                 @(_unwind.IsPreview ? "Would put back" : "Put back") @Formats.Count(_unwind.ItemsRestored, "item", "items"),
                 @(_unwind.IsPreview ? "remove" : "removed") @Formats.Count(_unwind.ItemsRemoved, "item an agent made", "items agents made"),
-                and @(_unwind.IsPreview ? "restore" : "restored") @Formats.Count(_unwind.DocumentsRestored, "document", "documents").
+                @(_unwind.IsPreview ? "restore" : "restored") @Formats.Count(_unwind.DocumentsRestored, "document", "documents"),
+                and @Formats.Count(_unwind.LinksRestored, "link", "links") and
+                @Formats.Count(_unwind.LabelsRestored, "version label", "version labels").
             </p>
             @if (_unwind.Skipped.Count > 0)
             {
@@ -110,10 +112,14 @@
                     @foreach (var skip in _unwind.Skipped)
                     {
                         <li>
-                            @(skip.IsDocument ? "The document of " : "")<b>@skip.Name</b>:
+                            @(skip.IsDocument ? "The document of " : skip.IsLabel ? "A version label on " : skip.LinkedName is not null ? "The link from " : "")<b>@skip.Name</b>@if (skip.LinkedName is not null)
+                            {
+                                <text> to <b>@skip.LinkedName</b></text>
+                            }:
                             @(skip.Reason switch
                             {
                                 UnwindSkipReason.ChangedByAPerson => "a person changed it after the agent did.",
+                                UnwindSkipReason.LinkedByAPerson => "a person linked to it, and removing it would leave their link pointing at nothing.",
                                 UnwindSkipReason.OldPlaceNoLongerValid => "its old place is no longer valid (its parent was deleted, or it would end up inside itself).",
                                 _ => "a person added something under it.",
                             })
@@ -139,7 +145,7 @@
                        Disabled="_from is null || _documentsOnly" OnConfirm="PurgeAsync" />
         @if (_purge is not null)
         {
-            <p>Deleted @Formats.Count(_purge.NodeRevisions + _purge.DocumentRevisions, "revision", "revisions") and @Formats.Count(_purge.Nodes, "item", "items"); left @Formats.Count(_purge.Skipped, "item", "items") alone.</p>
+            <p>Deleted @Formats.Count(_purge.NodeRevisions + _purge.DocumentRevisions, "revision", "revisions") and @Formats.Count(_purge.Nodes, "item", "items"); removed @Formats.Count(_purge.Links, "link record", "link records") and @Formats.Count(_purge.Labels, "version label", "version labels"); left @Formats.Count(_purge.Skipped, "change", "changes") alone.</p>
         }
     }
 }

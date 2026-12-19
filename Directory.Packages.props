@@ -19,6 +19,7 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite.Core" Version="11.0.1" />
     <!-- The Model Context Protocol C# SDK: the server's /mcp endpoint for agents (W-14.2). -->
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
+    <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
     <PackageVersion Include="Radzen.Blazor" Version="13.7.0" />

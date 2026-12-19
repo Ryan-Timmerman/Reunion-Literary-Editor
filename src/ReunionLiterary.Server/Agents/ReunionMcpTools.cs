@@ -5,6 +5,7 @@ using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Structures;
+using ReunionLiterary.Core.Tags;
 using ReunionLiterary.Core.Text;
 using ReunionLiterary.Data;
 using ReunionLiterary.Data.Services;
@@ -18,9 +19,36 @@ public sealed record AgentUniverse(Guid Id, string Name, string Description, str
 
 public sealed record AgentUniverses(IReadOnlyList<AgentUniverse> Universes, bool Truncated);
 
-public sealed record AgentItemType(Guid Id, string Name, bool HasDocument, IReadOnlyList<Guid> AllowedChildTypeIds);
+/// <summary>Dates is "none", "point" (a start only) or "period" (a start and an optional end).</summary>
+public sealed record AgentItemType(Guid Id, string Name, bool HasDocument, IReadOnlyList<Guid> AllowedChildTypeIds, string Dates);
 
-public sealed record AgentStructure(Guid UniverseId, IReadOnlyList<AgentItemType> ItemTypes, bool Truncated);
+/// <summary>An allowed source and target item type; null means any type.</summary>
+public sealed record AgentLinkRule(Guid? SourceTypeId, Guid? TargetTypeId);
+
+/// <summary>Rules are the pairs allowed; none means any pair. A link type that isn't directional matches them either way round.</summary>
+public sealed record AgentLinkType(
+    Guid Id, string Name, string ForwardLabel, string ReverseLabel, bool Directional, bool Timed, IReadOnlyList<AgentLinkRule> Rules);
+
+public sealed record AgentStructure(Guid UniverseId, IReadOnlyList<AgentItemType> ItemTypes, IReadOnlyList<AgentLinkType> LinkTypes, bool Truncated);
+
+/// <summary>A tag's shape and the palette slots of its colors.</summary>
+public sealed record AgentTag(string Shape, int Fill, int Stroke, int Background);
+
+public sealed record AgentPaletteSlot(int Slot, string ColorHex, string? Label);
+
+/// <summary>A change to a tag: what is null stays as it is.</summary>
+public sealed record AgentTagChange(string? Shape = null, int? Fill = null, int? Stroke = null, int? Background = null);
+
+public sealed record AgentLink(
+    Guid LinkId, Guid LinkTypeId, Guid SourceItemId, string SourceName, Guid TargetItemId, string TargetName, string Start, string End);
+
+public sealed record AgentLinks(IReadOnlyList<AgentLink> Links, bool Truncated);
+
+/// <summary>ContainedItems: How many items under it were deleted with it, and come back with it.</summary>
+public sealed record AgentDeletedItem(
+    Guid ItemId, Guid TypeId, string Name, Guid? ParentId, DateTime DeletedAt, bool DeletedByAgent, int ContainedItems);
+
+public sealed record AgentDeletedItems(IReadOnlyList<AgentDeletedItem> Items, bool Truncated);
 
 public sealed record AgentTreeItem(Guid Id, Guid? ParentId, Guid TypeId, string Name, int Depth);
 
@@ -28,7 +56,8 @@ public sealed record AgentTree(IReadOnlyList<AgentTreeItem> Items, bool Truncate
 
 public sealed record AgentItem(
     Guid Id, Guid UniverseId, Guid? ParentId, Guid TypeId, string Name, string Description, bool IsDeleted, Guid RevisionId,
-    DateTime ChangedAt, bool ChangedByAgent, Guid? DocumentRevisionId, int? DocumentWords);
+    DateTime ChangedAt, bool ChangedByAgent, Guid? DocumentRevisionId, int? DocumentWords, string Start, string End, AgentTag Tag,
+    IReadOnlyList<AgentPaletteSlot> Palette);
 
 public sealed record AgentDocument(Guid ItemId, Guid RevisionId, string Format, string Content, int Words, DateTime SavedAt, bool SavedByAgent);
 
@@ -36,7 +65,7 @@ public sealed record AgentSearchHit(Guid ItemId, string ItemName, string Kind, s
 
 public sealed record AgentSearchResults(IReadOnlyList<AgentSearchHit> Hits, int TotalDocuments, int TotalNames, string? Note);
 
-public sealed record AgentRevision(Guid RevisionId, string Kind, DateTime At, Guid EditedBy, bool ByAgent, string? Name, int? Words);
+public sealed record AgentRevision(Guid RevisionId, string Kind, DateTime At, Guid EditedBy, bool ByAgent, string? Name, int? Words, string? Label = null);
 
 /// <summary>
 /// The MCP tools (W-14.4): thin wrappers over the data services, which check access (capped at Editor for agents), write history and keep
@@ -57,6 +86,7 @@ public sealed partial class ReunionMcpTools(
     DocumentService documents,
     SearchService search,
     SettingsService settings,
+    ReferenceService references,
     ServerSettingsService serverSettings,
     IDocumentPresence presence,
     IHtmlCleaner cleaner,
@@ -69,6 +99,11 @@ public sealed partial class ReunionMcpTools(
     private const string AsOfDescription =
         "Read it as it was at this time: ISO 8601 with \"Z\" or an offset, such as 2026-12-18T10:00:00Z; omit for now.";
 
+    private const string DateDescription =
+        "A year (1955), month (1955-06) or day (1955-06-12), with an optional time, on item types that have dates (get_structure).";
+
+    private const string PositionDescription = "Give at most one of \"first\", \"beforeItemId\" and \"afterItemId\"; with none it goes last.";
+
     [McpServerTool(Name = "list_universes", ReadOnly = true),
      Description("The universes (writing projects) you can use, with your role in each. \"truncated\" is true if there are more than were listed.")]
     public Task<AgentUniverses> ListUniversesAsync(CancellationToken ct = default) => RunAsync(async () =>
@@ -79,18 +114,24 @@ public sealed partial class ReunionMcpTools(
     });
 
     [McpServerTool(Name = "get_structure", ReadOnly = true),
-     Description("A universe's item types (books, chapters, characters, documents...) and which types each may contain. Use the type IDs with create_item.")]
+     Description("A universe's item types (books, chapters, characters, documents...), which types each may contain and whether they have dates, "
+        + "and its link types with the pairs they allow. Use the type IDs with create_item and add_link.")]
     public Task<AgentStructure> GetStructureAsync([Description("The universe.")] Guid universeId, CancellationToken ct = default) => RunAsync(async () =>
     {
         var max = await MaxItemsAsync(ct);
         var rows = await universes.GetStructureRowsAsync(universeId, ct);
         var live = rows.NodeTypes.Where(t => !t.IsArchived).ToList();
+        var links = rows.ReferenceTypes.Where(t => !t.IsArchived).ToList();
         return new AgentStructure(
             universeId,
             [.. live.Take(max).Select(t => new AgentItemType(
                 t.Id, t.Name, t.HasDocument,
-                [.. rows.ChildRules.Where(r => r.ParentNodeTypeId == t.Id && !r.IsArchived).Select(r => r.ChildNodeTypeId)]))],
-            live.Count > max);
+                [.. rows.ChildRules.Where(r => r.ParentNodeTypeId == t.Id && !r.IsArchived).Select(r => r.ChildNodeTypeId)],
+                t.DateMode.ToString().ToLowerInvariant()))],
+            [.. links.Take(max).Select(t => new AgentLinkType(
+                t.Id, t.Name, t.ForwardLabel, t.ReverseLabel, t.IsDirectional, t.IsTimed,
+                [.. rows.ReferenceRules.Where(r => r.ReferenceTypeId == t.Id && !r.IsArchived).Select(r => new AgentLinkRule(r.SourceNodeTypeId, r.TargetNodeTypeId))]))],
+            live.Count > max || links.Count > max);
     });
 
     [McpServerTool(Name = "get_tree", ReadOnly = true),
@@ -111,7 +152,8 @@ public sealed partial class ReunionMcpTools(
     });
 
     [McpServerTool(Name = "get_item", ReadOnly = true),
-     Description("One item: name, description, type, and its revision ID (needed to edit, move or delete it) and its document's revision ID if it has one.")]
+     Description("One item: name, description, type, dates, tag (with the universe's tag palette: each slot's color and meaning), and its revision ID "
+        + "(needed to edit, move or delete it) and its document's revision ID if it has one.")]
     public Task<AgentItem> GetItemAsync(
         [Description("The item.")] Guid itemId,
         [Description(AsOfDescription)] string? asOf = null,
@@ -121,9 +163,17 @@ public sealed partial class ReunionMcpTools(
     {
         var node = await snapshots.GetNodeAsync(itemId, at, ct) ?? throw new McpException($"There is no item {itemId} at that time.");
         var document = await documents.GetAsync(itemId, at, ct);
+        var palette = await settings.GetPaletteAsync(node.UniverseId, at, ct);
+
+        // As the app shows them: a type keeps dates it no longer has, hidden (NodeDateMode).
+        var rows = await universes.GetStructureRowsAsync(node.UniverseId, ct);
+        var mode = rows.NodeTypes.FirstOrDefault(t => t.Id == node.NodeTypeId)?.DateMode ?? NodeDateMode.None;
         return new AgentItem(
             node.NodeId, node.UniverseId, node.ParentNodeId, node.NodeTypeId, node.Name, node.Description, node.IsDeleted, node.RevisionId,
-            node.ValidFrom, node.AgentTokenId is not null, document?.RevisionId, document?.WordCount);
+            node.ValidFrom, node.AgentTokenId is not null, document?.RevisionId, document?.WordCount,
+            mode == NodeDateMode.None ? "" : node.Start, mode == NodeDateMode.Period ? node.End : "",
+            new AgentTag(node.Tag.Shape.ToString(), node.Tag.Fill, node.Tag.Stroke, node.Tag.Background),
+            [.. palette.Select(p => new AgentPaletteSlot(p.Slot, p.ColorHex, p.Label))]);
     }
 
     [McpServerTool(Name = "read_document", ReadOnly = true),
@@ -163,7 +213,7 @@ public sealed partial class ReunionMcpTools(
             results.TotalDocuments, results.TotalNames, results.UnavailableReason);
     });
 
-    [McpServerTool(Name = "get_history", ReadOnly = true), Description("An item's changes, newest first: its name and place, and its document's saves.")]
+    [McpServerTool(Name = "get_history", ReadOnly = true), Description("An item's changes, newest first: its name and place, and its document's saves, with their version labels.")]
     public Task<IReadOnlyList<AgentRevision>> GetHistoryAsync([Description("The item.")] Guid itemId, CancellationToken ct = default) => RunAsync<IReadOnlyList<AgentRevision>>(async () =>
     {
         var max = await MaxItemsAsync(ct);
@@ -171,54 +221,174 @@ public sealed partial class ReunionMcpTools(
             .Select(n => new AgentRevision(n.RevisionId, n.IsDeleted ? "deleted" : "item", n.ValidFrom, n.EditedBy, n.AgentTokenId is not null, n.Name, null));
 
         // The revision list without content: the text of every revision is never read (or decrypted) just to list it.
+        var labels = (await documents.GetLabelsAsync(itemId, ct: ct)).ToDictionary(l => l.DocumentRevisionId, l => l.Text);
         var text = (await documents.GetRevisionsAsync(itemId, ct))
-            .Select(d => new AgentRevision(d.RevisionId, "document", d.ValidFrom, d.EditedBy, d.AgentTokenId is not null, null, d.WordCount));
+            .Select(d => new AgentRevision(
+                d.RevisionId, "document", d.ValidFrom, d.EditedBy, d.AgentTokenId is not null, null, d.WordCount, labels.GetValueOrDefault(d.RevisionId)));
         return [.. item.Concat(text).OrderByDescending(r => r.At).Take(max)];
     });
 
     [McpServerTool(Name = "create_item", Destructive = false),
-     Description("Adds an item (a chapter, a character, a document...) at the end of a parent item. get_structure says which types a parent may hold.")]
+     Description("Adds an item (a chapter, a character, a document...) under a parent item, at the end unless a position is given. get_structure "
+        + "says which types a parent may hold. " + PositionDescription)]
     public Task<AgentItem> CreateItemAsync(
         [Description("The parent item.")] Guid parentItemId,
         [Description("The item type, from get_structure.")] Guid typeId,
         [Description("Its name.")] string name,
         [Description("Its description (optional).")] string? description = null,
+        [Description("Its date, or the start of its period (optional). " + DateDescription)] string? start = null,
+        [Description("The end of its period (optional).")] string? end = null,
+        [Description("Put it first among its siblings.")] bool? first = null,
+        [Description("Put it before this sibling.")] Guid? beforeItemId = null,
+        [Description("Put it after this sibling.")] Guid? afterItemId = null,
         CancellationToken ct = default) => RunAsync(async () =>
     {
+        var position = ParsePosition(first, beforeItemId, afterItemId);
         var parent = await RequireWritableAsync(parentItemId, null, ct);
-        var created = await nodes.CreateAsync(parent.NodeId, typeId, name, NodePosition.Last, ct);
-        if (!string.IsNullOrEmpty(description))
-        {
-            await nodes.EditAsync(created.RevisionId, new NodeEdit(created.Name, description, created.Tag, created.Start, created.End), ct);
-        }
-
+        var created = await nodes.CreateAsync(parent.NodeId, typeId, name, position, new NodeDetails(description ?? "", start ?? "", end ?? ""), ct);
         return await ItemAsync(created.NodeId, null, ct);
     });
 
-    [McpServerTool(Name = "edit_item", Destructive = false), Description("Renames an item or changes its description. Fails if it changed since you read it (get_item again).")]
+    [McpServerTool(Name = "edit_item", Destructive = false),
+     Description("Changes an item's name, description, dates or tag; what you leave out stays. Fails if it changed since you read it (get_item again).")]
     public Task<AgentItem> EditItemAsync(
         [Description("The item.")] Guid itemId,
         [Description("The revision ID get_item gave.")] Guid expectedRevisionId,
         [Description("The new name; omit to keep it.")] string? name = null,
         [Description("The new description; omit to keep it.")] string? description = null,
+        [Description("The new date or period start; omit to keep it, \"\" to clear it. " + DateDescription)] string? start = null,
+        [Description("The new period end; omit to keep it, \"\" to clear it.")] string? end = null,
+        [Description("The new tag. \"shape\" is Circle, Square, Diamond, TriangleUp, TriangleDown, TriangleRight, TriangleLeft, "
+            + "RightTriangleBottomLeft, RightTriangleBottomRight or RightTriangleTopLeft; \"fill\", \"stroke\" and \"background\" are palette "
+            + "slots 0-9 (get_item gives the palette; background 0 is no highlight). Omit what stays.")] AgentTagChange? tag = null,
         CancellationToken ct = default) => RunAsync(async () =>
     {
         var current = await RequireWritableAsync(itemId, expectedRevisionId, ct);
-        await nodes.EditAsync(expectedRevisionId, new NodeEdit(name ?? current.Name, description ?? current.Description, current.Tag, current.Start, current.End), ct);
+        var newTag = tag is null ? current.Tag : ParseTag(current.Tag, tag);
+        await nodes.EditAsync(expectedRevisionId, new NodeEdit(name ?? current.Name, description ?? current.Description, newTag, start, end), ct);
         return await ItemAsync(itemId, null, ct);
     });
 
-    [McpServerTool(Name = "move_item", Destructive = false), Description("Moves an item to another parent, or to another place among its siblings.")]
+    [McpServerTool(Name = "move_item", Destructive = false),
+     Description("Moves an item to another parent, or to another place among its siblings. " + PositionDescription)]
     public Task<AgentItem> MoveItemAsync(
         [Description("The item.")] Guid itemId,
         [Description("The revision ID get_item gave.")] Guid expectedRevisionId,
         [Description("The new parent (the current one to reorder).")] Guid newParentItemId,
-        [Description("Put it after this sibling; omit to put it last.")] Guid? afterItemId = null,
+        [Description("Put it after this sibling.")] Guid? afterItemId = null,
+        [Description("Put it first among its siblings.")] bool? first = null,
+        [Description("Put it before this sibling.")] Guid? beforeItemId = null,
         CancellationToken ct = default) => RunAsync(async () =>
     {
+        var position = ParsePosition(first, beforeItemId, afterItemId);
         await RequireWritableAsync(itemId, expectedRevisionId, ct);
-        await nodes.MoveAsync(expectedRevisionId, newParentItemId, afterItemId is { } after ? NodePosition.After(after) : NodePosition.Last, ct);
+        await nodes.MoveAsync(expectedRevisionId, newParentItemId, position, ct);
         return await ItemAsync(itemId, null, ct);
+    });
+
+    [McpServerTool(Name = "list_links", ReadOnly = true),
+     Description("An item's links to and from other items, with the link IDs edit_link_period and remove_link need.")]
+    public Task<AgentLinks> ListLinksAsync(
+        [Description("The item.")] Guid itemId,
+        [Description(AsOfDescription)] string? asOf = null,
+        CancellationToken ct = default) => RunAsync(async () =>
+    {
+        var at = ParseAsOf(asOf);
+        var max = await MaxItemsAsync(ct);
+        var links = await LinksAsync(itemId, at, ct);
+        var listed = new List<AgentLink>();
+        foreach (var link in links.Take(max))
+        {
+            listed.Add(await LinkAsync(link, at, ct));
+        }
+
+        return new AgentLinks(listed, links.Count > max);
+    });
+
+    [McpServerTool(Name = "add_link", Destructive = false),
+     Description("Links two items of one universe with a link type from get_structure, whose rules say which item types it joins. A link "
+        + "reads from the source to the target (\"forwardLabel\").")]
+    public Task<AgentLink> AddLinkAsync(
+        [Description("The item the link is from.")] Guid sourceItemId,
+        [Description("The item the link is to.")] Guid targetItemId,
+        [Description("The link type, from get_structure.")] Guid linkTypeId,
+        [Description("When it starts, on timed link types only (optional). A year, month or day.")] string? start = null,
+        [Description("When it ends, on timed link types only (optional).")] string? end = null,
+        CancellationToken ct = default) => RunAsync(async () =>
+    {
+        // Both ends are in one universe (the service refuses otherwise), so the source's protection is the link's.
+        await RequireWritableAsync(sourceItemId, null, ct);
+        return await LinkAsync(await references.AddAsync(sourceItemId, targetItemId, linkTypeId, start, end, ct), null, ct);
+    });
+
+    [McpServerTool(Name = "edit_link_period", Destructive = false),
+     Description("Changes when a timed link starts and ends. Both are replaced: pass the one that stays too. The link gets a new ID.")]
+    public Task<AgentLink> EditLinkPeriodAsync(
+        [Description("An item at either end of the link.")] Guid itemId,
+        [Description("The link ID list_links gave.")] Guid linkId,
+        [Description("The start: a year, month or day; \"\" for none.")] string start,
+        [Description("The end; \"\" for none.")] string end,
+        CancellationToken ct = default) => RunAsync(async () =>
+    {
+        await RequireWritableAsync(itemId, null, ct);
+        await RequireLinkAsync(itemId, linkId, ct);
+        return await LinkAsync(await references.UpdatePeriodAsync(linkId, start, end, ct), null, ct);
+    });
+
+    [McpServerTool(Name = "remove_link", Destructive = true), Description("Removes a link. The items stay.")]
+    public Task<string> RemoveLinkAsync(
+        [Description("An item at either end of the link.")] Guid itemId,
+        [Description("The link ID list_links gave.")] Guid linkId,
+        CancellationToken ct = default) => RunAsync(async () =>
+    {
+        await RequireWritableAsync(itemId, null, ct);
+        await RequireLinkAsync(itemId, linkId, ct);
+        await references.RemoveAsync(linkId, ct);
+        return "Removed.";
+    });
+
+    [McpServerTool(Name = "label_version", Destructive = false),
+     Description("Names a version of an item's document (from get_history), replacing any name it has.")]
+    public Task<string> LabelVersionAsync(
+        [Description("The item.")] Guid itemId,
+        [Description("The document revision to name.")] Guid revisionId,
+        [Description("The name.")] string label,
+        CancellationToken ct = default) => RunAsync(async () =>
+    {
+        var text = label.Trim();
+        if (text.Length == 0)
+        {
+            throw new McpException("Give a label, or use remove_version_label.");
+        }
+
+        await RequireWritableAsync(itemId, null, ct);
+        await RequireDocumentRevisionAsync(itemId, revisionId, ct);
+        await documents.LabelAsync(revisionId, text, ct);
+        return "Labelled.";
+    });
+
+    [McpServerTool(Name = "remove_version_label", Destructive = true), Description("Removes the name of a version of an item's document.")]
+    public Task<string> RemoveVersionLabelAsync(
+        [Description("The item.")] Guid itemId,
+        [Description("The document revision whose name to remove.")] Guid revisionId,
+        CancellationToken ct = default) => RunAsync(async () =>
+    {
+        await RequireWritableAsync(itemId, null, ct);
+        await RequireDocumentRevisionAsync(itemId, revisionId, ct);
+        await documents.RemoveLabelAsync(revisionId, ct);
+        return "Removed.";
+    });
+
+    [McpServerTool(Name = "list_deleted", ReadOnly = true),
+     Description("A universe's deleted items that undelete_item can bring back, newest first. What was under one comes back with it.")]
+    public Task<AgentDeletedItems> ListDeletedAsync([Description("The universe.")] Guid universeId, CancellationToken ct = default) => RunAsync(async () =>
+    {
+        var max = await MaxItemsAsync(ct);
+        var deleted = (await snapshots.GetDeleteActionsAsync(universeId, ct)).Where(a => !a.IsRestored).ToList();
+        return new AgentDeletedItems(
+            [.. deleted.Take(max).Select(a => new AgentDeletedItem(
+                a.NodeId, a.NodeTypeId, a.Name, a.ParentNodeId, a.DeletedAt, a.DeletedByAgent is not null, a.Items.Count))],
+            deleted.Count > max);
     });
 
     [McpServerTool(Name = "save_document", Destructive = true),
@@ -320,6 +490,56 @@ public sealed partial class ReunionMcpTools(
         {
             throw new McpException(ex.Message);
         }
+    }
+
+    /// <summary>The links from and to the item, those from it first.</summary>
+    private async Task<IReadOnlyList<ReferenceSnapshot>> LinksAsync(Guid itemId, DateTime? at, CancellationToken ct) =>
+        [.. await references.GetOutgoingAsync(itemId, at, ct), .. await references.GetIncomingAsync(itemId, at, ct)];
+
+    /// <summary>Refused unless the link is a live one of this item, the one whose universe was checked.</summary>
+    private async Task RequireLinkAsync(Guid itemId, Guid linkId, CancellationToken ct)
+    {
+        if (!(await LinksAsync(itemId, null, ct)).Any(l => l.Id == linkId))
+        {
+            throw new McpException("That isn't a current link of this item. List them again (list_links).");
+        }
+    }
+
+    private async Task<AgentLink> LinkAsync(ReferenceSnapshot link, DateTime? at, CancellationToken ct)
+    {
+        var source = await snapshots.GetNodeAsync(link.SourceNodeId, at, ct);
+        var target = await snapshots.GetNodeAsync(link.TargetNodeId, at, ct);
+        return new AgentLink(
+            link.Id, link.ReferenceTypeId, link.SourceNodeId, source?.Name ?? "", link.TargetNodeId, target?.Name ?? "", link.Start, link.End);
+    }
+
+    private static NodePosition ParsePosition(bool? first, Guid? before, Guid? after)
+    {
+        if ((first == true ? 1 : 0) + (before is null ? 0 : 1) + (after is null ? 0 : 1) > 1)
+        {
+            throw new McpException(PositionDescription);
+        }
+
+        return first == true ? NodePosition.First
+            : before is { } b ? NodePosition.Before(b)
+            : after is { } a ? NodePosition.After(a)
+            : NodePosition.Last;
+    }
+
+    private static Tag ParseTag(Tag current, AgentTagChange change)
+    {
+        var shape = current.Shape;
+        // A number would parse too, and could name no shape at all.
+        if (change.Shape is { } name && (!Enum.TryParse(name, ignoreCase: true, out shape) || !Enum.IsDefined(shape) || char.IsAsciiDigit(name.TrimStart()[0])))
+        {
+            throw new McpException($"The shape is one of: {string.Join(", ", Enum.GetNames<TagShape>())}.");
+        }
+
+        static int Slot(int? slot, int kept) => (slot ?? kept) is >= 0 and < Tag.SlotCount and var s
+            ? s
+            : throw new McpException($"A tag color is a palette slot, 0 to {Tag.SlotCount - 1}.");
+
+        return new Tag(shape, Slot(change.Fill, current.Fill), Slot(change.Stroke, current.Stroke), Slot(change.Background, current.Background));
     }
 
     private Task<int> MaxItemsAsync(CancellationToken ct = default) => serverSettings.GetNumberAsync(ServerSettingKeys.AgentMaxItems, ct);

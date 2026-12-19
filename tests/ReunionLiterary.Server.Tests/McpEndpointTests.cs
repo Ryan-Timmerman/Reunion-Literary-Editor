@@ -23,7 +23,7 @@ namespace ReunionLiterary.Server.Tests;
 /// The MCP endpoint end to end (W-14): a test server with the real token scheme, tools and data services under row-level security, called
 /// through the SDK's own MCP client as an agent would.
 /// </summary>
-public sealed class McpEndpointTests(PostgresServer server) : IAsyncLifetime
+public sealed partial class McpEndpointTests(PostgresServer server) : IAsyncLifetime
 {
     private const string Password = "correct horse battery";
 
@@ -148,8 +148,9 @@ public sealed class McpEndpointTests(PostgresServer server) : IAsyncLifetime
         await using var client = await ConnectAsync(await NewTokenAsync());
         var names = (await client.ListToolsAsync()).Select(t => t.Name).Order().ToList();
         Assert.Equal(
-            ["create_item", "delete_item", "edit_item", "get_history", "get_item", "get_structure", "get_tree", "list_universes", "move_item",
-             "read_document", "restore_document_version", "save_document", "search", "undelete_item"],
+            ["add_link", "create_item", "delete_item", "edit_item", "edit_link_period", "get_history", "get_item", "get_structure", "get_tree",
+             "label_version", "list_deleted", "list_links", "list_universes", "move_item", "read_document", "remove_link", "remove_version_label",
+             "restore_document_version", "save_document", "search", "undelete_item"],
             names);
     }
 

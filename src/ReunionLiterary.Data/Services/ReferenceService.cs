@@ -109,12 +109,7 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
 
         var now = WriteTime(current.ValidFrom);
         var userId = UserId;
-        var closed = await db.NodeReferences.Where(r => r.Id == referenceId && r.ValidTo == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ValidTo, now).SetProperty(r => r.EndedBy, userId), ct).ConfigureAwait(false);
-        if (closed != 1)
-        {
-            throw Conflict();
-        }
+        await EndAsync(db, referenceId, now, ct).ConfigureAwait(false);
 
         var next = new NodeReference
         {
@@ -189,10 +184,17 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
         var reference = await db.NodeReferences.AsNoTracking().SingleOrDefaultAsync(r => r.Id == referenceId, ct).ConfigureAwait(false)
             ?? throw NotFound("reference", referenceId);
         await EnsureAsync(reference.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
-        var now = WriteTime(reference.ValidFrom);
+        await EndAsync(db, referenceId, WriteTime(reference.ValidFrom), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Closes a live link, recording who did (and which agent for them, W-14.6).</summary>
+    private async Task EndAsync(ReunionDbContext db, Guid referenceId, DateTime now, CancellationToken ct)
+    {
         var userId = UserId;
+        var agent = Deps.User.AgentTokenId;
         var closed = await db.NodeReferences.Where(r => r.Id == referenceId && r.ValidTo == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ValidTo, now).SetProperty(r => r.EndedBy, userId), ct).ConfigureAwait(false);
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ValidTo, now).SetProperty(r => r.EndedBy, userId).SetProperty(r => r.EndedByAgentTokenId, agent), ct)
+            .ConfigureAwait(false);
         if (closed != 1)
         {
             throw Conflict();
@@ -233,5 +235,5 @@ public sealed class ReferenceService(DataServiceDependencies deps) : DataService
 
     private ReferenceSnapshot ToSnapshot(NodeReference r) =>
         new(r.Id, r.SourceNodeId, r.TargetNodeId, r.ReferenceTypeId, r.ValidFrom, r.ValidTo, r.CreatedBy, r.EndedBy,
-            UnprotectDate(r.UniverseId, r.StartText), UnprotectDate(r.UniverseId, r.EndText));
+            UnprotectDate(r.UniverseId, r.StartText), UnprotectDate(r.UniverseId, r.EndText), r.AgentTokenId);
 }

@@ -73,7 +73,7 @@ else
                                 @(_names.GetValueOrDefault(revision.EditedBy) ?? "Someone")
                                 <AgentBadge TokenId="revision.AgentTokenId" Names="_agentNames" />
                             </td>
-                            <td class="rl-version">@label</td>
+                            <td class="rl-version">@label <AgentBadge TokenId="_labelAgents.GetValueOrDefault(revision.RevisionId)" Names="_agentNames" /></td>
                             <td>
                                 @if (_changes.TryGetValue(revision.RevisionId, out var change))
                                 {
@@ -150,6 +150,7 @@ else
     private HistoryRestore? _restore;
     private IReadOnlyList<DocumentRevisionInfo> _revisions = [];
     private IReadOnlyDictionary<Guid, string> _labels = new Dictionary<Guid, string>();
+    private IReadOnlyDictionary<Guid, Guid?> _labelAgents = new Dictionary<Guid, Guid?>();
     private IReadOnlyDictionary<Guid, string> _names = new Dictionary<Guid, string>();
     private IReadOnlyDictionary<Guid, string> _agentNames = new Dictionary<Guid, string>();
     private readonly Dictionary<Guid, RevisionDiff> _changes = [];
@@ -232,9 +233,17 @@ else
     private async Task ReloadListAsync()
     {
         _revisions = await Documents.GetRevisionsAsync(NodeId);
-        _labels = (await Documents.GetLabelsAsync(NodeId)).ToDictionary(l => l.DocumentRevisionId, l => l.Text);
         _names = await Users.GetDisplayNamesAsync(_revisions.Select(r => r.EditedBy));
-        _agentNames = await AgentBadge.LoadNamesAsync(Agents, UniverseId, _revisions.Select(r => r.AgentTokenId));
+        await ReloadLabelsAsync();
+    }
+
+    /// <summary>The labels, and the names of the agents that made them or saved a version.</summary>
+    private async Task ReloadLabelsAsync()
+    {
+        var labels = await Documents.GetLabelsAsync(NodeId);
+        _labels = labels.ToDictionary(l => l.DocumentRevisionId, l => l.Text);
+        _labelAgents = labels.ToDictionary(l => l.DocumentRevisionId, l => l.AgentTokenId);
+        _agentNames = await AgentBadge.LoadNamesAsync(Agents, UniverseId, _revisions.Select(r => r.AgentTokenId).Concat(_labelAgents.Values));
     }
 
     /// <summary>Selects a revision: its text and its change from the one before (F-47.4).</summary>
@@ -359,7 +368,7 @@ else
 
         var revisionId = _selected.RevisionId;
         _notice = await Writes.RunAsync(() => text.Length == 0 ? Documents.RemoveLabelAsync(revisionId) : Documents.LabelAsync(revisionId, text));
-        _labels = (await Documents.GetLabelsAsync(NodeId)).ToDictionary(l => l.DocumentRevisionId, l => l.Text);
+        await ReloadLabelsAsync();
         _labelText = _labels.GetValueOrDefault(revisionId) ?? "";
     }
 

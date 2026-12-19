@@ -60,7 +60,8 @@ public class PostgresReunionDbContext(DbContextOptions<PostgresReunionDbContext>
     /// <summary>Purges agent revisions in the <c>reunion_purge_agent_revisions</c> function, which checks the caller owns the universe (W-14.7).</summary>
     protected override async Task<AgentPurgeCounts> PurgeAgentRevisionsAsync(Guid universeId, DateTime since, CancellationToken ct) =>
         (await Database.SqlQuery<AgentPurgeCounts>($"""
-            SELECT out_node_revisions AS "NodeRevisions", out_document_revisions AS "DocumentRevisions", out_nodes AS "Nodes", out_skipped AS "Skipped"
+            SELECT out_node_revisions AS "NodeRevisions", out_document_revisions AS "DocumentRevisions", out_nodes AS "Nodes", out_skipped AS "Skipped",
+                   out_links AS "Links", out_labels AS "Labels"
             FROM reunion_purge_agent_revisions({universeId}, {since})
             """).ToListAsync(ct).ConfigureAwait(false)).Single();
 

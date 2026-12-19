@@ -14,9 +14,18 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
     /// (A.4 "Create node"), with its empty document if the type has one, and any auto-created
     /// children (e.g. a Scene's Story Text).
     /// </summary>
+    public Task<NodeSnapshot> CreateAsync(
+        Guid parentNodeId, Guid nodeTypeId, string? name = null, NodePosition position = default, CancellationToken ct = default) =>
+        CreateAsync(parentNodeId, nodeTypeId, name, position, new NodeDetails(), ct);
+
+    /// <summary>
+    /// As the other <see cref="CreateAsync(Guid, Guid, string?, NodePosition, CancellationToken)"/>, with a description and dates, all in
+    /// one write: dates the type doesn't allow are refused before anything is created.
+    /// </summary>
     public async Task<NodeSnapshot> CreateAsync(
-        Guid parentNodeId, Guid nodeTypeId, string? name = null, NodePosition position = default, CancellationToken ct = default)
+        Guid parentNodeId, Guid nodeTypeId, string? name, NodePosition position, NodeDetails details, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(details);
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         var parent = await FindNodeAsync(db, parentNodeId, ct).ConfigureAwait(false);
         await EnsureAsync(parent.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
@@ -38,6 +47,13 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         }
 
         var rule = rules.RequireRule(parent.NodeTypeId, type.Id);
+        var startText = details.Start.Trim();
+        var endText = details.End.Trim();
+        if (startText.Length > 0 || endText.Length > 0)
+        {
+            CheckPeriod(type, startText, endText);
+        }
+
         var siblings = await TreeQuery.LiveChildrenAsync(db, parentNodeId, ct).ConfigureAwait(false);
         EnsureRoomFor(rule, type, siblings);
 
@@ -45,7 +61,9 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         var rekeyed = await LoadRekeyedAsync(db, placement, ct).ConfigureAwait(false);
         var now = WriteTime(rekeyed.Select(r => r.ValidFrom));
         await RekeyAsync(db, rekeyed, placement, now, ct).ConfigureAwait(false);
-        var revision = AddNodeTree(db, rules, parent.UniverseId, parentNodeId, type, name ?? type.DefaultNewName, placement.Sort, now);
+        var revision = AddNodeTree(db, rules, parent.UniverseId, parentNodeId, type, name ?? type.DefaultNewName, placement.Sort, now, details.Description);
+        revision.StartText = ProtectDate(parent.UniverseId, startText);
+        revision.EndText = ProtectDate(parent.UniverseId, endText);
         await SaveAsync(db, ct).ConfigureAwait(false);
         await FlushSearchAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -131,24 +149,33 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         }
 
         var type = await db.NodeTypes.AsNoTracking().SingleAsync(t => t.Id == node.NodeTypeId, ct).ConfigureAwait(false);
+        // A single date names no end; a hidden one left from when the type had periods stays as it is, and isn't checked.
+        CheckPeriod(type, start, type.DateMode == NodeDateMode.Point && edit.End is null ? "" : end);
+        return (start, end);
+    }
+
+    /// <summary>Refuses dates a node of <paramref name="type"/> can't carry (see <see cref="CheckDatesAsync"/>).</summary>
+    private static void CheckPeriod(NodeType type, string start, string end)
+    {
         if (type.DateMode == NodeDateMode.None)
         {
             throw new DataException(DataErrorCode.Invalid, $"{type.PluralName} don't have dates.");
         }
 
-        // A single date names no end; a hidden one left from when the type had periods stays as it is, and isn't checked.
-        var checkedEnd = type.DateMode == NodeDateMode.Point && edit.End is null ? "" : end;
-        if (!PartialDate.IsValid(start) || !PartialDate.IsValid(checkedEnd))
+        if (!PartialDate.IsValid(start) || !PartialDate.IsValid(end))
         {
             throw new DataException(DataErrorCode.Invalid, "Dates are written as a year (1955), a month (1955-06) or a day (1955-06-12), with an optional time.");
         }
 
-        if (checkedEnd.Length > 0 && (type.DateMode == NodeDateMode.Point || start.Length == 0))
+        if (end.Length > 0 && (type.DateMode == NodeDateMode.Point || start.Length == 0))
         {
             throw new DataException(DataErrorCode.Invalid, type.DateMode == NodeDateMode.Point ? $"A {type.Name} has one date, no end." : "A period needs a start before it has an end.");
         }
 
-        return PartialDate.IsAfter(start, checkedEnd) ? throw new DataException(DataErrorCode.Invalid, "A period can't start after it ends.") : (start, end);
+        if (PartialDate.IsAfter(start, end))
+        {
+            throw new DataException(DataErrorCode.Invalid, "A period can't start after it ends.");
+        }
     }
 
     /// <summary>
@@ -427,10 +454,11 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         }
 
         var userId = UserId;
+        var agent = Deps.User.AgentTokenId;
         await IdChunks.WriteAsync(references.Select(r => r.Id), chunk =>
             db.NodeReferences
                 .Where(r => chunk.Contains(r.Id) && r.ValidTo == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.ValidTo, now).SetProperty(r => r.EndedBy, userId), ct)).ConfigureAwait(false);
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.ValidTo, now).SetProperty(r => r.EndedBy, userId).SetProperty(r => r.EndedByAgentTokenId, agent), ct)).ConfigureAwait(false);
         await SaveAsync(db, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }

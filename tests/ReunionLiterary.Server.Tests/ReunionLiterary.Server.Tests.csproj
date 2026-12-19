@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ReunionLiterary.Server\ReunionLiterary.Server.csproj" />
+    <!-- The load test tool, run here against a real agent endpoint. -->
+    <ProjectReference Include="..\..\src\ReunionLiterary.LoadTest\ReunionLiterary.LoadTest.csproj" />
     <ProjectReference Include="..\..\src\ReunionLiterary.Data.Sqlite\ReunionLiterary.Data.Sqlite.csproj" />
     <!-- Panels that only a server with accounts shows (agents), rendered against PostgreSQL. -->
     <ProjectReference Include="..\..\src\ReunionLiterary.UI\ReunionLiterary.UI.csproj" />

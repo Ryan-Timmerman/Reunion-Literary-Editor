@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NpgsqlTypes;
 
@@ -7,7 +7,7 @@ using NpgsqlTypes;
 namespace ReunionLiterary.Data.Postgres.Migrations;
 
 /// <inheritdoc />
-public partial class _20261216001654_Initial : Migration
+public partial class _20261219132733_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -24,6 +24,64 @@ public partial class _20261216001654_Initial : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_Users", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "AgentPurges",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                UniverseId = table.Column<Guid>(type: "uuid", nullable: false),
+                Since = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                PurgedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                PurgedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                NodeRevisionCount = table.Column<int>(type: "integer", nullable: false),
+                DocumentRevisionCount = table.Column<int>(type: "integer", nullable: false),
+                NodeCount = table.Column<int>(type: "integer", nullable: false),
+                SkippedCount = table.Column<int>(type: "integer", nullable: false),
+                LinkCount = table.Column<int>(type: "integer", nullable: false),
+                LabelCount = table.Column<int>(type: "integer", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_AgentPurges", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_AgentPurges_Users_PurgedBy",
+                    column: x => x.PurgedBy,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "AgentTokens",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                Name = table.Column<string>(type: "text", nullable: false),
+                TokenHash = table.Column<string>(type: "text", nullable: false),
+                RoleCap = table.Column<int>(type: "integer", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                ExpiresAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                RevokedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                RevokedBy = table.Column<Guid>(type: "uuid", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_AgentTokens", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_AgentTokens_Users_RevokedBy",
+                    column: x => x.RevokedBy,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_AgentTokens_Users_UserId",
+                    column: x => x.UserId,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
             });
 
         migrationBuilder.CreateTable(
@@ -351,6 +409,34 @@ public partial class _20261216001654_Initial : Migration
             });
 
         migrationBuilder.CreateTable(
+            name: "UniverseAgentAccess",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                UniverseId = table.Column<Guid>(type: "uuid", nullable: false),
+                State = table.Column<int>(type: "integer", nullable: false),
+                ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                EditedBy = table.Column<Guid>(type: "uuid", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_UniverseAgentAccess", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_UniverseAgentAccess_Universes_UniverseId",
+                    column: x => x.UniverseId,
+                    principalTable: "Universes",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_UniverseAgentAccess_Users_EditedBy",
+                    column: x => x.EditedBy,
+                    principalTable: "Users",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
             name: "UniverseGrants",
             columns: table => new
             {
@@ -613,6 +699,8 @@ public partial class _20261216001654_Initial : Migration
                 ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                 ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                 EditedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                AgentTokenId = table.Column<Guid>(type: "uuid", nullable: true),
+                IsAgentUndo = table.Column<bool>(type: "boolean", nullable: false),
                 SearchVector = table.Column<NpgsqlTsVector>(type: "tsvector", nullable: true)
             },
             constraints: table =>
@@ -653,7 +741,11 @@ public partial class _20261216001654_Initial : Migration
                 ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                 ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                 CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
-                EndedBy = table.Column<Guid>(type: "uuid", nullable: true)
+                EndedBy = table.Column<Guid>(type: "uuid", nullable: true),
+                AgentTokenId = table.Column<Guid>(type: "uuid", nullable: true),
+                IsAgentUndo = table.Column<bool>(type: "boolean", nullable: false),
+                EndedByAgentTokenId = table.Column<Guid>(type: "uuid", nullable: true),
+                IsEndedByAgentUndo = table.Column<bool>(type: "boolean", nullable: false)
             },
             constraints: table =>
             {
@@ -717,6 +809,8 @@ public partial class _20261216001654_Initial : Migration
                 ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                 ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                 EditedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                AgentTokenId = table.Column<Guid>(type: "uuid", nullable: true),
+                IsAgentUndo = table.Column<bool>(type: "boolean", nullable: false),
                 SearchVector = table.Column<NpgsqlTsVector>(type: "tsvector", nullable: true)
             },
             constraints: table =>
@@ -800,7 +894,11 @@ public partial class _20261216001654_Initial : Migration
                 Text = table.Column<string>(type: "text", nullable: false),
                 ValidFrom = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                 ValidTo = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                EditedBy = table.Column<Guid>(type: "uuid", nullable: false)
+                EditedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                AgentTokenId = table.Column<Guid>(type: "uuid", nullable: true),
+                IsAgentUndo = table.Column<bool>(type: "boolean", nullable: false),
+                EndedByAgentTokenId = table.Column<Guid>(type: "uuid", nullable: true),
+                IsEndedByAgentUndo = table.Column<bool>(type: "boolean", nullable: false)
             },
             constraints: table =>
             {
@@ -824,6 +922,32 @@ public partial class _20261216001654_Initial : Migration
                     principalColumn: "Id",
                     onDelete: ReferentialAction.Restrict);
             });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_AgentPurges_PurgedBy",
+            table: "AgentPurges",
+            column: "PurgedBy");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_AgentPurges_UniverseId",
+            table: "AgentPurges",
+            column: "UniverseId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_AgentTokens_RevokedBy",
+            table: "AgentTokens",
+            column: "RevokedBy");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_AgentTokens_TokenHash",
+            table: "AgentTokens",
+            column: "TokenHash",
+            unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_AgentTokens_UserId",
+            table: "AgentTokens",
+            column: "UserId");
 
         migrationBuilder.CreateIndex(
             name: "IX_DocumentAutoSaves_NodeId_UserId",
@@ -850,6 +974,12 @@ public partial class _20261216001654_Initial : Migration
             name: "IX_DocumentAutoSaves_UserId",
             table: "DocumentAutoSaves",
             column: "UserId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_DocumentRevisions_Agent",
+            table: "DocumentRevisions",
+            columns: new[] { "UniverseId", "AgentTokenId", "ValidFrom" },
+            filter: "\"AgentTokenId\" IS NOT NULL");
 
         migrationBuilder.CreateIndex(
             name: "IX_DocumentRevisions_EditedBy",
@@ -1002,6 +1132,12 @@ public partial class _20261216001654_Initial : Migration
             columns: new[] { "UniverseId", "ValidTo" });
 
         migrationBuilder.CreateIndex(
+            name: "IX_NodeRevisions_Agent",
+            table: "NodeRevisions",
+            columns: new[] { "UniverseId", "AgentTokenId", "ValidFrom" },
+            filter: "\"AgentTokenId\" IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
             name: "IX_NodeRevisions_EditedBy",
             table: "NodeRevisions",
             column: "EditedBy");
@@ -1151,6 +1287,23 @@ public partial class _20261216001654_Initial : Migration
             column: "UniverseId");
 
         migrationBuilder.CreateIndex(
+            name: "IX_UniverseAgentAccess_Current",
+            table: "UniverseAgentAccess",
+            column: "UniverseId",
+            unique: true,
+            filter: "\"ValidTo\" IS NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseAgentAccess_EditedBy",
+            table: "UniverseAgentAccess",
+            column: "EditedBy");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_UniverseAgentAccess_State_ValidTo",
+            table: "UniverseAgentAccess",
+            columns: new[] { "State", "ValidTo" });
+
+        migrationBuilder.CreateIndex(
             name: "IX_UniverseGrants_Audience_Current",
             table: "UniverseGrants",
             columns: new[] { "UniverseId", "AudienceType", "AudienceId" },
@@ -1256,22 +1409,41 @@ public partial class _20261216001654_Initial : Migration
             columns: new[] { "UserId", "Key" },
             unique: true);
 
-        // Hand-written, run after the tables exist: EF has no model for row-level security, roles or functions. A new migration is
-        // needed for any later change to these, and `dotnet ef migrations add` won't write them (see RowLevelSecuritySql).
+        // Hand-written, run after the tables exist: EF has no model for row-level security, roles or functions, and `dotnet ef migrations add`
+        // won't write them. Keep these calls, in this order, when recreating this migration; a later change to them is a new migration.
         // Row-level security, the recompute of UniverseAccess and the roles (A.11).
         migrationBuilder.Sql(RowLevelSecuritySql.Up());
         // Administrators read every universe's structure, palette and settings, never its content (F-111.1).
         migrationBuilder.Sql(RowLevelSecuritySql.AdminStructureReadUp());
         // The structure editor's counts, readable by an administrator without access to the universe.
         migrationBuilder.Sql(RowLevelSecuritySql.StructureUsageUp());
+        migrationBuilder.Sql(GlobalVisibilitySql.Up());
+        migrationBuilder.Sql(GuestReadOnlySql.Up());
+        // Agent access (W-14), then what later reviews and features changed in it. Each replaces some of what the ones before it made.
+        migrationBuilder.Sql(AgentAccessSql.Up());
+        migrationBuilder.Sql(AgentAccessFixesSql.Up());
+        migrationBuilder.Sql(AgentAccessSql.UnwindFixesUp());
+        migrationBuilder.Sql(AgentLinksSql.Up());
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.Sql(AgentLinksSql.Down());
+        migrationBuilder.Sql(AgentAccessSql.UnwindFixesDown());
+        migrationBuilder.Sql(AgentAccessFixesSql.Down());
+        migrationBuilder.Sql(AgentAccessSql.Down());
+        migrationBuilder.Sql(GuestReadOnlySql.Down());
+        migrationBuilder.Sql(GlobalVisibilitySql.Down());
         migrationBuilder.Sql(RowLevelSecuritySql.StructureUsageDown());
         migrationBuilder.Sql(RowLevelSecuritySql.AdminStructureReadDown());
         migrationBuilder.Sql(RowLevelSecuritySql.Down());
+
+        migrationBuilder.DropTable(
+            name: "AgentPurges");
+
+        migrationBuilder.DropTable(
+            name: "AgentTokens");
 
         migrationBuilder.DropTable(
             name: "DocumentAutoSaves");
@@ -1305,6 +1477,9 @@ public partial class _20261216001654_Initial : Migration
 
         migrationBuilder.DropTable(
             name: "UniverseAccess");
+
+        migrationBuilder.DropTable(
+            name: "UniverseAgentAccess");
 
         migrationBuilder.DropTable(
             name: "UniverseGrants");

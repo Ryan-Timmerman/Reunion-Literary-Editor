@@ -11,6 +11,7 @@
       "src/ReunionLiterary.Server/ReunionLiterary.Server.csproj",
       "src/ReunionLiterary.Importer/ReunionLiterary.Importer.csproj",
       "src/ReunionLiterary.Cli/ReunionLiterary.Cli.csproj",
+      "src/ReunionLiterary.LoadTest/ReunionLiterary.LoadTest.csproj",
       "src/ReunionLiterary.UI/ReunionLiterary.UI.csproj",
       "src/ReunionLiterary.Host.Web/ReunionLiterary.Host.Web.csproj",
       "src/ReunionLiterary.Host.Linux/ReunionLiterary.Host.Linux.csproj",

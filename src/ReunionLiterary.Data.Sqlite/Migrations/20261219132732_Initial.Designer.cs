@@ -4,54 +4,49 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
-using NpgsqlTypes;
-using ReunionLiterary.Data.Postgres;
+using ReunionLiterary.Data.Sqlite;
 
 #nullable disable
 
-namespace ReunionLiterary.Data.Postgres.Migrations;
+namespace ReunionLiterary.Data.Sqlite.Migrations;
 
-[DbContext(typeof(PostgresReunionDbContext))]
-[Migration("20261216010344_GlobalVisibility")]
-partial class _20261216010344_GlobalVisibility
+[DbContext(typeof(SqliteReunionDbContext))]
+[Migration("20261219132732_Initial")]
+partial class _20261219132732_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
-        modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.1")
-            .HasAnnotation("Relational:MaxIdentifierLength", 63);
-
-        NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+        modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
 
         modelBuilder.Entity("ReunionLiterary.Data.Entities.DocumentAutoSave", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("BaseDocumentRevisionId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ContentHtml")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("NodeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("SavedAt")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("SavedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UserId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("WordCount")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -72,36 +67,40 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.DocumentRevision", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ContentHtml")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("EditedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("NodeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("PlainText")
                     .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<NpgsqlTsVector>("SearchVector")
-                    .HasColumnType("tsvector");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("ValidFrom")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidFrom")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime?>("ValidTo")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidTo")
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("WordCount")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -112,16 +111,15 @@ partial class _20261216010344_GlobalVisibility
                     .HasDatabaseName("IX_DocumentRevisions_NodeId_Current")
                     .HasFilter("\"ValidTo\" IS NULL");
 
-                var index = b.HasIndex("SearchVector")
-                    .HasDatabaseName("IX_DocumentRevisions_SearchVector");
-
-                NpgsqlIndexBuilderExtensions.HasMethod(index, "gin");
-
                 b.HasIndex("NodeId", "ValidFrom");
 
                 b.HasIndex("UniverseId", "NodeId");
 
                 b.HasIndex("UniverseId", "ValidTo");
+
+                b.HasIndex("UniverseId", "AgentTokenId", "ValidFrom")
+                    .HasDatabaseName("IX_DocumentRevisions_Agent")
+                    .HasFilter("\"AgentTokenId\" IS NOT NULL");
 
                 b.ToTable("DocumentRevisions");
             });
@@ -129,26 +127,39 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.DocumentVersionTag", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("DocumentRevisionId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("EditedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("EndedByAgentTokenId")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsEndedByAgentUndo")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Text")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("ValidFrom")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidFrom")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime?>("ValidTo")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidTo")
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -166,136 +177,23 @@ partial class _20261216010344_GlobalVisibility
                 b.ToTable("DocumentVersionTags");
             });
 
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.Group", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("CreatedBy")
-                    .HasColumnType("uuid");
-
-                b.Property<string>("Description")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.HasKey("Id");
-
-                b.HasIndex("CreatedBy");
-
-                b.HasIndex("Name")
-                    .IsUnique();
-
-                b.ToTable("Groups");
-            });
-
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.GroupMembership", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("EditedBy")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("GroupId")
-                    .HasColumnType("uuid");
-
-                b.Property<int>("Role")
-                    .HasColumnType("integer");
-
-                b.Property<Guid>("UserId")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("ValidFrom")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTime?>("ValidTo")
-                    .HasColumnType("timestamp with time zone");
-
-                b.HasKey("Id");
-
-                b.HasIndex("EditedBy");
-
-                b.HasIndex("UserId");
-
-                b.HasIndex("GroupId", "UserId")
-                    .IsUnique()
-                    .HasDatabaseName("IX_GroupMemberships_GroupId_UserId_Current")
-                    .HasFilter("\"ValidTo\" IS NULL");
-
-                b.ToTable("GroupMemberships");
-            });
-
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.Invite", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("CreatedBy")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("ExpiresAt")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("GroupAssignments")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<int>("Kind")
-                    .HasColumnType("integer");
-
-                b.Property<Guid?>("TargetUserId")
-                    .HasColumnType("uuid");
-
-                b.Property<string>("TokenHash")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<DateTime?>("UsedAt")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid?>("UsedBy")
-                    .HasColumnType("uuid");
-
-                b.HasKey("Id");
-
-                b.HasIndex("CreatedBy");
-
-                b.HasIndex("TargetUserId");
-
-                b.HasIndex("TokenHash")
-                    .IsUnique();
-
-                b.HasIndex("UsedBy");
-
-                b.ToTable("Invites");
-            });
-
         modelBuilder.Entity("ReunionLiterary.Data.Entities.Node", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("CreatedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("NodeTypeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -309,39 +207,52 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.NodeReference", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("CreatedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("EndText")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("EndedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("EndedByAgentTokenId")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsEndedByAgentUndo")
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("ReferenceTypeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("SourceNodeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("StartText")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("TargetNodeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("ValidFrom")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidFrom")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime?>("ValidTo")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidTo")
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -371,64 +282,67 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.NodeRevision", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Description")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("EditedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("EndText")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsDeleted")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("NodeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("ParentNodeId")
-                    .HasColumnType("uuid");
-
-                b.Property<NpgsqlTsVector>("SearchVector")
-                    .HasColumnType("tsvector");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Sort")
                     .IsRequired()
-                    .HasColumnType("text")
-                    .UseCollation("C");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("StartText")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("TagBackground")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagFill")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagShape")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagStroke")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("ValidFrom")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidFrom")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime?>("ValidTo")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidTo")
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -438,11 +352,6 @@ partial class _20261216010344_GlobalVisibility
                     .IsUnique()
                     .HasDatabaseName("IX_NodeRevisions_NodeId_Current")
                     .HasFilter("\"ValidTo\" IS NULL");
-
-                var index = b.HasIndex("SearchVector")
-                    .HasDatabaseName("IX_NodeRevisions_SearchVector");
-
-                NpgsqlIndexBuilderExtensions.HasMethod(index, "gin");
 
                 b.HasIndex("NodeId", "ValidFrom");
 
@@ -454,75 +363,79 @@ partial class _20261216010344_GlobalVisibility
 
                 b.HasIndex("UniverseId", "ValidTo");
 
+                b.HasIndex("UniverseId", "AgentTokenId", "ValidFrom")
+                    .HasDatabaseName("IX_NodeRevisions_Agent")
+                    .HasFilter("\"AgentTokenId\" IS NOT NULL");
+
                 b.ToTable("NodeRevisions");
             });
 
         modelBuilder.Entity("ReunionLiterary.Data.Entities.NodeType", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ColorHex")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("DateMode")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("DefaultNewName")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("DefaultTagBackground")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("DefaultTagFill")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("DefaultTagShape")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("DefaultTagStroke")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("HasDocument")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Icon")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsArchived")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsSystem")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Key")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("ManuscriptRole")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("PluralName")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("SortOrder")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("SystemKey")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("ViewId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -543,43 +456,43 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.NodeTypeChildRule", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("AutoCreate")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ChildDisplay")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("ChildNodeTypeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("ChildrenOrdering")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("ColorHex")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("CreateLabel")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Icon")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsArchived")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("MaxChildren")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MinChildren")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("ParentNodeTypeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -596,44 +509,44 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.ReferenceType", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ColorHex")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ForwardLabel")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Icon")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsArchived")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsDirectional")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsTimed")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Key")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ReverseLabel")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("SystemKey")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -650,22 +563,22 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.ReferenceTypeRule", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsArchived")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("ReferenceTypeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("SourceNodeTypeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("TargetNodeTypeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -678,66 +591,33 @@ partial class _20261216010344_GlobalVisibility
                 b.ToTable("ReferenceTypeRules");
             });
 
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.ServerSetting", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("EditedBy")
-                    .HasColumnType("uuid");
-
-                b.Property<string>("Key")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<DateTime>("ValidFrom")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTime?>("ValidTo")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("Value")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.HasKey("Id");
-
-                b.HasIndex("EditedBy");
-
-                b.HasIndex("Key")
-                    .IsUnique()
-                    .HasDatabaseName("IX_ServerSettings_Key_Current")
-                    .HasFilter("\"ValidTo\" IS NULL");
-
-                b.ToTable("ServerSettings");
-            });
-
         modelBuilder.Entity("ReunionLiterary.Data.Entities.TagPaletteEntry", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ColorHex")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("EditedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Label")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("Slot")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("ValidFrom")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidFrom")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime?>("ValidTo")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidTo")
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -754,40 +634,41 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.Universe", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("AdminLabel")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime?>("ArchivedAt")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ArchivedAt")
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("ArchivedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("CreatedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("CreatedFromTemplateId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("CreatedFromUniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("OwnerUserId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("RootNodeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("SearchIndexVersion")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("StructureVersion")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -803,132 +684,31 @@ partial class _20261216010344_GlobalVisibility
                 b.ToTable("Universes");
             });
 
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseAccessRow", b =>
-            {
-                b.Property<Guid>("UserId")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
-
-                b.Property<int>("Role")
-                    .HasColumnType("integer");
-
-                b.HasKey("UserId", "UniverseId");
-
-                b.HasIndex("UniverseId");
-
-                b.ToTable("UniverseAccess");
-            });
-
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseGrant", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid?>("AudienceId")
-                    .HasColumnType("uuid");
-
-                b.Property<int>("AudienceType")
-                    .HasColumnType("integer");
-
-                b.Property<Guid>("EditedBy")
-                    .HasColumnType("uuid");
-
-                b.Property<bool>("IsAdminSelfGrant")
-                    .HasColumnType("boolean");
-
-                b.Property<int>("Role")
-                    .HasColumnType("integer");
-
-                b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("ValidFrom")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTime?>("ValidTo")
-                    .HasColumnType("timestamp with time zone");
-
-                b.HasKey("Id");
-
-                b.HasIndex("EditedBy");
-
-                b.HasIndex("UniverseId", "AudienceType")
-                    .IsUnique()
-                    .HasDatabaseName("IX_UniverseGrants_Everyone_Current")
-                    .HasFilter("\"ValidTo\" IS NULL AND \"AudienceId\" IS NULL");
-
-                b.HasIndex("AudienceType", "AudienceId", "ValidTo");
-
-                b.HasIndex("UniverseId", "AudienceType", "AudienceId")
-                    .IsUnique()
-                    .HasDatabaseName("IX_UniverseGrants_Audience_Current")
-                    .HasFilter("\"ValidTo\" IS NULL AND \"AudienceId\" IS NOT NULL");
-
-                b.ToTable("UniverseGrants");
-            });
-
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseOwnerChange", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("ChangedAt")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("ChangedBy")
-                    .HasColumnType("uuid");
-
-                b.Property<bool>("IsAdminSelfGrant")
-                    .HasColumnType("boolean");
-
-                b.Property<Guid>("NewOwnerId")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("PreviousOwnerId")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
-
-                b.HasKey("Id");
-
-                b.HasIndex("ChangedBy");
-
-                b.HasIndex("NewOwnerId");
-
-                b.HasIndex("PreviousOwnerId");
-
-                b.HasIndex("UniverseId");
-
-                b.ToTable("UniverseOwnerChanges");
-            });
-
         modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseSetting", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("EditedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Key")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("ValidFrom")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidFrom")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime?>("ValidTo")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("ValidTo")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Value")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -945,43 +725,45 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseTemplate", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("CreatedBy")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Definition")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("DefinitionVersion")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Description")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsArchived")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsBuiltIn")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Key")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("SourceUniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("UpdatedAt")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("UpdatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -997,33 +779,33 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseView", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("FilterReferenceTypeId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Icon")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsArchived")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Key")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("Kind")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("SortOrder")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("UniverseId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1038,17 +820,15 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.User", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("DisplayName")
                     .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<DateTime?>("RetiredAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1058,21 +838,22 @@ partial class _20261216010344_GlobalVisibility
         modelBuilder.Entity("ReunionLiterary.Data.Entities.UserPreference", b =>
             {
                 b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Key")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
-                b.Property<DateTime>("UpdatedAt")
-                    .HasColumnType("timestamp with time zone");
+                b.Property<string>("UpdatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("UserId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Value")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1153,55 +934,6 @@ partial class _20261216010344_GlobalVisibility
                     .HasPrincipalKey("UniverseId", "Id")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
-            });
-
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.Group", b =>
-            {
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("CreatedBy")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.GroupMembership", b =>
-            {
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("EditedBy")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("ReunionLiterary.Data.Entities.Group", null)
-                    .WithMany()
-                    .HasForeignKey("GroupId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("UserId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.Invite", b =>
-            {
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("CreatedBy")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("TargetUserId")
-                    .OnDelete(DeleteBehavior.Restrict);
-
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("UsedBy")
-                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("ReunionLiterary.Data.Entities.Node", b =>
@@ -1370,15 +1102,6 @@ partial class _20261216010344_GlobalVisibility
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.ServerSetting", b =>
-            {
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("EditedBy")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("ReunionLiterary.Data.Entities.TagPaletteEntry", b =>
             {
                 b.HasOne("ReunionLiterary.Data.Entities.User", null)
@@ -1410,57 +1133,6 @@ partial class _20261216010344_GlobalVisibility
                 b.HasOne("ReunionLiterary.Data.Entities.User", null)
                     .WithMany()
                     .HasForeignKey("OwnerUserId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseAccessRow", b =>
-            {
-                b.HasOne("ReunionLiterary.Data.Entities.Universe", null)
-                    .WithMany()
-                    .HasForeignKey("UniverseId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("UserId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseGrant", b =>
-            {
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("EditedBy")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("ReunionLiterary.Data.Entities.Universe", null)
-                    .WithMany()
-                    .HasForeignKey("UniverseId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("ReunionLiterary.Data.Entities.UniverseOwnerChange", b =>
-            {
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("ChangedBy")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("NewOwnerId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("ReunionLiterary.Data.Entities.User", null)
-                    .WithMany()
-                    .HasForeignKey("PreviousOwnerId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

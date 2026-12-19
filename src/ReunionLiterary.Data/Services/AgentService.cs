@@ -30,7 +30,7 @@ public sealed record AgentAccessEntry(Guid UniverseId, string? AdminLabel, Guid 
 public sealed record AgentAccessChange(AgentAccessState State, DateTime At, Guid By, string ByName);
 
 /// <summary>How much an agent token changed in a universe (W-14.6, the audit view).</summary>
-public sealed record AgentActivity(Guid TokenId, string TokenName, Guid UserId, int NodeRevisions, int DocumentRevisions, DateTime LastAt);
+public sealed record AgentActivity(Guid TokenId, string TokenName, Guid UserId, int NodeRevisions, int DocumentRevisions, DateTime LastAt, int LinkChanges = 0, int LabelChanges = 0);
 
 /// <summary>
 /// Agent access (W-14): personal access tokens, each universe's request / approval, and what agents did. Server only (the tables are in the
@@ -281,16 +281,36 @@ public sealed class AgentService(DataServiceDependencies deps) : AccessServiceBa
         var documents = await db.DocumentRevisions.AsNoTracking().Where(r => r.UniverseId == universeId && r.AgentTokenId != null)
             .GroupBy(r => r.AgentTokenId!.Value).Select(g => new { g.Key, Count = g.Count(), Last = g.Max(r => r.ValidFrom) })
             .ToListAsync(ct).ConfigureAwait(false);
-        var tokenIds = nodes.Select(n => n.Key).Concat(documents.Select(d => d.Key)).Distinct().ToList();
+        // A link or label counts once for being made and once for being ended: each is one thing the agent did (W-14.6).
+        var rows = new List<(Guid Token, DateTime At)>();
+        rows.AddRange(await ChangesAsync(db.NodeReferences, universeId, ct).ConfigureAwait(false));
+        var linkCount = rows.GroupBy(r => r.Token).ToDictionary(g => g.Key, g => g.Count());
+        var labels = await ChangesAsync(db.DocumentVersionTags, universeId, ct).ConfigureAwait(false);
+        var labelCount = labels.GroupBy(r => r.Token).ToDictionary(g => g.Key, g => g.Count());
+        rows.AddRange(labels);
+        var lastRow = rows.GroupBy(r => r.Token).ToDictionary(g => g.Key, g => g.Max(r => r.At));
+        var tokenIds = nodes.Select(n => n.Key).Concat(documents.Select(d => d.Key)).Concat(lastRow.Keys).Distinct().ToList();
         var tokens = await TokenNamesAsync(db, tokenIds, ct).ConfigureAwait(false);
         return [.. tokenIds.Select(id =>
             {
                 var n = nodes.SingleOrDefault(x => x.Key == id);
                 var d = documents.SingleOrDefault(x => x.Key == id);
                 var (name, user) = tokens.GetValueOrDefault(id, ("(unknown token)", Guid.Empty));
-                var last = new[] { n?.Last, d?.Last }.Max() ?? DateTime.MinValue;
-                return new AgentActivity(id, name, user, n?.Count ?? 0, d?.Count ?? 0, last);
+                var last = new[] { n?.Last, d?.Last, lastRow.TryGetValue(id, out var row) ? row : null }.Max() ?? DateTime.MinValue;
+                return new AgentActivity(id, name, user, n?.Count ?? 0, d?.Count ?? 0, last, linkCount.GetValueOrDefault(id), labelCount.GetValueOrDefault(id));
             }).OrderByDescending(a => a.LastAt)];
+    }
+
+    /// <summary>The token and time of each link or label row an agent started or ended in the universe.</summary>
+    private static async Task<List<(Guid Token, DateTime At)>> ChangesAsync<T>(IQueryable<T> rows, Guid universeId, CancellationToken ct)
+        where T : class, IAgentLifetime
+    {
+        var changed = await rows.AsNoTracking()
+            .Where(r => EF.Property<Guid>(r, "UniverseId") == universeId && (r.AgentTokenId != null || r.EndedByAgentTokenId != null))
+            .Select(r => new { r.AgentTokenId, r.ValidFrom, r.EndedByAgentTokenId, r.ValidTo })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. changed.Where(r => r.AgentTokenId != null).Select(r => (r.AgentTokenId!.Value, r.ValidFrom)),
+            .. changed.Where(r => r.EndedByAgentTokenId != null && r.ValidTo != null).Select(r => (r.EndedByAgentTokenId!.Value, r.ValidTo!.Value))];
     }
 
     /// <summary>
@@ -319,6 +339,14 @@ public sealed class AgentService(DataServiceDependencies deps) : AccessServiceBa
                 seen.UnionWith(await db.DocumentRevisions.AsNoTracking()
                     .Where(r => r.UniverseId == universeId && r.AgentTokenId != null && chunk.Contains(r.AgentTokenId.Value))
                     .Select(r => r.AgentTokenId!.Value).Distinct().ToListAsync(ct).ConfigureAwait(false));
+                foreach (var lifetimes in new IQueryable<IAgentLifetime>[] { db.NodeReferences, db.DocumentVersionTags })
+                {
+                    var rows = await lifetimes.AsNoTracking()
+                        .Where(r => EF.Property<Guid>(r, "UniverseId") == universeId && r.AgentTokenId != null && chunk.Contains(r.AgentTokenId.Value))
+                        .Select(r => r.AgentTokenId!.Value).Distinct().ToListAsync(ct).ConfigureAwait(false);
+                    seen.UnionWith(rows);
+                }
+
                 seen.UnionWith(await db.Set<AgentToken>().AsNoTracking().Where(t => t.UserId == userId && chunk.Contains(t.Id))
                     .Select(t => t.Id).ToListAsync(ct).ConfigureAwait(false));
             }

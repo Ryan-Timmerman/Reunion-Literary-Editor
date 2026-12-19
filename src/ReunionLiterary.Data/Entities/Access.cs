@@ -186,4 +186,6 @@ public class AgentPurge
 
     /// <summary>Items left alone because a person changed them after the agent did.</summary>
     public int SkippedCount { get; set; }
+    public int LinkCount { get; set; }
+    public int LabelCount { get; set; }
 }

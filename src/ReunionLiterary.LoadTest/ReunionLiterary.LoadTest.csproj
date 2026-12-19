@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Test-data generator and load test: fills a universe on a running server through its MCP endpoint, as agents would. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>reunion-loadtest</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ReunionLiterary.Core\ReunionLiterary.Core.csproj" />
+  </ItemGroup>
+</Project>

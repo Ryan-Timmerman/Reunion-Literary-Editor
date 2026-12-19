@@ -427,7 +427,7 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
         var now = WriteTime(live is null ? [] : [live.ValidFrom]);
         if (live is not null)
         {
-            await CloseAsync(db.DocumentVersionTags, live.Id, now, ct).ConfigureAwait(false);
+            await EndLabelAsync(db, live.Id, now, ct).ConfigureAwait(false);
         }
 
         var label = new DocumentVersionTag
@@ -455,7 +455,19 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
         var live = await db.DocumentVersionTags.AsNoTracking().Current().SingleOrDefaultAsync(t => t.DocumentRevisionId == documentRevisionId, ct).ConfigureAwait(false);
         if (live is not null)
         {
-            await CloseAsync(db.DocumentVersionTags, live.Id, WriteTime(live.ValidFrom), ct).ConfigureAwait(false);
+            await EndLabelAsync(db, live.Id, WriteTime(live.ValidFrom), ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Closes a live label, recording the agent that did, if one (W-14.6).</summary>
+    private async Task EndLabelAsync(ReunionDbContext db, Guid labelId, DateTime now, CancellationToken ct)
+    {
+        var agent = Deps.User.AgentTokenId;
+        var closed = await db.DocumentVersionTags.Where(t => t.Id == labelId && t.ValidTo == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.ValidTo, now).SetProperty(t => t.EndedByAgentTokenId, agent), ct).ConfigureAwait(false);
+        if (closed != 1)
+        {
+            throw Conflict();
         }
     }
 
@@ -485,5 +497,5 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
     }
 
     private VersionLabel ToLabel(DocumentVersionTag t) =>
-        new(t.Id, t.DocumentRevisionId, Unprotect(t.UniverseId, t.Text), t.ValidFrom, t.ValidTo, t.EditedBy);
+        new(t.Id, t.DocumentRevisionId, Unprotect(t.UniverseId, t.Text), t.ValidFrom, t.ValidTo, t.EditedBy, t.AgentTokenId);
 }

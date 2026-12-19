@@ -15,7 +15,7 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218223059_AgentAccess";
+    public override string LastMigrationId => "20261219132732_Initial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -131,11 +131,23 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("TEXT");
 
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("TEXT");
+
                 b.Property<Guid>("DocumentRevisionId")
                     .HasColumnType("TEXT");
 
                 b.Property<Guid>("EditedBy")
                     .HasColumnType("TEXT");
+
+                b.Property<Guid?>("EndedByAgentTokenId")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsEndedByAgentUndo")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Text")
                     .IsRequired()
@@ -199,6 +211,9 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("TEXT");
 
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("TEXT");
+
                 b.Property<Guid>("CreatedBy")
                     .HasColumnType("TEXT");
 
@@ -208,6 +223,15 @@ partial class SqliteReunionDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid?>("EndedBy")
                     .HasColumnType("TEXT");
+
+                b.Property<Guid?>("EndedByAgentTokenId")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsAgentUndo")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsEndedByAgentUndo")
+                    .HasColumnType("INTEGER");
 
                 b.Property<Guid>("ReferenceTypeId")
                     .HasColumnType("TEXT");

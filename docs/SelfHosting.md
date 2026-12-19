@@ -13,6 +13,9 @@ Without menus (scripts, or no terminal): set `var_*` in front, e.g. `var_mode=de
 
 If a step fails, or you press Ctrl-C, it shows the end of the log. On a terminal it offers to remove the half-made container; without one it prints the commands to remove it. "Checking DNS inside the container" failing means the container can't reach the DNS server it copied from the host (common on a VLAN): run again with Advanced settings and set a DNS server on that network; if the container can't reach its gateway, it says so instead. "Checking the internet from the container" failing means names resolve but a firewall blocks github.com (HTTPS) or deb.debian.org (HTTP). The container downloads from Debian and GitHub while it installs; the server itself makes no outbound calls.
 
+## Update on Proxmox
+Run the same line again on the Proxmox host. If it finds a container tagged `reunion` it offers **Update**: it downloads the latest release into the container (checked against `SHA256SUMS`), runs that release's `deploy/update.sh` (below), and can take a container snapshot first. It refuses an older version. Without menus: `var_mode=update var_ctid=105 bash -c "$(curl ...)"` (`var_ctid` is needed only with several Reunion containers, or an untagged one; also `var_version`, `var_snapshot=yes`). The container must be running.
+
 ## Install
 1. Download `reunion-server-<version>-linux-x64.tar.gz` and `SHA256SUMS` from the GitHub release, and `reunion-deploy-<version>.tar.gz` (unpack it: it holds `deploy/`).
 2. As root: `deploy/install.sh reunion-server-<version>-linux-x64.tar.gz`
@@ -50,7 +53,7 @@ nginx (inside `server`): `location / { proxy_pass http://localhost:5000; proxy_h
 Nginx Proxy Manager: turn on "Websockets Support". Traefik handles WebSockets by default.
 
 ## Update
-`deploy/update.sh reunion-server-<new>-linux-x64.tar.gz` backs up, switches, waits for `/healthz/ready`, and goes back to the old program if the new one doesn't start. Migrations only go forward: if the failed version had migrated the database, restore the backup.
+`deploy/update.sh reunion-server-<new>-linux-x64.tar.gz` backs up, installs any missing system packages, switches the program and `reunion.service` (put local service changes in a drop-in, `systemctl edit reunion`), waits for `/healthz/ready`, and goes back to the old program if the new one doesn't start. Migrations only go forward: if the failed version had migrated the database, restore the backup.
 
 To try a build of your own checkout on the server, from Windows: `powershell -ExecutionPolicy Bypass -File scripts/Update-Server.ps1 -Server root@reunion.lan` (Windows refuses unsigned scripts by default). It builds, copies, runs `update.sh`, and removes its temporary files on both ends.
 

@@ -108,6 +108,9 @@ public sealed record TreeNode(NodeSnapshot Node, int Depth);
 /// <summary>New metadata for a node (A.4 "Edit metadata").</summary>
 public sealed record NodeEdit(string Name, string Description, Tag Tag, string? Start = null, string? End = null);
 
+/// <summary>What a new node may start with besides its name (A.4 "Create node"). Dates are <c>PartialDate</c> text, empty for none.</summary>
+public sealed record NodeDetails(string Description = "", string Start = "", string End = "");
+
 /// <summary>One document revision.</summary>
 public sealed record DocumentSnapshot(
     Guid NodeId,
@@ -128,7 +131,8 @@ public sealed record DocumentRevisionInfo(Guid NodeId, Guid RevisionId, int Word
 public sealed record AutoSaveSnapshot(Guid NodeId, Guid BaseDocumentRevisionId, string ContentHtml, int WordCount, DateTime SavedAt);
 
 /// <summary>A label on a document revision (F-47.2).</summary>
-public sealed record VersionLabel(Guid Id, Guid DocumentRevisionId, string Text, DateTime ValidFrom, DateTime? ValidTo, Guid EditedBy);
+public sealed record VersionLabel(
+    Guid Id, Guid DocumentRevisionId, string Text, DateTime ValidFrom, DateTime? ValidTo, Guid EditedBy, Guid? AgentTokenId = null);
 
 /// <summary>One lifetime of a link between two nodes.</summary>
 public sealed record ReferenceSnapshot(
@@ -141,7 +145,8 @@ public sealed record ReferenceSnapshot(
     Guid CreatedBy,
     Guid? EndedBy,
     string Start = "",
-    string End = "");
+    string End = "",
+    Guid? AgentTokenId = null);
 
 /// <summary>A tag palette slot (F-70, F-72).</summary>
 public sealed record PaletteSlot(int Slot, string ColorHex, string? Label);
