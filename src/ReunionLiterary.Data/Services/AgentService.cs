@@ -294,19 +294,43 @@ public sealed class AgentService(DataServiceDependencies deps) : AccessServiceBa
     }
 
     /// <summary>
-    /// The names of agent tokens, for history ("via agent: name"). Anyone may ask about tokens that appear in what they can read: a
-    /// token's name is shown with its revisions, like a user's name. Reads past the tokens' policy as the system, names only.
+    /// The names of agent tokens, for a universe's history ("via agent: name"). Anyone who can read the universe gets the names of the
+    /// tokens its revisions name (shown with them, like a user's name), and everyone their own tokens' names; other IDs are left out.
+    /// Reads past the tokens' policy as the system, names only, once the revisions have been checked as the caller.
     /// </summary>
-    public async Task<IReadOnlyDictionary<Guid, string>> GetTokenNamesAsync(IEnumerable<Guid> tokenIds, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<Guid, string>> GetTokenNamesAsync(Guid universeId, IEnumerable<Guid> tokenIds, CancellationToken ct = default)
     {
+        await EnsureAsync(universeId, UniverseRole.Viewer, ct).ConfigureAwait(false);
         var ids = tokenIds.Distinct().ToList();
         if (ids.Count == 0)
         {
             return new Dictionary<Guid, string>();
         }
 
-        await using var db = await OpenSystemAsync(ct).ConfigureAwait(false);
-        var names = await TokenNamesAsync(db, ids, ct).ConfigureAwait(false);
+        var seen = new HashSet<Guid>();
+        await using (var db = await OpenAsync(ct).ConfigureAwait(false))
+        {
+            var userId = UserId;
+            foreach (var chunk in ids.Chunk(IdChunks.Size))
+            {
+                seen.UnionWith(await db.NodeRevisions.AsNoTracking()
+                    .Where(r => r.UniverseId == universeId && r.AgentTokenId != null && chunk.Contains(r.AgentTokenId.Value))
+                    .Select(r => r.AgentTokenId!.Value).Distinct().ToListAsync(ct).ConfigureAwait(false));
+                seen.UnionWith(await db.DocumentRevisions.AsNoTracking()
+                    .Where(r => r.UniverseId == universeId && r.AgentTokenId != null && chunk.Contains(r.AgentTokenId.Value))
+                    .Select(r => r.AgentTokenId!.Value).Distinct().ToListAsync(ct).ConfigureAwait(false));
+                seen.UnionWith(await db.Set<AgentToken>().AsNoTracking().Where(t => t.UserId == userId && chunk.Contains(t.Id))
+                    .Select(t => t.Id).ToListAsync(ct).ConfigureAwait(false));
+            }
+        }
+
+        if (seen.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        await using var system = await OpenSystemAsync(ct).ConfigureAwait(false);
+        var names = await TokenNamesAsync(system, seen, ct).ConfigureAwait(false);
         return names.ToDictionary(n => n.Key, n => n.Value.Name);
     }
 

@@ -381,7 +381,7 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
     /// </summary>
     public async Task DeleteAsync(Guid universeId, CancellationToken ct = default)
     {
-        if (!Deps.User.IsServerAdmin)
+        if (!IsPersonAdmin)
         {
             throw new UniverseAccessDeniedException("Only a server administrator can delete a universe.");
         }

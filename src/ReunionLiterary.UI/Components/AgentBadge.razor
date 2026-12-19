@@ -1,0 +1,25 @@
+@* "via agent: name" after the person an agent acted for (W-14.6): in document history, the version list and the delete log.
+   Draws nothing for a person's own change. *@
+@if (TokenId is { } token)
+{
+    <span class="rl-badge rl-agent-badge" title="Done by an agent acting for them">via agent: @(Names.GetValueOrDefault(token) ?? "a removed token")</span>
+}
+
+@code {
+    /// <summary>The agent token that made the change, or null for a person.</summary>
+    [Parameter] public Guid? TokenId { get; set; }
+
+    /// <summary>Token names, from <see cref="LoadNamesAsync"/>.</summary>
+    [Parameter] public IReadOnlyDictionary<Guid, string> Names { get; set; } = NoNames;
+
+    /// <summary>No names: what a page holds until it has loaded them, or when nothing it shows was done by an agent.</summary>
+    public static readonly IReadOnlyDictionary<Guid, string> NoNames = new Dictionary<Guid, string>();
+
+    /// <summary>The names of the tokens among <paramref name="tokenIds"/>, asking the server only when some change was an agent's.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, string>> LoadNamesAsync(AgentService agents, Guid universeId, IEnumerable<Guid?> tokenIds)
+    {
+        ArgumentNullException.ThrowIfNull(agents);
+        var ids = tokenIds.OfType<Guid>().Distinct().ToList();
+        return ids.Count == 0 ? NoNames : await agents.GetTokenNamesAsync(universeId, ids);
+    }
+}

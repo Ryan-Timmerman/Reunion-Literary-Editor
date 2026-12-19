@@ -10,9 +10,8 @@
     <PackageVersion Include="HtmlAgilityPack" Version="1.12.4" />
     <PackageVersion Include="DocumentFormat.OpenXml" Version="3.5.1" />
     <PackageVersion Include="HtmlSanitizer" Version="11.0.88" />
-    <!-- Markdown for agents (W-14.5): Markdig reads it into HTML, ReverseMarkdown writes documents out as it. -->
+    <!-- Markdown for agents (W-14.5): Markdig reads it into HTML; DocumentMarkdown writes documents out as it. -->
     <PackageVersion Include="Markdig" Version="1.6.0" />
-    <PackageVersion Include="ReverseMarkdown" Version="6.4.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="11.0.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="11.0.1" />

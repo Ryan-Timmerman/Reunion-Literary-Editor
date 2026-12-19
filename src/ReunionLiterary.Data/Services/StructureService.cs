@@ -177,7 +177,7 @@ public sealed class StructureService(DataServiceDependencies deps) : DataService
 
     private void RequireAdmin()
     {
-        if (!Deps.User.IsServerAdmin)
+        if (!IsPersonAdmin)
         {
             throw new UniverseAccessDeniedException("Only a server administrator can view or edit a universe's structure.");
         }

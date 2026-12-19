@@ -147,7 +147,7 @@ public sealed class SnapshotService(DataServiceDependencies deps) : DataServiceB
             from r in db.NodeRevisions.AsNoTracking()
             join n in db.Nodes on r.NodeId equals n.Id
             where r.UniverseId == universeId && r.IsDeleted
-            select new Tombstone(r.NodeId, n.NodeTypeId, r.Name, r.ParentNodeId, r.ValidFrom, r.ValidTo, r.EditedBy)).ToListAsync(ct).ConfigureAwait(false));
+            select new Tombstone(r.NodeId, n.NodeTypeId, r.Name, r.ParentNodeId, r.ValidFrom, r.ValidTo, r.EditedBy, r.AgentTokenId)).ToListAsync(ct).ConfigureAwait(false));
 
         // The nodes tombstoned at each moment, to tell a top node from something that went with its parent.
         var byTime = rows.GroupBy(r => r.ValidFrom).ToDictionary(g => g.Key, g => g.ToDictionary(r => r.NodeId));
@@ -175,7 +175,7 @@ public sealed class SnapshotService(DataServiceDependencies deps) : DataServiceB
         // The revision that closed a top tombstone is the undelete: its time and its author.
         var closed = tops.Where(t => t.ValidTo is not null).Select(t => t.NodeId).ToList();
         var restores = (await IdChunks.LoadAsync(closed, chunk =>
-                db.NodeRevisions.AsNoTracking().Where(r => chunk.Contains(r.NodeId) && !r.IsDeleted).Select(r => new { r.NodeId, r.ValidFrom, r.EditedBy }).ToListAsync(ct)).ConfigureAwait(false))
+                db.NodeRevisions.AsNoTracking().Where(r => chunk.Contains(r.NodeId) && !r.IsDeleted).Select(r => new { r.NodeId, r.ValidFrom, r.EditedBy, r.AgentTokenId }).ToListAsync(ct)).ConfigureAwait(false))
             .ToLookup(r => r.NodeId);
 
         return [.. tops
@@ -186,13 +186,14 @@ public sealed class SnapshotService(DataServiceDependencies deps) : DataServiceB
                 return new DeleteAction(
                     t.NodeId, t.NodeTypeId, Unprotect(universeId, t.Name), t.ParentNodeId, t.ValidFrom, t.EditedBy,
                     t.ValidTo, restore?.EditedBy,
-                    [.. items.Select(i => new DeletedItem(i.NodeId, i.NodeTypeId, Unprotect(universeId, i.Name), i.ParentNodeId))]);
+                    [.. items.Select(i => new DeletedItem(i.NodeId, i.NodeTypeId, Unprotect(universeId, i.Name), i.ParentNodeId))],
+                    t.AgentTokenId, restore?.AgentTokenId);
             })
             .OrderByDescending(a => a.DeletedAt)
             .ThenBy(a => a.NodeId)];
     }
 
-    private sealed record Tombstone(Guid NodeId, Guid NodeTypeId, string Name, Guid? ParentNodeId, DateTime ValidFrom, DateTime? ValidTo, Guid EditedBy);
+    private sealed record Tombstone(Guid NodeId, Guid NodeTypeId, string Name, Guid? ParentNodeId, DateTime ValidFrom, DateTime? ValidTo, Guid EditedBy, Guid? AgentTokenId);
 
     /// <summary>Loads revisions with their node types, unprotected and in sibling order.</summary>
     private async Task<List<NodeSnapshot>> LoadAsync(ReunionDbContext db, IQueryable<NodeRevision> revisions, CancellationToken ct) =>

@@ -200,7 +200,7 @@ public sealed class AgentAccessTests(PostgresServer server) : DataTestBase(serve
         H.Tick();
         var mine = await H.Documents.SaveAsync(saved.RevisionId, "<p>From me</p>");
         Assert.Null(mine.AgentTokenId);
-        Assert.Equal("My agent", (await H.Get<AgentService>().GetTokenNamesAsync([token]))[token]);
+        Assert.Equal("My agent", (await H.Get<AgentService>().GetTokenNamesAsync(u.Id, [token]))[token]);
         var activity = Assert.Single(await H.Get<AgentService>().GetActivityAsync(u.Id));
         Assert.Equal((token, 2, 2), (activity.TokenId, activity.NodeRevisions, activity.DocumentRevisions)); // two nodes; the notes' empty document and one save
     }

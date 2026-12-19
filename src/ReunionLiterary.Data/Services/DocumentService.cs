@@ -135,7 +135,7 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
     /// <summary>
     /// Saves new content (A.4 "Save document"): cleans the HTML, computes plain text and the word
     /// count in C# (R-13, A.13 rule 4), closes <paramref name="expectedRevisionId"/> and inserts the new
-    /// revision, then deletes the user's draft. Fails with <see cref="DataErrorCode.Conflict"/> if
+    /// revision, then deletes the user's draft (not when an agent saves, W-14.5). Fails with <see cref="DataErrorCode.Conflict"/> if
     /// someone saved since <paramref name="expectedRevisionId"/> was loaded.
     /// </summary>
     public Task<DocumentSnapshot> SaveAsync(Guid expectedRevisionId, string html, CancellationToken ct = default)
@@ -203,7 +203,8 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
         db.DocumentRevisions.Add(next);
         QueueSearch(db, next, plainText);
 
-        if (!keepDraft)
+        // An agent acts as its user but has no drafts (W-14.5): the user's draft is their unsaved text, never the agent's to delete.
+        if (!keepDraft && Deps.User.AgentTokenId is null)
         {
             await db.DocumentAutoSaves.Where(a => a.NodeId == current.NodeId && a.UserId == userId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         }

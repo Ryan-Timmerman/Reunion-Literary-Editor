@@ -7,11 +7,11 @@ On the Proxmox host, as root:
 ```
 bash -c "$(curl -fsSL https://github.com/Ryan-Timmerman/Reunion-Literary-Editor/releases/latest/download/proxmox-create.sh)"
 ```
-Choose **Default settings** (unprivileged Debian 13, next free ID, 2 cores, 2 GB, 8 GB disk, DHCP on `vmbr0`, no VLAN) or **Advanced settings** (ID, hostname, CPU, memory, disk, storage, bridge, VLAN tag, static IPv4 and gateway, MTU, DNS server and search domain, MAC, IPv6, version, verbose output). It installs that release with the steps below (downloads checked against `SHA256SUMS`) and prints the address and the setup token.
+Choose **Default settings** (unprivileged Debian 13, next free ID, 2 cores, 2 GB, 8 GB disk, DHCP on `vmbr0`, no VLAN) or **Advanced settings** (ID, hostname or FQDN, CPU, memory, disk, storage, template storage, bridge, VLAN tag, static IPv4 and gateway, MTU, DNS server and search domain, MAC, IPv6, version, verbose output). It installs that release with the steps below (downloads checked against `SHA256SUMS`) and prints the address and the setup token.
 
-Without menus (scripts, or no terminal): set `var_*` in front, e.g. `var_mode=default var_vlan=40 var_ip=192.168.40.50/24 var_gateway=192.168.40.1 bash -c "$(curl ...)"`. The script's header lists them all.
+Without menus (scripts, or no terminal): set `var_*` in front, e.g. `var_mode=default var_vlan=40 var_ip=192.168.40.50/24 var_gateway=192.168.40.1 bash -c "$(curl ...)"`. The script's header lists them all. It checks every setting, and that the release exists, before it makes anything; an unknown `var_mode` or `var_mode=advanced` without a terminal is an error. Release 0.11.0's script used other names (`CTID`, `CT_HOSTNAME`, `MEMORY`, `IP`, `REUNION_VERSION`, ...): newer scripts refuse them and name the `var_*` to use instead.
 
-If a step fails it shows the end of the log and offers to remove the half-made container. "Checking DNS inside the container" failing means the container can't reach the DNS server it copied from the host (common on a VLAN): run again with Advanced settings and set a DNS server on that network. The container downloads from Debian and GitHub while it installs; the server itself makes no outbound calls.
+If a step fails, or you press Ctrl-C, it shows the end of the log. On a terminal it offers to remove the half-made container; without one it prints the commands to remove it. "Checking DNS inside the container" failing means the container can't reach the DNS server it copied from the host (common on a VLAN): run again with Advanced settings and set a DNS server on that network; if the container can't reach its gateway, it says so instead. "Checking the internet from the container" failing means names resolve but a firewall blocks github.com (HTTPS) or deb.debian.org (HTTP). The container downloads from Debian and GitHub while it installs; the server itself makes no outbound calls.
 
 ## Install
 1. Download `reunion-server-<version>-linux-x64.tar.gz` and `SHA256SUMS` from the GitHub release, and `reunion-deploy-<version>.tar.gz` (unpack it: it holds `deploy/`).
@@ -51,6 +51,8 @@ Nginx Proxy Manager: turn on "Websockets Support". Traefik handles WebSockets by
 
 ## Update
 `deploy/update.sh reunion-server-<new>-linux-x64.tar.gz` backs up, switches, waits for `/healthz/ready`, and goes back to the old program if the new one doesn't start. Migrations only go forward: if the failed version had migrated the database, restore the backup.
+
+To try a build of your own checkout on the server, from Windows: `powershell -ExecutionPolicy Bypass -File scripts/Update-Server.ps1 -Server root@reunion.lan` (Windows refuses unsigned scripts by default). It builds, copies, runs `update.sh`, and removes its temporary files on both ends.
 
 ## Backup and restore
 `deploy/backup.sh` writes a database dump and the keys to `/var/backups/reunion`. Keep both together and private.

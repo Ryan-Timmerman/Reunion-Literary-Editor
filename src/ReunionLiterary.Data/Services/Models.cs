@@ -165,6 +165,8 @@ public sealed record DeletedItem(Guid NodeId, Guid NodeTypeId, string Name, Guid
 /// <param name="RestoredAt">When it was restored, or null while it is still deleted.</param>
 /// <param name="RestoredBy">Who restored it (null while deleted).</param>
 /// <param name="Items">The descendants that were deleted with it, in no particular order.</param>
+/// <param name="DeletedByAgent">The agent token that deleted it for <paramref name="DeletedBy"/> (W-14.6), or null for a person.</param>
+/// <param name="RestoredByAgent">The agent token that restored it for <paramref name="RestoredBy"/>, or null.</param>
 public sealed record DeleteAction(
     Guid NodeId,
     Guid NodeTypeId,
@@ -174,7 +176,9 @@ public sealed record DeleteAction(
     Guid DeletedBy,
     DateTime? RestoredAt,
     Guid? RestoredBy,
-    IReadOnlyList<DeletedItem> Items)
+    IReadOnlyList<DeletedItem> Items,
+    Guid? DeletedByAgent = null,
+    Guid? RestoredByAgent = null)
 {
     /// <summary>Whether an undelete has brought this action back.</summary>
     public bool IsRestored => RestoredAt is not null;

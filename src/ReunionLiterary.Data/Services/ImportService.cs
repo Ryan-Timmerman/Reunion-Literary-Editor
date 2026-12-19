@@ -32,7 +32,7 @@ public sealed class ImportService(DataServiceDependencies deps, UniverseService 
     public async Task<ImportResult> ImportAsync(HistoryImport import, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(import);
-        if (!Deps.User.IsServerAdmin)
+        if (!IsPersonAdmin)
         {
             throw new UniverseAccessDeniedException("Only a server administrator can import a file.");
         }

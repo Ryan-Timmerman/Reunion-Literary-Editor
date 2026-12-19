@@ -8,7 +8,6 @@
   <ItemGroup>
     <PackageReference Include="HtmlSanitizer" />
     <PackageReference Include="Markdig" />
-    <PackageReference Include="ReverseMarkdown" />
   </ItemGroup>
 
   <ItemGroup>

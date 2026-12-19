@@ -4,6 +4,7 @@
 @inject SnapshotService Snapshots
 @inject NodeService Nodes
 @inject UserService Users
+@inject AgentService Agents
 @inject UiWrites Writes
 @inject SessionState Session
 
@@ -70,9 +71,11 @@ else
                         <PathSteps Steps="row.Where" Label="Where it was" Prefix="Was in:" />
                         <div class="rl-hit-meta">
                             Deleted @Formats.LocalDateTime(row.Action.DeletedAt, Session.TimeZone) by @row.DeletedBy
+                            <AgentBadge TokenId="row.Action.DeletedByAgent" Names="_agentNames" />
                             @if (row.Action.RestoredAt is { } restoredAt)
                             {
                                 <text> · Restored @Formats.LocalDateTime(restoredAt, Session.TimeZone)@(row.RestoredBy is null ? "" : $" by {row.RestoredBy}")</text>
+                                <AgentBadge TokenId="row.Action.RestoredByAgent" Names="_agentNames" />
                             }
                         </div>
                         @if (row.Contents is not null)
@@ -124,6 +127,7 @@ else
 
     private UniverseModel? _model;
     private DeleteLogModel? _log;
+    private IReadOnlyDictionary<Guid, string> _agentNames = AgentBadge.NoNames;
     private string? _problem;
     private string? _notice;
     private string? _done;
@@ -154,6 +158,7 @@ else
             Session.CurrentUniverse = UniverseId;
             var actions = await Snapshots.GetDeleteActionsAsync(UniverseId);
             var names = await Users.GetDisplayNamesAsync(DeleteLogModel.UserIds(actions));
+            _agentNames = await AgentBadge.LoadNamesAsync(Agents, UniverseId, actions.SelectMany(a => new[] { a.DeletedByAgent, a.RestoredByAgent }));
             _log = new DeleteLogModel(_model, actions, names);
         }
         catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)

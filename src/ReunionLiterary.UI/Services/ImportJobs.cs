@@ -122,9 +122,10 @@ public sealed class ImportJobs(IServiceScopeFactory scopes, ImportOptions option
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(uploadedPath);
-        if (!user.IsServerAdmin)
+        if (!user.IsServerAdmin || user.AgentTokenId is not null)
         {
-            // Refused before anything is started; the caller still owns (and deletes) the upload.
+            // Refused before anything is started; the caller still owns (and deletes) the upload. An agent never has its user's
+            // administrator rights (W-14.4).
             throw new Core.Access.UniverseAccessDeniedException("Only a server administrator can import a file.");
         }
 

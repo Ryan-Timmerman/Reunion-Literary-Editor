@@ -42,6 +42,15 @@ public sealed class AgentTokenAuthenticationHandler(
             return AuthenticateResult.NoResult();
         }
 
+        // Failed sign-ins are limited per address (W-14.8), so tokens can't be guessed at speed. Behind a reverse proxy without
+        // forwarded headers every client shares the proxy's address. (The limiter is a singleton: resolving it here is safe.)
+        var limiter = Context.RequestServices.GetRequiredService<AgentRateLimiter>();
+        var address = Context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        if (limiter.IsSignInBlocked(address))
+        {
+            return AuthenticateResult.Fail("Too many failed sign-ins. Try again in a minute.");
+        }
+
         // Its own scope: resolving the data services here, before the agent is known, would fix the request's current user as nobody
         // for the rest of the request (it is scoped), and the tools would then act as that instead of as the agent.
         await using var scope = Context.RequestServices.CreateAsyncScope();
@@ -49,12 +58,14 @@ public sealed class AgentTokenAuthenticationHandler(
         var signIn = await services.GetRequiredService<AgentService>().SignInAsync(header["Bearer ".Length..].Trim(), Context.RequestAborted);
         if (signIn is null)
         {
+            limiter.RecordFailedSignIn(address);
             return AuthenticateResult.Fail("The token isn't valid, has expired or was revoked.");
         }
 
         var account = await services.GetRequiredService<UserManager<ReunionIdentityUser>>().FindByIdAsync(signIn.UserId.ToString());
         if (account is null || AccountService.IsDisabled(account, clock.GetUtcNow()))
         {
+            limiter.RecordFailedSignIn(address);
             return AuthenticateResult.Fail("The token's account is disabled.");
         }
 
@@ -134,7 +145,11 @@ public sealed class NoDocumentPresence : IDocumentPresence
 /// </summary>
 public sealed class AgentRateLimiter(TimeProvider clock)
 {
+    /// <summary>Failed bearer sign-ins one address may make in a minute before every sign-in from it is refused for the rest of it.</summary>
+    public const int FailedSignInsPerMinute = 20;
+
     private readonly Dictionary<Guid, (long Minute, int Count)> _windows = [];
+    private readonly Dictionary<string, (DateTimeOffset Start, int Count)> _failedSignIns = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
     private (int Limit, DateTimeOffset ReadAt) _limit = (ServerSettingKeys.DefaultNumber(ServerSettingKeys.AgentCallsPerMinute), DateTimeOffset.MinValue);
 
@@ -142,9 +157,19 @@ public sealed class AgentRateLimiter(TimeProvider clock)
     public async Task<bool> TryTakeAsync(Guid tokenId, Func<Task<int>> readLimit)
     {
         var now = clock.GetUtcNow();
-        if (now - _limit.ReadAt > TimeSpan.FromSeconds(30))
+        bool limitIsOld;
+        lock (_gate)
         {
-            _limit = (await readLimit().ConfigureAwait(false), now);
+            limitIsOld = now - _limit.ReadAt > TimeSpan.FromSeconds(30);
+        }
+
+        if (limitIsOld)
+        {
+            var read = await readLimit().ConfigureAwait(false);
+            lock (_gate)
+            {
+                _limit = (read, now);
+            }
         }
 
         var minute = now.ToUnixTimeSeconds() / 60;
@@ -162,6 +187,39 @@ public sealed class AgentRateLimiter(TimeProvider clock)
             count = window == minute ? count + 1 : 1;
             _windows[tokenId] = (minute, count);
             return count <= _limit.Limit;
+        }
+    }
+
+    /// <summary>
+    /// Whether bearer sign-ins from <paramref name="address"/> are refused: it failed <see cref="FailedSignInsPerMinute"/> times within a
+    /// minute of its first failure. Checked before the token is looked up, so guessing costs no database work.
+    /// </summary>
+    public bool IsSignInBlocked(string address)
+    {
+        var now = clock.GetUtcNow();
+        lock (_gate)
+        {
+            return _failedSignIns.TryGetValue(address, out var entry) && now - entry.Start < TimeSpan.FromMinutes(1) && entry.Count >= FailedSignInsPerMinute;
+        }
+    }
+
+    /// <summary>Counts a failed bearer sign-in from <paramref name="address"/>.</summary>
+    public void RecordFailedSignIn(string address)
+    {
+        var now = clock.GetUtcNow();
+        lock (_gate)
+        {
+            if (_failedSignIns.Count > 10_000)
+            {
+                foreach (var stale in _failedSignIns.Where(f => now - f.Value.Start >= TimeSpan.FromMinutes(1)).Select(f => f.Key).ToList())
+                {
+                    _failedSignIns.Remove(stale);
+                }
+            }
+
+            _failedSignIns[address] = _failedSignIns.TryGetValue(address, out var entry) && now - entry.Start < TimeSpan.FromMinutes(1)
+                ? (entry.Start, entry.Count + 1)
+                : (now, 1);
         }
     }
 }
