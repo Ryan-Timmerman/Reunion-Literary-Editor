@@ -13,6 +13,8 @@ public class SearchTermsTests
     [InlineData("\"quoted phrase\" (and) 'more'", new[] { "quoted", "phrase", "and", "more" })]
     [InlineData("café 1984 日本", new[] { "cafe", "1984", "日本" })]
     [InlineData("--; DROP TABLE x", new[] { "drop", "table", "x" })]
+    [InlineData("Arnold's treason", new[] { "arnold", "treason" })]
+    [InlineData("Washington’S army, the men's s", new[] { "washington", "army", "the", "men", "s" })]
     public void Text_is_split_into_lower_case_words(string text, string[] expected)
     {
         Assert.Equal(expected, SearchTerms.Parse(text).Words);

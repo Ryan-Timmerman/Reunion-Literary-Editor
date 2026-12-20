@@ -518,6 +518,8 @@ html, body {
     position: absolute;
     z-index: 50;
     background: var(--rl-surface);
+    /* Its own, with its background: a popup opened from a coloured header would otherwise take the header's text colour. */
+    color: var(--rl-text);
     border: 1px solid var(--rl-border);
     border-radius: 0.4rem;
     box-shadow: 0 4px 14px var(--rl-shadow);

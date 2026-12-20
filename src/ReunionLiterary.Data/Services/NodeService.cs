@@ -9,6 +9,17 @@ namespace ReunionLiterary.Data.Services;
 /// <summary>Node write rules (A.4): create, edit metadata, move / reorder, delete, undelete.</summary>
 public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(deps)
 {
+    /// <summary>The longest name a node can be given. Imported names aren't held to it.</summary>
+    public const int MaxNameLength = 200;
+
+    private static void CheckName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > MaxNameLength)
+        {
+            throw new DataException(DataErrorCode.Invalid, $"A name is 1 to {MaxNameLength} characters.");
+        }
+    }
+
     /// <summary>
     /// Creates a node of <paramref name="nodeTypeId"/> under <paramref name="parentNodeId"/>
     /// (A.4 "Create node"), with its empty document if the type has one, and any auto-created
@@ -26,6 +37,11 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         Guid parentNodeId, Guid nodeTypeId, string? name, NodePosition position, NodeDetails details, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(details);
+        if (name is not null) // null takes the type's default name
+        {
+            CheckName(name);
+        }
+
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         var parent = await FindNodeAsync(db, parentNodeId, ct).ConfigureAwait(false);
         await EnsureAsync(parent.UniverseId, UniverseRole.Editor, ct).ConfigureAwait(false);
@@ -105,6 +121,12 @@ public sealed class NodeService(DataServiceDependencies deps) : DataServiceBase(
         }
 
         var node = await FindNodeAsync(db, current.NodeId, ct).ConfigureAwait(false);
+
+        // Only a new name is checked, so a node with an imported name outside the rules can still be tagged, dated and described.
+        if (edit.Name != Unprotect(current.UniverseId, current.Name))
+        {
+            CheckName(edit.Name);
+        }
 
         var (startText, endText) = await CheckDatesAsync(db, node, current, edit, ct).ConfigureAwait(false);
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);

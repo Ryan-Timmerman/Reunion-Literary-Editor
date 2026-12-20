@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace ReunionLiterary.Core.Search;
 
 /// <summary>
@@ -11,7 +13,7 @@ namespace ReunionLiterary.Core.Search;
 /// also matches the start of longer words, so a result list fills in while someone types ("walki" finds "walking"). Phrases and "or"
 /// are not supported yet.
 /// </remarks>
-public sealed class SearchTerms
+public sealed partial class SearchTerms
 {
     /// <summary>More words than this are ignored: a longer query only gets slower.</summary>
     public const int MaxWords = 12;
@@ -23,8 +25,14 @@ public sealed class SearchTerms
 
     public bool IsEmpty => Words.Count == 0;
 
-    /// <summary>Splits <paramref name="text"/> into words at anything that is not a letter or digit.</summary>
-    public static SearchTerms Parse(string? text) => new([.. SearchText.Words(text).Take(MaxWords)]);
+    /// <summary>
+    /// Splits <paramref name="text"/> into words at anything that is not a letter or digit, after dropping a possessive "'s": "s" would
+    /// otherwise be a word every result needs. Only queries do this; the index keeps both halves.
+    /// </summary>
+    public static SearchTerms Parse(string? text) => new([.. SearchText.Words(Possessive().Replace(text ?? "", "")).Take(MaxWords)]);
+
+    [GeneratedRegex(@"(?<=[\p{L}\p{M}\p{N}])['\u2019][sS](?![\p{L}\p{M}\p{N}])")]
+    private static partial Regex Possessive();
 
     /// <summary>
     /// The query for SQLite FTS5: <c>("one" OR "on") AND ("two"* OR "two")</c>. The last word is a prefix.

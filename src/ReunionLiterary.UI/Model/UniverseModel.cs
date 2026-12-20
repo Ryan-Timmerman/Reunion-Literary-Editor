@@ -163,6 +163,18 @@ public sealed class UniverseModel
             .Select(r => new ChildChoice(r, Type(r.ChildNodeTypeId)))
             .OrderBy(c => c.Type.SortOrder)];
 
+    /// <summary>
+    /// The documents panel under <paramref name="node"/> (F-40): a section for each type with documents to open or one that can be
+    /// created. A read-only universe creates nothing, but its documents are still listed.
+    /// </summary>
+    public IReadOnlyList<DocumentSection> DocumentSections(NodeSnapshot node)
+    {
+        var choices = ChildChoices(node, ChildDisplay.DocumentsPanel).ToDictionary(c => c.Type.Id);
+        var documents = ChildrenShown(node, ChildDisplay.DocumentsPanel);
+        return [.. choices.Values.Select(c => c.Type).Concat(documents.Select(TypeOf)).DistinctBy(t => t.Id).OrderBy(t => t.SortOrder)
+            .Select(t => new DocumentSection(t, choices.GetValueOrDefault(t.Id), [.. documents.Where(d => d.NodeTypeId == t.Id)]))];
+    }
+
     /// <summary>The view's top-level create buttons ("+ Series", F-11.1), one per top-level type.</summary>
     public IReadOnlyList<ChildChoice> TopLevelChoices(ViewInfo view) =>
         !CanWrite ? [] : [.. TopLevelTypes(view).Where(t => !t.IsArchived && Rule(Root.NodeTypeId, t.Id) is { IsArchived: false }).Select(t => new ChildChoice(Rule(Root.NodeTypeId, t.Id)!, t)).OrderBy(c => c.Type.SortOrder)];
@@ -834,6 +846,9 @@ public enum ReadOnlyKind
     /// <summary>A protected universe in a Beta or Dev build, until the user unlocks it for the session.</summary>
     ProtectedInTestBuild,
 }
+
+/// <summary>One type's part of the documents panel; <paramref name="Create"/> is its button, when one is offered.</summary>
+public sealed record DocumentSection(NodeTypeInfo Type, ChildChoice? Create, IReadOnlyList<NodeSnapshot> Documents);
 
 public sealed record ChildChoice(ChildRuleInfo Rule, NodeTypeInfo Type)
 {

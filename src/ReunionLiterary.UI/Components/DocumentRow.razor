@@ -1,5 +1,6 @@
 @* One planning document in a node's documents panel (F-40.2): its name opens it, ✏ Write opens it, a pencil renames
-   it in place (saved when the box loses focus or on Enter, Esc cancels), and ⌦ deletes it with the usual two clicks. *@
+   it in place (saved when the box loses focus or on Enter, Esc cancels), and ⌦ deletes it with the usual two clicks.
+   A read-only universe offers only opening it. *@
 <div class="rl-document-row">
     <RadzenIcon Icon="description" class="rl-document-icon" />
     @if (!TagIcon.IsBlank(Document.Tag))
@@ -14,10 +15,13 @@
     else
     {
         <DocumentLink UniverseId="Model.Universe.Id" DocumentNodeId="Document.NodeId" Class="rl-name rl-document-open" Title="@($"Open {Document.Name}")">@Document.Name</DocumentLink>
-        <button type="button" class="rl-rename" title="Rename" aria-label="@($"Rename {Document.Name}")" @onclick="StartRename"><RadzenIcon Icon="edit" /></button>
-        <DocumentLink UniverseId="Model.Universe.Id" DocumentNodeId="Document.NodeId" Class="rl-write-link" Title="@($"Write {Document.Name}")">✏ Write</DocumentLink>
-        <ConfirmButton Text="⌦" ConfirmText="Delete?" Size="ButtonSize.ExtraSmall" Title="@($"Delete {Document.Name}")"
-                       OnConfirm="() => OnDelete.InvokeAsync(Document)" />
+        @if (Model.CanWrite)
+        {
+            <button type="button" class="rl-rename" title="Rename" aria-label="@($"Rename {Document.Name}")" @onclick="StartRename"><RadzenIcon Icon="edit" /></button>
+            <DocumentLink UniverseId="Model.Universe.Id" DocumentNodeId="Document.NodeId" Class="rl-write-link" Title="@($"Write {Document.Name}")">✏ Write</DocumentLink>
+            <ConfirmButton Text="⌦" ConfirmText="Delete?" Size="ButtonSize.ExtraSmall" Title="@($"Delete {Document.Name}")"
+                           OnConfirm="() => OnDelete.InvokeAsync(Document)" />
+        }
     }
 </div>
 

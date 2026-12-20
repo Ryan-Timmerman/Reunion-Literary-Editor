@@ -147,7 +147,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - **Rework (decided):** protection depends on *which build is running*, not just a flag.
   - F-05.3 **Release channel:** every build knows its channel, **Stable**, **Beta**, or **Dev**, from its version (a SemVer pre-release suffix such as `1.4.0-beta.2` means Beta; local developer builds are Dev).
   - F-05.4 **Protected universes:** the universe setting `IsProtected` (replaces `BeCarefulWithData`; off for new universes) marks a production universe. Owners and Managers can set it.
-  - F-05.5 **Non-stable build + protected universe:** the universe opens **read-only** under a prominent banner ("Beta build: this is a protected production universe"). Editing requires an explicit **"Unlock for this session"**. Stable builds behave normally.
+  - F-05.5 **Non-stable build + protected universe:** the universe opens **read-only** under a prominent banner ("Beta build: this is a protected production universe"). Editing requires an explicit **"Unlock for this session"**. Stable builds behave normally. A read-only universe (this, or a Viewer) still lists planning documents and opens them; it offers no create, rename or delete for them. A document's references panel there only lists, and an item's side panel shows its name, description, tag and dates without a way to change or delete it.
   - F-05.6 **Instance label:** the server can show a label and color on every page (configuration: `InstanceLabel`, `InstanceColor`, e.g. "BETA SERVER"), so a test server is obvious at a glance.
   - F-05.7 Works the same in the local apps: a beta local app opening a downloaded copy of a protected universe gets the read-only default.
   - F-05.8 The importer maps TRWEdit3's `beCareful` row to `IsProtected = true` (B.3).
@@ -331,6 +331,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
 - **Decision:** use browser-supported rich-text editing (`contenteditable`-based) instead of porting the WPF editor.
 - F-41.2 Formatting toolbar scope: *to be curated*. The stored HTML only needs paragraphs plus basic inline formatting for manuscript export (F-17) and word counts (F-45).
 - F-41.3 **Imported HTML compatibility:** documents imported from `.trw3` (W-07) carry the old editor's markup quirks (`<P>` casing, `&nbsp;`, nested spans). The import or the editor needs a normalization/sanitization pass, and HTML must be sanitized server-side anyway (XSS) because content is shared between users.
+  - The cleaner also removes CSS positioning (`position`, `top`, `right`, `bottom`, `left`, `z-index`, `transform`), so a document can't cover the app's controls. Text stored earlier is cleaned at its next save.
 - F-41.4 Read-only rendering of documents (history, autosave compare, library) is plain HTML display.
 - **👥:** decided by W-04: one editor at a time with optimistic saves, so the editor needs no real-time sync. F-43/F-44/F-47 follow the W-04 rules.
 
@@ -1265,6 +1266,7 @@ AI agents (Claude Code, Claude Desktop, local models) examine, search and modify
 - Agent writes push live updates to open sessions (W-05) like any other write.
 
 **W-14.5 Documents and conflicts**
+- A Markdown table carries a column's alignment (`:---`, `:---:`, `---:`) when every cell in the column has it. A restore checked against a revision that is no longer current is a conflict.
 - Agents read and write **Markdown** by default and HTML on request. Markdown is converted to HTML (a Markdown NuGet package such as Markdig), and both go through `DocumentHtmlCleaner` and `DocumentMetrics.MaxHtmlLength`.
 - An agent save sends the revision it started from and is rejected if someone saved in between (W-04.1).
 - An agent save is also **refused while a person has that document open for editing** (presence, W-04.3) and **while a protected universe is locked** (F-05). The agent gets a clear message.
@@ -1736,8 +1738,8 @@ Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Ser
 |---|---|
 | **Create universe** | Take the chosen `UniverseStructure` (from a template, or copied from an existing universe, possibly modified in Advanced settings; F-110) and validate it (A.12). Insert `Universes` (`OwnerUserId` = creator, `CreatedFromTemplateId` / `CreatedFromUniverseId`); materialize the structure into `UniverseViews`, `NodeTypes`, `NodeTypeChildRules`, `ReferenceTypes`, `ReferenceTypeRules`, `TagPalette`, and `UniverseSettings` with fresh UUIDv7 IDs; insert the root `Nodes` + `NodeRevisions` (type `universe`). On the server: the chosen initial `UniverseGrants` (W-03.5) and the recomputed `UniverseAccess` rows. |
 | *(all content rows)* | Every row inserted into `NodeRevisions`, `DocumentRevisions`, `NodeReferences`, `DocumentVersionTags`, and `DocumentAutoSaves` copies `UniverseId` from its node; a reference's two endpoints must be in the same universe. |
-| **Create node** | Validate the child rule: the parent type allows the child type, and `MaxChildren` isn't exceeded (counting non-deleted children of that type at `now`). Insert `Nodes` + first `NodeRevisions` (`Name = DefaultNewName`, default tag, `Sort` after the last sibling). If the type `HasDocument`, insert an empty `DocumentRevisions` row. Then, for each child rule of the new type with `AutoCreate` and `MinChildren > 0`, create that many children recursively (e.g. Scene → Story Text). |
-| **Edit metadata** (name, description, tag) | Optimistic check: the client sends the revision ID it edited; close it with `UPDATE … WHERE Id = @expected AND ValidTo IS NULL`. Zero rows affected → conflict error. Then insert the new revision. |
+| **Create node** | Validate the child rule: the parent type allows the child type, and `MaxChildren` isn't exceeded (counting non-deleted children of that type at `now`). Insert `Nodes` + first `NodeRevisions` (`Name = DefaultNewName`, default tag, `Sort` after the last sibling). If the type `HasDocument`, insert an empty `DocumentRevisions` row. Then, for each child rule of the new type with `AutoCreate` and `MinChildren > 0`, create that many children recursively (e.g. Scene → Story Text). A given name must not be blank or longer than 200 characters. |
+| **Edit metadata** (name, description, tag) | Optimistic check: the client sends the revision ID it edited; close it with `UPDATE … WHERE Id = @expected AND ValidTo IS NULL`. Zero rows affected → conflict error. Then insert the new revision. A changed name has the same limits as at creation; an unchanged one (imports aren't held to them) is left alone. |
 | **Move / reorder** | Close + insert a revision for **the moved node only**, with the new `ParentNodeId` and/or `Sort` (A.6). Validate the child rule on the new parent and reject cycles (the new parent may not be the node itself or one of its descendants). |
 | **Save document** | Optimistic check against the client's base `DocumentRevisions.Id`; close it; insert a new revision with sanitized HTML, `PlainText`, and `WordCount`. Delete that user's `DocumentAutoSaves` row. Update the search index (A.8). |
 | **Autosave** | Upsert the user's `DocumentAutoSaves` row (only if the content changed). No revision. |
@@ -1810,6 +1812,8 @@ A tag is four small integers, each 0–9:
 - Background slot `0` (white by default) effectively means "no highlight".
 
 ## A.8 Full-text search
+
+A query drops a possessive "'s" before it's split into words, so "Arnold's" doesn't require a word "s". The index is unchanged.
 
 One search abstraction with two implementations (R-12). Both index **every** `DocumentRevisions` row (revisions are immutable, so each is indexed once) and every `NodeRevisions` name/description.
 

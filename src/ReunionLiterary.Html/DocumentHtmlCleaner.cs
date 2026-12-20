@@ -37,6 +37,8 @@ public sealed partial class DocumentHtmlCleaner : IHtmlCleaner
     private static readonly string[] s_formTags =
         ["form", "input", "button", "select", "option", "optgroup", "textarea", "fieldset", "legend", "label", "datalist", "output"];
 
+    private static readonly string[] s_positioning = ["position", "top", "right", "bottom", "left", "z-index", "transform"];
+
     private static readonly HashSet<string> s_blocks = new(StringComparer.OrdinalIgnoreCase)
     {
         "address", "article", "aside", "blockquote", "dd", "div", "dt", "figcaption", "footer",
@@ -56,6 +58,12 @@ public sealed partial class DocumentHtmlCleaner : IHtmlCleaner
         foreach (var tag in s_formTags)
         {
             _sanitizer.AllowedTags.Remove(tag);
+        }
+
+        // Nor positioning: a positioned element could cover the app's own controls.
+        foreach (var property in s_positioning)
+        {
+            _sanitizer.AllowedCssProperties.Remove(property);
         }
 
         _sanitizer.AllowedSchemes.Add("mailto");

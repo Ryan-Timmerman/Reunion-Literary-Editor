@@ -279,6 +279,20 @@ public sealed class UniverseModelTests : IAsyncLifetime
         Assert.False(model.CanMoveInto(model.Node(_chapter.NodeId)!, model.Node(_book2.NodeId)!));
     }
 
+    [Theory]
+    [InlineData(ReadOnlyKind.ViewerRole)]
+    [InlineData(ReadOnlyKind.ProtectedInTestBuild)]
+    public async Task A_read_only_universe_still_lists_its_documents_W03_1_F05_5(ReadOnlyKind kind)
+    {
+        var note = await _app.Get<NodeService>().CreateAsync(_book.NodeId, _types["planningDocument"], "Outline");
+        var model = await ReadOnlyModelAsync(kind);
+
+        var section = Assert.Single(model.DocumentSections(model.Node(_book.NodeId)!));
+        Assert.Null(section.Create);
+        Assert.Contains(note.NodeId, section.Documents.Select(d => d.NodeId));
+        Assert.Empty(model.DocumentSections(model.Node(_chapter.NodeId)!)); // nothing to read, and nothing to create
+    }
+
     [Fact]
     public async Task A_writable_universe_has_no_read_only_reason()
     {
