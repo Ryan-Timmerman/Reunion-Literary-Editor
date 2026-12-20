@@ -216,9 +216,21 @@ public static partial class DocumentMarkdown
         var cells = rows.Select(r => r.Children.Where(c => c.LocalName is "td" or "th").Select(c => Inline(c.ChildNodes).Trim(' ')).ToList()).ToList();
         var width = Math.Max(1, cells.Max(r => r.Count));
         string Row(List<string> row) => "| " + string.Join(" | ", Enumerable.Range(0, width).Select(i => i < row.Count ? row[i] : "")) + " |";
-        var lines = new List<string> { Row(cells[0]), "| " + string.Join(" | ", Enumerable.Repeat("---", width)) + " |" };
+        var lines = new List<string> { Row(cells[0]), "| " + string.Join(" | ", Enumerable.Range(0, width).Select(i => ColumnDelimiter(rows, i))) + " |" };
         lines.AddRange(cells.Skip(1).Select(Row));
         return string.Join('\n', lines);
+    }
+
+    /// <summary>A column's "---", with colons when every cell in it is aligned the same way, which is all Markdown can say.</summary>
+    private static string ColumnDelimiter(List<IElement> rows, int column)
+    {
+        var alignments = rows
+            .Select(r => r.Children.Where(c => c.LocalName is "td" or "th").ElementAtOrDefault(column))
+            .OfType<IElement>()
+            .Select(c => TextAlign().Match(c.GetAttribute("style") ?? "").Groups[1].Value.ToLowerInvariant())
+            .Distinct()
+            .ToList();
+        return alignments is [var only] ? only switch { "left" => ":---", "center" => ":---:", "right" => "---:", _ => "---" } : "---";
     }
 
     private static string Inline(IEnumerable<INode> nodes)
@@ -503,6 +515,9 @@ public static partial class DocumentMarkdown
     /// <summary>The inline tags Markdown may carry: what the editor makes that Markdown has no syntax for.</summary>
     [GeneratedRegex(@"^<(?:/?(?:sub|sup|u)|br\s*/?)>$", RegexOptions.IgnoreCase)]
     private static partial Regex AllowedInlineHtml();
+
+    [GeneratedRegex(@"text-align\s*:\s*(left|center|right)", RegexOptions.IgnoreCase)]
+    private static partial Regex TextAlign();
 
     /// <summary>HTML's whitespace (not a non-breaking space, which shows).</summary>
     [GeneratedRegex(@"[ \t\r\n\f]+")]

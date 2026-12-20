@@ -3,7 +3,7 @@
     @switch (Job.State)
     {
         case ImportState.Running:
-            <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" Style="height: 4px" />
+            <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
             <p>Importing <b>@Job.FileName</b> as “@Job.UniverseName”…</p>
             break;
 
@@ -11,7 +11,7 @@
             var report = Job.Report!;
             <p>
                 <b>@report.UniverseName</b> was imported from @Job.FileName.
-                @(report.Passed ? "Every check passed." : "Some checks failed: see the report.")
+                @(report.Passed ? "Every check passed!" : "Some checks failed: see the report.")
                 @if (report.Warnings.Count > 0)
                 {
                     <span> @report.Warnings.Count warning(s).</span>

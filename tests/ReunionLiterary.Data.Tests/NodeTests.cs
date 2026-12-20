@@ -44,6 +44,23 @@ public abstract class NodeTests(IDatabaseProvider provider) : DataTestBase(provi
         Assert.Equal(0, document.WordCount);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)] // stands for one character too many: InlineData can't build it
+    public async Task A_blank_or_over_long_name_is_refused_when_creating_or_renaming_A4(string? name)
+    {
+        name ??= new string('x', NodeService.MaxNameLength + 1);
+        var u = await H.CreateClassicAsync();
+        var series = await H.Nodes.CreateAsync(u.Root, u.Types["series"], new string('x', NodeService.MaxNameLength));
+        H.Tick();
+
+        await AssertFailsAsync(DataErrorCode.Invalid, () => H.Nodes.CreateAsync(u.Root, u.Types["series"], name));
+        await AssertFailsAsync(DataErrorCode.Invalid, () => H.Nodes.EditAsync(series.RevisionId, new NodeEdit(name, "", series.Tag)));
+
+        Assert.Single(await H.Snapshots.GetChildrenAsync(u.Root), c => c.NodeTypeId == u.Types["series"]);
+    }
+
     [Fact]
     public async Task Create_refuses_a_type_the_parent_does_not_allow()
     {

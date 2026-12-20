@@ -1,7 +1,8 @@
 @* The side panel for the selected node (UI layout decisions): a header with its tag, type, name and ⋯ menu;
    the Name / Description / Tag / date editor, which saves by itself (F-12, F-101); its Edit-button document (Story Text) and
    documents panel (F-40); create buttons for its tree children; its links (F-24); and, on touch devices,
-   the move buttons (F-13). Writes go back to the view page, which runs them and reloads. *@
+   the move buttons (F-13). Writes go back to the view page, which runs them and reloads.
+   A read-only universe shows the same fields, with nothing to change them by. *@
 <div class="rl-side">
     <header class="rl-side-header" style="@HeaderStyle">
         @if (OnClose.HasDelegate)
@@ -15,9 +16,12 @@
             <span class="rl-side-name">@Node.Name</span>
         </div>
         <ActionMenu StayOpen="true" @ref="_menu">
-            @foreach (var kind in Model.LinkKinds(Node))
+            @if (Model.CanWrite)
             {
-                <button type="button" class="rl-menu-item" @onclick="() => OpenLinks(kind.Key)">@kind.Label…</button>
+                @foreach (var kind in Model.LinkKinds(Node))
+                {
+                    <button type="button" class="rl-menu-item" @onclick="() => OpenLinks(kind.Key)">@kind.Label…</button>
+                }
             }
             @if (!Model.IsDocument(Node))
             {
@@ -28,9 +32,12 @@
             {
                 <ManuscriptExportItems NodeId="Node.NodeId" />
             }
-            <ConfirmButton Text="@($"Delete {Model.TypeOf(Node).Name}")" ConfirmText="Click again to delete" Icon="delete"
-                           Style="ButtonStyle.Light" Variant="Variant.Text" Class="rl-menu-item"
-                           OnConfirm="() => OnDelete.InvokeAsync(Node)" />
+            @if (Model.CanWrite)
+            {
+                <ConfirmButton Text="@($"Delete {Model.TypeOf(Node).Name}")" ConfirmText="Click again to delete" Icon="delete"
+                               Style="ButtonStyle.Light" Variant="Variant.Text" Class="rl-menu-item"
+                               OnConfirm="() => OnDelete.InvokeAsync(Node)" />
+            }
         </ActionMenu>
     </header>
 
@@ -55,8 +62,11 @@
 
     <section class="rl-editor">
         <div class="rl-editor-row">
-            <TagPicker Value="Editor.Tag" ValueChanged="SetTagAsync" Model="Model" />
-            <RadzenTextBox @bind-Value="Editor.Name" Immediate="true" @onblur="SaveAsync" Placeholder="Name" class="rl-editor-name" aria-label="Name" MaxLength="500" />
+            @if (Model.CanWrite)
+            {
+                <TagPicker Value="Editor.Tag" ValueChanged="SetTagAsync" Model="Model" />
+            }
+            <RadzenTextBox @bind-Value="Editor.Name" Immediate="true" @onblur="SaveAsync" Placeholder="Name" class="rl-editor-name" aria-label="Name" MaxLength="500" ReadOnly="!Model.CanWrite" />
         </div>
         @if (Model.TypeOf(Node).DateMode != NodeDateMode.None)
         {
@@ -73,7 +83,7 @@
                 }
             </div>
         }
-        <RadzenTextArea @bind-Value="Editor.Description" Immediate="true" @onblur="SaveAsync" Placeholder="Description" Rows="3" class="rl-editor-description" aria-label="Description" />
+        <RadzenTextArea @bind-Value="Editor.Description" Immediate="true" @onblur="SaveAsync" Placeholder="Description" Rows="3" class="rl-editor-description" aria-label="Description" ReadOnly="!Model.CanWrite" />
         @if (Editor.Problem is not null)
         {
             <p class="rl-error">@Editor.Problem</p>
@@ -90,21 +100,23 @@
 
     <MoveButtons Model="Model" Node="Node" IsTree="IsTree" IsVisible="IsVisible" OnMove="move => move is null ? Task.CompletedTask : OnMove.InvokeAsync(move)" />
 
-    @foreach (var choice in Model.ChildChoices(Node, ChildDisplay.DocumentsPanel))
+    @foreach (var section in Model.DocumentSections(Node))
     {
-        var documents = Model.ChildrenShown(Node, ChildDisplay.DocumentsPanel).Where(d => d.NodeTypeId == choice.Type.Id).ToList();
         <section class="rl-documents">
-            <h3>@choice.Type.PluralName</h3>
-            @foreach (var document in documents)
+            <h3>@section.Type.PluralName</h3>
+            @foreach (var document in section.Documents)
             {
                 <DocumentRow @key="document.NodeId" Model="Model" Document="document" OnRename="OnRename" OnDelete="OnDelete" />
             }
-            @if (documents.Count == 0)
+            @if (section.Documents.Count == 0)
             {
                 <p class="rl-hint">None yet.</p>
             }
-            <RadzenButton Text="@choice.Label" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                          Disabled="!Model.HasRoomFor(Node, choice.Type.Id)" Click="() => OnCreate.InvokeAsync(new(Node, choice.Type))" />
+            @if (section.Create is { } choice)
+            {
+                <RadzenButton Text="@choice.Label" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                              Disabled="!Model.HasRoomFor(Node, choice.Type.Id)" Click="() => OnCreate.InvokeAsync(new(Node, choice.Type))" />
+            }
         </section>
     }
 

@@ -92,7 +92,7 @@
                     <span class="rl-card-words">
                         @if (activity?.ManuscriptWords is { } manuscript)
                         {
-                            <span><b>@Formats.Count(manuscript, "manuscript word", "manuscript words")</b> · </span>
+                            <span><b>@Formats.Count(manuscript, "manuscript word", "manuscript words")</b><br /></span>
                         }
                         <span>@Formats.Count(activity?.TotalWords ?? 0, "word in all documents", "words in all documents")</span>
                     </span>
@@ -125,10 +125,16 @@
                                 {
                                     <li>
                                         <span class="rl-type-swatch" style="background:@CssColors.ToCss(type.ColorHex)"></span>
-                                        <span>@Formats.Count(type.Nodes, type.Name, type.PluralName)</span>
+                                       
                                         @if (type.HasDocument)
                                         {
-                                            <span class="rl-muted">@Formats.Words(type.Words)</span>
+                                            <span>@Formats.Count(type.Nodes, type.Name, type.PluralName) <br />
+                                                <span class="rl-muted">@Formats.Words(type.Words)</span>
+                                            </span>                           
+                                        }
+                                        else
+                                        {
+                                            <span>@Formats.Count(type.Nodes, type.Name, type.PluralName)</span>
                                         }
                                     </li>
                                 }

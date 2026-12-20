@@ -54,6 +54,14 @@ public abstract class RestoreVersionTests(IDatabaseProvider provider) : DataTest
     }
 
     [Fact]
+    public async Task Restoring_the_version_the_caller_wrongly_thinks_is_current_is_a_conflict_F475()
+    {
+        var (_, first, _) = await TwoSavesAsync();
+
+        await AssertFailsAsync(DataErrorCode.Conflict, () => H.Documents.RestoreRevisionAsync(first.RevisionId, first.RevisionId));
+    }
+
+    [Fact]
     public async Task The_current_text_and_text_equal_to_it_cannot_be_restored_F475()
     {
         var (outline, first, second) = await TwoSavesAsync();

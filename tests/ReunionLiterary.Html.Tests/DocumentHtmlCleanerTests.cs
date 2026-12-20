@@ -8,6 +8,12 @@ public class DocumentHtmlCleanerTests
     private readonly DocumentHtmlCleaner _cleaner = new();
 
     [Theory]
+    [InlineData("<p style=\"position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 9999\">Hi</p>", "<p>Hi</p>")]
+    [InlineData("<div style=\"position: absolute; color: red\">Hi</div>", "<div style=\"color: rgba(255, 0, 0, 1)\">Hi</div>")]
+    public void A_document_cannot_position_itself_over_the_app_F41_3(string html, string expected) =>
+        Assert.Equal(expected, _cleaner.Clean(html));
+
+    [Theory]
     [InlineData("", "")]
     [InlineData("   ", "")]
     [InlineData("<P>One</P><P>Two</P>", "<p>One</p><p>Two</p>")]

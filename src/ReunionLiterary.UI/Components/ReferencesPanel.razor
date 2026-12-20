@@ -3,7 +3,8 @@
 
 @* A document's references (F-50-F-53): what it references, with a type badge (darker when the target is a document), a
    type-ahead to add one (F-51), "Auto" to suggest some from its text (F-53), and what references it (F-52).
-   The structure decides what a document may reference (a reference type with a rule to any type, A.9). *@
+   The structure decides what a document may reference (a reference type with a rule to any type, A.9).
+   A read-only universe only lists them. *@
 <div class="rl-refs">
     <section>
         <h3>What this document references</h3>
@@ -41,27 +42,33 @@
                                 <a class="rl-name rl-ref-name" href="@ListUrl(target)">@target.Name</a>
                             }
 
-                            <ConfirmButton Text="✕" ConfirmText="Remove?" Size="ButtonSize.ExtraSmall" Title="@($"Remove the reference to {target.Name}")"
-                                           OnConfirm="() => RemoveAsync(reference)" />
+                            @if (Model.CanWrite)
+                            {
+                                <ConfirmButton Text="✕" ConfirmText="Remove?" Size="ButtonSize.ExtraSmall" Title="@($"Remove the reference to {target.Name}")"
+                                               OnConfirm="() => RemoveAsync(reference)" />
+                            }
                         </li>
                     }
                 }
             </ul>
 
-            <div class="rl-ref-add">
-                <NodePicker Model="Model" Among="Targets" Max="25" Placeholder="Add a reference…" OnPick="n => _pending = n" />
-                @if (_pending is not null)
-                {
-                    <div class="rl-ref-pending">
-                        <span>@Model.DisplayName(_pending)</span>
-                        <RadzenButton Text="Add" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click="AddPendingAsync" />
-                        <RadzenButton Icon="close" Variant="Variant.Text" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" title="Cancel" Click="() => _pending = null" />
-                    </div>
-                }
+            @if (Model.CanWrite)
+            {
+                <div class="rl-ref-add">
+                    <NodePicker Model="Model" Among="Targets" Max="25" Placeholder="Add a reference…" OnPick="n => _pending = n" />
+                    @if (_pending is not null)
+                    {
+                        <div class="rl-ref-pending">
+                            <span>@Model.DisplayName(_pending)</span>
+                            <RadzenButton Text="Add" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Click="AddPendingAsync" />
+                            <RadzenButton Icon="close" Variant="Variant.Text" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" title="Cancel" Click="() => _pending = null" />
+                        </div>
+                    }
 
-                <RadzenButton Text="Auto" Icon="auto_fix_high" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                              title="Suggest references from this document's text" Click="OpenSuggestions" />
-            </div>
+                    <RadzenButton Text="Auto" Icon="auto_fix_high" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                  title="Suggest references from this document's text" Click="OpenSuggestions" />
+                </div>
+            }
             @if (_problem is not null)
             {
                 <p class="rl-error">@_problem</p>
@@ -95,7 +102,7 @@
     </section>
 </div>
 
-@if (_suggestions is not null)
+@if (_suggestions is not null && Model.CanWrite)
 {
     <Modal Title="Suggested references" Class="rl-suggest" OnClose="CloseSuggestions">
         <ChildContent>

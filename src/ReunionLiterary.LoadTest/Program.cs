@@ -14,6 +14,7 @@ const string Help = """
       --load-only <minutes> upload nothing: run the readers over what an earlier run created
       --seed <n>            a different story (default 731)
       --state <folder>      where progress and reports are kept (default: the current folder)
+      --links               upload nothing: link what an earlier run created (with --dry-run, only count the links)
       --dry-run             count what would be generated, and stop
 
     The universe should be made from TRWEdit3 Classic, with agent access approved and the token able to edit.
@@ -33,7 +34,7 @@ for (var i = 0; i < args.Length; i++)
     values.Add(value);
 }
 
-string[] known = ["--url", "--token", "--universe", "--concurrency", "--readers", "--load-only", "--seed", "--state", "--dry-run", "--help"];
+string[] known = ["--url", "--token", "--universe", "--concurrency", "--readers", "--load-only", "--seed", "--state", "--links", "--dry-run", "--help"];
 if (args.Length == 0 || options.ContainsKey("--help") || options.Keys.Any(k => !known.Contains(k, StringComparer.OrdinalIgnoreCase)))
 {
     Console.WriteLine(Help);
@@ -49,7 +50,7 @@ try
     var story = Story.Build(spec);
     var all = story.Descendants().ToList();
     Console.WriteLine($"Generated {all.Count} items and {all.Sum(i => (long)WordCounter.Count(i.Text))} words.");
-    if (options.ContainsKey("--dry-run"))
+    if (options.ContainsKey("--dry-run") && !options.ContainsKey("--links"))
     {
         foreach (var type in all.GroupBy(i => i.Type))
         {
@@ -103,6 +104,18 @@ try
     {
         readersStop.CancelAfter(TimeSpan.FromMinutes(loadOnly));
         readers = Math.Max(1, readers);
+    }
+
+    if (options.ContainsKey("--links"))
+    {
+        var linker = new Linker(agents, journal, Console.WriteLine);
+        using var linking = new Timer(
+            _ => Console.WriteLine($"{watch.Elapsed:hh\\:mm\\:ss}  {linker.Added} added, {linker.Failures} failed, {stats.Throttled} rate limited"),
+            null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+        await linker.LinkAsync(universeId, story, options.ContainsKey("--dry-run"), stop.Token);
+        Console.WriteLine($"{linker.Added} links added, {linker.Failures} failed.");
+        Console.WriteLine(stats.Report(watch.Elapsed));
+        return linker.Failures == 0 ? 0 : 1;
     }
 
     var reading = Readers.RunAsync(agents, journal, universeId, readers, readersStop.Token);

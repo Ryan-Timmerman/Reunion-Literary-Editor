@@ -374,6 +374,13 @@ public sealed class DocumentService(DataServiceDependencies deps) : DataServiceB
 
         if (DocumentMetrics.SameContent(source.ContentHtml, expected.ContentHtml))
         {
+            // "Current" is only what the caller believes: if a save has happened since, that's the thing to say.
+            var current = await GetAsync(expected.NodeId, ct: ct).ConfigureAwait(false);
+            if (current is not null && current.RevisionId != expectedCurrentRevisionId)
+            {
+                throw new DataException(DataErrorCode.Conflict, "The document was saved since you read it.");
+            }
+
             throw new DataException(DataErrorCode.Invalid, "That version is the same as the current one.");
         }
 

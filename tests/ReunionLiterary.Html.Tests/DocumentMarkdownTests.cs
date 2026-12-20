@@ -5,6 +5,17 @@ public sealed class DocumentMarkdownTests
 {
     private static readonly DocumentHtmlCleaner Cleaner = new();
 
+    [Fact]
+    public void A_tables_column_alignment_survives_the_round_trip_W14_5()
+    {
+        var html = Cleaner.Clean(DocumentMarkdown.ToHtml("| a | b | c | d |\n| :--- | :---: | ---: | --- |\n| 1 | 2 | 3 | 4 |"));
+
+        var markdown = DocumentMarkdown.FromHtml(html);
+
+        Assert.Contains("| :--- | :---: | ---: | --- |", markdown, StringComparison.Ordinal);
+        Assert.True(DocumentMarkdown.RoundTrips(html, Cleaner));
+    }
+
     /// <summary>A document read as Markdown and saved back unchanged: what a person wrote must come back as they wrote it.</summary>
     private static (string Before, string After) RoundTrip(string html)
     {

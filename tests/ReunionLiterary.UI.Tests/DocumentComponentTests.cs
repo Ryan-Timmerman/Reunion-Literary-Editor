@@ -151,6 +151,49 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
 
     // ---- References (F-50 to F-53) ----
 
+    [Fact]
+    public async Task A_read_only_universe_lists_references_but_offers_no_way_to_change_them_F05_5()
+    {
+        var model = await ModelAsync();
+        await Get<ReferenceService>().AddAsync(_outline.NodeId, _person.NodeId, model.DocumentReferenceType(model.Node(_outline.NodeId)!)!.Id);
+        var readOnly = UniverseModel.Create(
+            model.Universe, model.Structure, await Get<SnapshotService>().GetUniverseNodesAsync(_universe.Id),
+            await Get<SettingsService>().GetPaletteAsync(_universe.Id), readOnly: new ReadOnlyReason(ReadOnlyKind.ProtectedInTestBuild, "Read-only."));
+
+        var panel = Render<ReferencesPanel>(p => p
+            .Add(c => c.Model, readOnly)
+            .Add(c => c.Document, readOnly.Node(_outline.NodeId)!)
+            .Add(c => c.PlainText, () => "Kaladin"));
+
+        panel.WaitForAssertion(() => Assert.Contains("Kaladin", panel.Find(".rl-ref-list").TextContent, StringComparison.Ordinal));
+        Assert.Empty(panel.FindAll("button"));
+        Assert.Empty(panel.FindAll("input"));
+    }
+
+    [Fact]
+    public async Task A_read_only_universe_shows_an_item_but_offers_no_way_to_edit_or_delete_it_F05_5()
+    {
+        var model = await ModelAsync();
+        var readOnly = UniverseModel.Create(
+            model.Universe, model.Structure, await Get<SnapshotService>().GetUniverseNodesAsync(_universe.Id),
+            await Get<SettingsService>().GetPaletteAsync(_universe.Id), readOnly: new ReadOnlyReason(ReadOnlyKind.ProtectedInTestBuild, "Read-only."));
+        var node = readOnly.Node(_series.NodeId)!;
+        var editor = new NodeEditor();
+        editor.Load(node);
+
+        var panel = Render<SidePanel>(p => p.Add(c => c.Model, readOnly).Add(c => c.Node, node).Add(c => c.Editor, editor));
+
+        Assert.True(panel.Find("input.rl-editor-name").HasAttribute("readonly"));
+        Assert.True(panel.Find("textarea.rl-editor-description").HasAttribute("readonly"));
+        Assert.Empty(panel.FindAll(".rl-tag-button"));
+        panel.Find(".rl-menu > button").Click();
+        Assert.DoesNotContain("Delete", panel.Find(".rl-menu").TextContent, StringComparison.Ordinal);
+        foreach (var kind in readOnly.LinkKinds(node))
+        {
+            Assert.DoesNotContain($"{kind.Label}…", panel.Find(".rl-menu").TextContent, StringComparison.Ordinal);
+        }
+    }
+
     private async Task<IRenderedComponent<ReferencesPanel>> RenderPanelAsync(NodeSnapshot document, string text = "")
     {
         var model = await ModelAsync();
