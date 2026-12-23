@@ -289,7 +289,7 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
         var page = Render<DocumentHistoryPage>(p => p
             .Add(c => c.UniverseId, _universe.Id)
             .Add(c => c.NodeId, _outline.NodeId));
-        page.WaitForElement(".rl-history-list");
+        page.WaitForElement(".rl-history-detail"); // the list shows first; the selected revision loads after it
         return page;
     }
 
@@ -352,6 +352,8 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
 
     private static void Confirm(IRenderedComponent<DocumentHistoryPage> page, string text, string confirmText)
     {
+        // The button is offered once the page has compared the version with the current one, after the rest of the detail.
+        page.WaitForAssertion(() => Assert.Contains(page.FindAll(".rl-history-label .rz-button"), b => b.TextContent.Contains(text, StringComparison.Ordinal)));
         page.FindAll(".rl-history-label .rz-button").Single(b => b.TextContent.Contains(text, StringComparison.Ordinal)).Click();
         // The button re-renders armed a moment after the first click.
         page.WaitForAssertion(() => Assert.Contains(page.FindAll(".rl-history-label .rz-button"), b => b.TextContent.Contains(confirmText, StringComparison.Ordinal)));

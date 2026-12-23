@@ -70,7 +70,8 @@ public sealed class AgentPanelTests(PostgresServer server) : BunitContext, IAsyn
     private IRenderedComponent<AgentPanel> Panel(UniverseRole role = UniverseRole.Owner, bool canWrite = true)
     {
         var panel = Render<AgentPanel>(p => p.Add(x => x.UniverseId, _universeId).Add(x => x.Role, role).Add(x => x.CanWrite, canWrite));
-        panel.WaitForAssertion(() => Assert.Contains("Undo agents", panel.Markup, StringComparison.Ordinal));
+        // Preview is off until the start time is set, the last step of loading: before that the panel is only partly ready.
+        panel.WaitForAssertion(() => Assert.False(panel.Find("button:contains('Preview')").HasAttribute("disabled")));
         return panel;
     }
 
@@ -203,7 +204,7 @@ public sealed class AgentPanelTests(PostgresServer server) : BunitContext, IAsyn
 
         panel.Find("input.rl-agent-documents-only").Change(true);
 
-        Assert.True(panel.Find("button:contains('Delete for good')").HasAttribute("disabled"));
+        panel.WaitForAssertion(() => Assert.True(panel.Find("button:contains('Delete for good')").HasAttribute("disabled")));
         Assert.Contains("items and documents", panel.Markup, StringComparison.Ordinal);
         Assert.False(panel.Find("button:contains('Undo')").HasAttribute("disabled"));
     }
