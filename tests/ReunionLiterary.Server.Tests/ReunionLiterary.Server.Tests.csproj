@@ -33,5 +33,7 @@
     <!-- The PostgreSQL server and the fake clock the data tests use. -->
     <Compile Include="..\ReunionLiterary.Data.Tests\Infrastructure\TestDatabases.cs" Link="Infrastructure\TestDatabases.cs" />
     <Compile Include="..\ReunionLiterary.Data.Tests\Infrastructure\TestClock.cs" Link="Infrastructure\TestClock.cs" />
+    <!-- The wait limit for rendered pages. -->
+    <Compile Include="..\ReunionLiterary.UI.Tests\Infrastructure\BunitDefaults.cs" Link="Infrastructure\BunitDefaults.cs" />
   </ItemGroup>
 </Project>
