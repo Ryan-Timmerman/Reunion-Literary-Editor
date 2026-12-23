@@ -67,13 +67,28 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         StampAgentRevisions();
+        RefuseUnstorableText();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         StampAgentRevisions();
+        RefuseUnstorableText();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    // Here, where every tracked write passes, so no service can forget it (A.4). The driver's own failure isn't one pages expect, and
+    // would end the user's circuit. Writes that bypass the tracker (ExecuteUpdate) call DataException.EnsureStorable themselves.
+    private void RefuseUnstorableText()
+    {
+        foreach (var entry in ChangeTracker.Entries().Where(e => e.State is EntityState.Added or EntityState.Modified))
+        {
+            foreach (var property in entry.Properties.Where(p => p.Metadata.ClrType == typeof(string) && (entry.State == EntityState.Added || p.IsModified)))
+            {
+                DataException.EnsureStorable((string?)property.CurrentValue);
+            }
+        }
     }
 
     private void StampAgentRevisions()
@@ -151,6 +166,27 @@ public abstract class ReunionDbContext(DbContextOptions options) : DbContext(opt
     /// each miss the other's uncommitted change and leave <c>UniverseAccess</c> stale (A.2). Always taken before universe locks.
     /// </summary>
     protected internal virtual Task LockAudienceAsync(Guid? audienceId, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// Locks a user's structure designs, so two saves can't both pass the limit on unused ones, and a save can't slip past the removal
+    /// of the account (W-14.12).
+    /// </summary>
+    protected internal virtual Task LockDesignsAsync(Guid userId, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Ends another account's design share codes, for a server administrator disabling it (W-14.12).</summary>
+    protected internal virtual Task EndDesignSharesAsync(Guid userId, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// Deletes the designs of an account already marked removed in this transaction, for a server administrator (W-14.12).
+    /// </summary>
+    protected internal virtual Task DeleteRemovedDesignsAsync(Guid userId, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// The design behind a live share code (W-14.12), which is someone else's and so hidden by row-level security: PostgreSQL reads it
+    /// through a function that gives only what a copy needs. Null when no live code has this hash. Designs exist only on PostgreSQL.
+    /// </summary>
+    protected internal virtual Task<Services.SharedDesign?> FindSharedDesignAsync(string hash, DateTime now, CancellationToken ct) =>
+        Task.FromResult<Services.SharedDesign?>(null);
 
     /// <summary>
     /// Search rows queued by the write in progress, written by <see cref="Services.DataServiceBase"/>'s flush just before commit

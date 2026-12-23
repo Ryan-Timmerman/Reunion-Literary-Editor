@@ -1,3 +1,5 @@
+using ReunionLiterary.Core.Text;
+
 namespace ReunionLiterary.Data;
 
 /// <summary>Why a write was refused.</summary>
@@ -40,6 +42,16 @@ public enum DataErrorCode
 /// <summary>A write rule (A.4) refused an operation. The message is safe to show: it never contains content (A.13 rule 8).</summary>
 public sealed class DataException : Exception
 {
+    /// <summary>Refuses text the database can't hold (<see cref="StorableText"/>), with a message that says what to do and not what it was.</summary>
+    internal static void EnsureStorable(string? text)
+    {
+        if (!StorableText.IsStorable(text))
+        {
+            throw new DataException(DataErrorCode.Invalid,
+                "The text contains an invisible character that can't be saved. Delete the text and type it again instead of pasting it.");
+        }
+    }
+
     public DataException()
     {
     }

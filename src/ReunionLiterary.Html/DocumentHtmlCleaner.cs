@@ -14,6 +14,7 @@ namespace ReunionLiterary.Html;
 /// <remarks>
 /// Steps, in order:
 /// <list type="number">
+/// <item>Drop characters the database can't hold (<see cref="StorableText"/>): invisible, and no reason to refuse a save.</item>
 /// <item>Keep only the body of a full document.</item>
 /// <item>Remove elements whose content is never text (<c>script</c>, <c>style</c>, <c>iframe</c>, …), with their content.</item>
 /// <item>Normalize old markup: <c>&lt;font&gt;</c> becomes a <c>&lt;span&gt;</c> with the same styles;
@@ -79,7 +80,7 @@ public sealed partial class DocumentHtmlCleaner : IHtmlCleaner
             return "";
         }
 
-        var document = s_parser.ParseDocument(html);
+        var document = s_parser.ParseDocument(StorableText.Clean(html));
         if (document.Body is not { } body)
         {
             return "";

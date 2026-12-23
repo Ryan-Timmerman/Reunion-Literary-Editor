@@ -278,6 +278,26 @@ html, body {
     box-sizing: border-box;
 }
 
+/* Designs in the New universe panel: the outline and its actions, and opening a file or a share code. */
+.rl-design {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+.rl-design > summary {
+    cursor: pointer;
+    color: var(--rl-muted);
+}
+
+.rl-outline {
+    white-space: pre-wrap;
+    font-size: 0.85rem;
+    max-height: 20rem;
+    overflow: auto;
+    background: var(--rl-bar);
+    padding: 0.5rem;
+}
+
 .rl-report {
     white-space: pre-wrap;
     font-size: 0.8rem;

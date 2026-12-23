@@ -1,5 +1,5 @@
-@* New universe (F-01, F-110): a name, and a template or another universe's structure to start from, and on a server
-   who can see it (W-03.5): private unless you choose otherwise. Advanced settings (F-110.3) edit the chosen structure for this
+@* New universe (F-01, F-110): a name, and a template, another universe's structure, a design an agent saved (servers with
+   accounts only) or a design file to start from, and on a server who can see it (W-03.5): private unless you choose otherwise. Advanced settings (F-110.3) edit the chosen structure for this
    universe only; they are never saved back to the template. *@
 @using ReunionLiterary.UI.Model
 @using ReunionLiterary.Core.Access
@@ -9,8 +9,11 @@
 @inject IHostAccount Account
 @inject TemplateService Templates
 @inject UniverseService UniverseService
+@inject StructureDesignService Designs
 @inject NavigationManager Navigation
 @inject UiWrites Writes
+@inject IFileSaver Saver
+@inject SessionState Session
 
 <section class="rl-panel">
     <h2>New universe</h2>
@@ -22,10 +25,101 @@
         <RadzenTextArea Name="newDescription" @bind-Value="_description" Rows="2" />
 
         <RadzenLabel Text="Start from" Component="startFrom" />
-        <RadzenDropDown Name="startFrom" TValue="string" Data="_sources" TextProperty="Text" ValueProperty="Key" @bind-Value="_source" Change="LoadDraftAsync" Style="width: 100%" />
+        <RadzenDropDown Name="startFrom" TValue="string" Data="_sources" TextProperty="Text" ValueProperty="Key" @bind-Value="_source" Change="OnSourceChangedAsync" Disabled="_busy" Style="width: 100%" />
         @if (_sources.FirstOrDefault(s => s.Key == _source) is { Description.Length: > 0 } chosen)
         {
             <p class="rl-hint">@chosen.Description</p>
+        }
+        @if (_linkMessage is not null)
+        {
+            <p class="rl-hint" role="alert">
+                @_linkMessage
+                @if (_linkUniverse is { } made)
+                {
+                    <a class="rl-link" href="@($"universe/{made.Id:D}")">Open “@made.Name”</a>
+                }
+                @if (_linkUsed is { } used)
+                {
+                    @* A used design is offered nowhere else, so this is where it can be got rid of. *@
+                    <ConfirmButton Text="Delete this design" ConfirmText="Click again to delete the design" Icon="delete" Size="ButtonSize.Small"
+                                   Style="ButtonStyle.Light" Disabled="_busy" OnConfirm="() => DeleteAsync(used)" />
+                }
+            </p>
+        }
+        @if (Preview is { } preview)
+        {
+            <div class="rl-design">
+                @if (_design?.Info.AgentName is { } agent)
+                {
+                    <p class="rl-hint">Designed with <i>@agent</i></p>
+                }
+                @if (!_advanced)
+                {
+                    @* The design as saved; with Advanced settings on, the editor shows what will be made. Plain text, never markup. *@
+                    <pre class="rl-outline" role="region" tabindex="0" aria-label="Design outline">@StructureOutline.Write(preview)</pre>
+                }
+                @if (_design is not null)
+                {
+                    <div class="rl-actions">
+                        <RadzenButton Text="Save as file" Icon="download" Click="SaveFileAsync" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Disabled="_busy" />
+                        <RadzenButton Text="@(_sharedUntil is null ? "Share with a code" : "New share code")" Icon="share" Click="ShareAsync"
+                                      ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Disabled="_busy || _stale" />
+                        <ConfirmButton Text="Delete this design" ConfirmText="Click again to delete the design" Icon="delete" Size="ButtonSize.Small"
+                                       Style="ButtonStyle.Light" Disabled="_busy" OnConfirm="() => DeleteAsync(_design.Info.Id)" />
+                    </div>
+                    @if (_saved is not null)
+                    {
+                        <p class="rl-hint" role="status">@_saved</p>
+                    }
+                    @if (_newCode is not null)
+                    {
+                        <section class="rl-panel rl-invite-link">
+                            <p>The share code. Copy it now: it won't be shown again. Anyone with an account on this server who has it can copy this design.</p>
+                            <input readonly class="rl-copy" value="@_newCode.Code" aria-label="New share code" />
+                            <RadzenButton Text="Done" Click="() => _newCode = null" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" />
+                        </section>
+                    }
+                    @if (_sharedUntil is { } until)
+                    {
+                        <p class="rl-hint">
+                            A share code works until @Formats.LocalDateTime(until, Session.TimeZone), or until the design changes, is deleted or is used.
+                            <RadzenButton Text="Stop sharing" Click="StopSharingAsync" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Disabled="_busy" />
+                        </p>
+                    }
+                }
+            </div>
+        }
+
+        @if (_ready)
+        {
+            @* Not before loading is done, which would replace what a file or code had just added. *@
+            <details class="rl-design">
+                <summary>@(DesignsAvailable ? "Use a design file or a share code" : "Use a design file")</summary>
+                <div class="rl-editor-row">
+                    <label>Design file <InputFile OnChange="OpenFileAsync" disabled="@_busy" aria-label="Open a design file" /></label>
+                </div>
+                @if (_fileProblems.Count > 0)
+                {
+                    <ul class="rl-error" role="alert">
+                        @foreach (var problem in _fileProblems)
+                        {
+                            <li>@problem</li>
+                        }
+                    </ul>
+                }
+                @if (DesignsAvailable)
+                {
+                    <div class="rl-editor-row">
+                        <RadzenLabel Text="Share code" Component="shareCode" />
+                        <RadzenTextBox Name="shareCode" @bind-Value="_code" MaxLength="100" autocomplete="off" />
+                        <RadzenButton Text="Add the design" Icon="add" Click="RedeemAsync" Disabled="_busy" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" />
+                    </div>
+                    @if (_codeError is not null)
+                    {
+                        <p class="rl-error" role="alert">@_codeError</p>
+                    }
+                }
+            </details>
         }
 
         <label class="rl-check">
@@ -73,16 +167,47 @@
     }
     @if (_error is not null)
     {
-        <p class="rl-error">@_error</p>
+        <p class="rl-error" role="alert">@_error</p>
     }
     <div class="rl-actions">
-        <RadzenButton Text="Create" Icon="check" Click="CreateAsync" Disabled="_busy || string.IsNullOrWhiteSpace(_name) || _source is null || (_advanced && (_draft is null || _draftSource != _source || !_draft.Validate().IsValid))" ButtonStyle="ButtonStyle.Primary" />
+        @if (_stale)
+        {
+            <RadzenButton Text="Reload the design" Icon="refresh" Click="ReloadDesignAsync" ButtonStyle="ButtonStyle.Primary" title="Shows the design as it is now. Advanced settings start again from it." />
+        }
+        <RadzenButton Text="Create" Icon="check" Click="CreateAsync" Disabled="!CanCreate" ButtonStyle="ButtonStyle.Primary" />
         <RadzenButton Text="Cancel" Click="OnCancel" ButtonStyle="ButtonStyle.Light" />
     </div>
 </section>
 
 @code {
     private sealed record Source(string Key, string Text, string Description);
+
+    private enum SourceKind { Template, Universe, Design, File }
+
+    /// <summary>A design read from a file: held here only, so nothing of it reaches the database before Create.</summary>
+    private sealed record OpenedFile(string Key, StructureBlueprint Design, UniverseStructure Structure);
+
+    private OpenedFile? _file;
+    private IReadOnlyList<string> _fileProblems = [];
+    private string _code = "";
+    private string? _codeError;
+    private string? _saved;
+    private DateTime? _sharedUntil;          // when the chosen design's share code ends, if it has one
+    private DesignShareCode? _newCode;       // shown once
+
+    private const string DesignNotFound = "That design wasn't found. It may have been deleted, or it belongs to another account.";
+
+    private const string DesignUsed = "A universe has already been created from this design.";
+
+    private StructureDesignDetail? _design; // the chosen design as the user sees it; its version is what gets created
+    private bool _stale;                    // the design changed after it was shown
+    private bool _ready;
+    private string? _appliedLink;
+    private string? _linkMessage;
+    private UniverseSummary? _linkUniverse;
+    private Guid? _linkUsed;                // the used design a link asked for
+    private string? _filledName;            // what a design last put in the name and description boxes
+    private string? _filledDescription;
 
     private List<Source> _sources = [];
     private string? _source;
@@ -111,6 +236,41 @@
 
     [Parameter] public EventCallback OnCancel { get; set; }
 
+    /// <summary>The design a link asked for (<c>?design=</c>), as it was written; it may be anything.</summary>
+    [Parameter] public string? DesignLink { get; set; }
+
+    /// <summary>The design that <see cref="DesignLink"/> names was deleted here, so the link is finished with.</summary>
+    [Parameter] public EventCallback OnLinkedDesignDeleted { get; set; }
+
+    // Local apps have no accounts and no designs table, and a guest has no designs.
+    private bool DesignsAvailable => Account.HasAccounts && !Account.IsGuest;
+
+    // The structure of the chosen design or file, as shown.
+    private UniverseStructure? Preview => _source is null ? null : Parse(_source) switch
+    {
+        (SourceKind.Design, var id) when _design?.Info.Id == id => _design.Structure,
+        (SourceKind.File, _) when _file?.Key == _source => _file.Structure,
+        _ => null,
+    };
+
+    private bool CanCreate =>
+        !_busy && !string.IsNullOrWhiteSpace(_name) && _source is not null
+        && (Parse(_source).Kind != SourceKind.Design || (!_stale && _design?.Info.Id == Parse(_source).Id))
+        && (Parse(_source).Kind != SourceKind.File || _file?.Key == _source)
+        && (!_advanced || (_draft is not null && _draftSource == _source && _draft.Validate().IsValid));
+
+    private static (SourceKind Kind, Guid Id) Parse(string key) => (key[0] switch
+    {
+        't' => SourceKind.Template,
+        'u' => SourceKind.Universe,
+        'd' => SourceKind.Design,
+        'f' => SourceKind.File,
+        _ => throw new InvalidOperationException("Unknown kind of source."),
+    }, Guid.Parse(key[2..]));
+
+    private static Source DesignSource(StructureDesignInfo info) =>
+        new($"d:{info.Id:D}", $"Design: {info.Name}", "A structure designed with an agent, saved in your account.");
+
     protected override async Task OnInitializedAsync()
     {
         var templates = await Templates.ListAsync();
@@ -123,6 +283,402 @@
             _groups = [.. (await Groups.ListAsync()).Where(g => g.MyRole is not null)];
             _allowEveryone = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowEveryoneSharing);
             _allowGlobal = await ServerSettings.GetBoolAsync(ServerSettingKeys.AllowGlobalSharing);
+        }
+
+        if (DesignsAvailable)
+        {
+            _error = await Writes.RunAsync(async () =>
+                _sources.AddRange((await Designs.ListAsync()).Where(d => d.UsedAt is null).Select(DesignSource)));
+        }
+
+        _ready = true;
+    }
+
+    // Runs after OnInitializedAsync has finished, and again when the link changes while the panel is open.
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!_ready || DesignLink == _appliedLink)
+        {
+            return;
+        }
+
+        _appliedLink = DesignLink;
+        ForgetLink();
+        if (!string.IsNullOrEmpty(DesignLink))
+        {
+            await OpenLinkAsync(DesignLink);
+        }
+    }
+
+    private async Task OpenLinkAsync(string link)
+    {
+        if (!DesignsAvailable || !Guid.TryParse(link, out var id))
+        {
+            _linkMessage = DesignNotFound;
+            return;
+        }
+
+        var source = _source;
+        var (found, problem) = await ReadDesignAsync(id);
+        if (link != DesignLink || source != _source)
+        {
+            return; // another link arrived meanwhile, or the user chose something
+        }
+
+        if (found is null)
+        {
+            _linkMessage = problem;
+        }
+        else if (found.Info.UsedAt is not null)
+        {
+            _linkMessage = DesignUsed;
+            _linkUsed = found.Info.Id;
+            if (found.Info.UniverseId is { } made)
+            {
+                await Writes.RunAsync(async () => _linkUniverse = (await UniverseService.ListAsync(includeArchived: true)).FirstOrDefault(u => u.Id == made));
+            }
+        }
+        else
+        {
+            _source = DesignSource(found.Info).Key;
+            _error = null;
+            await ShowAsync(found);
+            await LoadDraftAsync();
+        }
+    }
+
+    private async Task<(StructureDesignDetail? Design, string? Problem)> ReadDesignAsync(Guid id)
+    {
+        StructureDesignDetail? found = null;
+        var problem = await Writes.RunAsync(async () =>
+        {
+            try
+            {
+                found = await Designs.GetAsync(id);
+            }
+            catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+            {
+            }
+        });
+        return (found, found is null ? problem ?? DesignNotFound : null);
+    }
+
+    /// <summary>Shows a loaded design.</summary>
+    private async Task ShowAsync(StructureDesignDetail design)
+    {
+        ForgetShare();
+        _design = design;
+        _stale = false;
+        _draft = null;
+        _draftSource = null;
+        var source = DesignSource(design.Info);
+        var at = _sources.FindIndex(s => s.Key == source.Key);
+        _sources = [.. _sources]; // a new list, so the dropdown redraws
+        if (at < 0)
+        {
+            _sources.Add(source);
+        }
+        else
+        {
+            _sources[at] = source;
+        }
+
+        Fill(design.Info.Name, design.Info.Description);
+        DateTime? until = null;
+        await Writes.RunAsync(async () => until = await Designs.GetShareExpiryAsync(design.Info.Id));
+        if (_design?.Info.Id == design.Info.Id)
+        {
+            _sharedUntil = until;
+        }
+    }
+
+    // Fills the name and description only where the user hasn't typed: an empty box, or one still holding what a design put there.
+    private void Fill(string name, string description)
+    {
+        if (string.IsNullOrWhiteSpace(_name) || _name == _filledName)
+        {
+            _name = _filledName = name;
+        }
+
+        if (string.IsNullOrWhiteSpace(_description) || _description == _filledDescription)
+        {
+            _description = _filledDescription = description;
+        }
+    }
+
+    // What was said about one design's file and share code says nothing about another's.
+    private void ForgetShare()
+    {
+        _saved = null;
+        _newCode = null;
+        _sharedUntil = null;
+    }
+
+    private async Task SaveFileAsync()
+    {
+        if (_design is not { } design)
+        {
+            return;
+        }
+
+        _saved = null;
+        _error = null;
+        var data = StructureDesignFile.Write(StructureBlueprint.FromStructure(design.Structure, design.Info.Name, design.Info.Description));
+        try
+        {
+            _saved = await Saver.SaveAsync(ExportFileNames.For(design.Info.Name, StructureDesignFile.Extension), "application/json", data);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or JSException or JSDisconnectedException)
+        {
+            _error = $"The file couldn't be saved: {ex.Message}";
+        }
+    }
+
+    private async Task ShareAsync()
+    {
+        if (_busy || _design is not { } design)
+        {
+            return; // a second click would replace the code the first one is about to show
+        }
+
+        _newCode = null;
+        _busy = true;
+        DesignShareCode? code = null;
+        var problem = await Writes.RunAsync(async () => code = await Designs.CreateShareCodeAsync(design.Info.Id, design.Info.Version));
+        if (_design?.Info.Id != design.Info.Id)
+        {
+            // Another design is on screen, where this code would be taken for its own, so no one gets it.
+            if (code is not null)
+            {
+                _error = await Writes.RunAsync(() => Designs.RevokeShareCodeAsync(design.Info.Id));
+            }
+        }
+        else
+        {
+            _error = problem;
+            if (code is not null)
+            {
+                _newCode = code;
+                _sharedUntil = code.ExpiresAt;
+            }
+            else if (await ReadDesignAsync(design.Info.Id) is { Design.Info.Version: var version } && version != design.Info.Version)
+            {
+                _stale = true; // never share what the user hasn't seen
+            }
+        }
+
+        _busy = false;
+    }
+
+    private async Task StopSharingAsync()
+    {
+        if (_busy || _design is not { } design)
+        {
+            return;
+        }
+
+        _busy = true;
+        var problem = await Writes.RunAsync(() => Designs.RevokeShareCodeAsync(design.Info.Id));
+        if (_design?.Info.Id == design.Info.Id)
+        {
+            _error = problem;
+            if (problem is null)
+            {
+                _newCode = null;
+                _sharedUntil = null;
+            }
+        }
+
+        _busy = false;
+    }
+
+    private async Task RedeemAsync()
+    {
+        if (_busy || string.IsNullOrWhiteSpace(_code))
+        {
+            return; // a second click would make a second copy
+        }
+
+        StructureDesignDetail? copy = null;
+        _busy = true;
+        _codeError = await Writes.RunAsync(async () => copy = await Designs.RedeemShareCodeAsync(_code));
+        if (copy is not null)
+        {
+            _code = "";
+            _error = null;
+            ForgetLink();
+            _source = DesignSource(copy.Info).Key;
+            await ShowAsync(copy);
+            await LoadDraftAsync();
+        }
+
+        _busy = false;
+    }
+
+    private async Task OpenFileAsync(InputFileChangeEventArgs e)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        // Nothing is created or chosen until the file is in, which would otherwise happen under the user's hands.
+        _busy = true;
+        try
+        {
+            await ReadFileAsync(e);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ReadFileAsync(InputFileChangeEventArgs e)
+    {
+        _fileProblems = [];
+        DesignFileResult? read = null;
+        try
+        {
+            if (e.File.Size <= StructureDesignFile.MaxBytes)
+            {
+                // The size a file claims isn't trusted: the stream is read only up to the limit.
+                await using var stream = e.File.OpenReadStream(StructureDesignFile.MaxBytes);
+                if (await StructureDesignFile.ReadBytesAsync(stream) is { } data)
+                {
+                    read = StructureDesignFile.Read(data);
+                }
+            }
+        }
+        catch (IOException)
+        {
+            _fileProblems = ["The file couldn't be read."];
+            return;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or JSException or JSDisconnectedException or ObjectDisposedException)
+        {
+            return; // the page closed or the connection dropped mid-read
+        }
+
+        if (read is not { Structure: { } structure, Design: { } design })
+        {
+            _fileProblems = read?.Problems ?? [$"The file is larger than the {StructureDesignFile.MaxBytes / 1024} KB a design file can be."];
+            return;
+        }
+
+        _file = new OpenedFile($"f:{Guid.NewGuid():D}", design, structure);
+        _sources = [.. _sources.Where(s => Parse(s.Key).Kind != SourceKind.File), new Source(_file.Key, $"File: {design.Name}", "A design opened from a file. It is saved only as the universe you create.")];
+        _source = _file.Key;
+        _design = null;
+        _stale = false;
+        _error = null;
+        ForgetLink();
+        ForgetShare();
+        _draft = null;
+        _draftSource = null;
+        Fill(design.Name!.Trim(), design.Description?.Trim() ?? "");
+        await LoadDraftAsync();
+    }
+
+    private async Task OnSourceChangedAsync()
+    {
+        _error = null;
+        ForgetShare();
+        ForgetLink();
+        await LoadDesignAsync();
+        await LoadDraftAsync();
+    }
+
+    private async Task ReloadDesignAsync()
+    {
+        _error = null;
+        await LoadDesignAsync();
+        await LoadDraftAsync();
+    }
+
+    /// <summary>Loads the chosen design, if the chosen source is one.</summary>
+    private async Task LoadDesignAsync()
+    {
+        _design = null; // never keep the design of a source that is no longer chosen
+        _stale = false;
+        if (_source is not { } source || Parse(source) is not { Kind: SourceKind.Design } chosen)
+        {
+            return;
+        }
+
+        var (found, problem) = await ReadDesignAsync(chosen.Id);
+        if (source != _source)
+        {
+            return;
+        }
+
+        if (found is null)
+        {
+            _error = problem;
+        }
+        else if (found.Info.UsedAt is not null)
+        {
+            _error = DesignUsed;
+        }
+        else
+        {
+            await ShowAsync(found);
+        }
+    }
+
+    // What was said about one link says nothing once something else is chosen.
+    private void ForgetLink()
+    {
+        _linkMessage = null;
+        _linkUniverse = null;
+        _linkUsed = null;
+    }
+
+    private async Task DeleteAsync(Guid designId)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = await Writes.RunAsync(async () =>
+        {
+            try
+            {
+                await Designs.DeleteAsync(designId);
+            }
+            catch (DataException ex) when (ex.Code == DataErrorCode.NotFound)
+            {
+                // Already gone, which is what was asked for.
+            }
+        });
+        _busy = false;
+        if (_error is not null)
+        {
+            return;
+        }
+
+        if (_linkUsed == designId)
+        {
+            ForgetLink();
+        }
+
+        _sources = [.. _sources.Where(s => s.Key != $"d:{designId:D}")];
+        if (_design?.Info.Id == designId)
+        {
+            _source = _sources.FirstOrDefault(s => s.Key == $"t:{ReunionLiterary.Core.Structures.BuiltInTemplates.TrwEdit3ClassicId:D}")?.Key ?? _sources.FirstOrDefault()?.Key;
+            _design = null;
+            _stale = false;
+            _draft = null;
+            _draftSource = null;
+            ForgetShare();
+            await LoadDraftAsync();
+        }
+
+        if (Guid.TryParse(DesignLink, out var linked) && linked == designId)
+        {
+            await OnLinkedDesignDeleted.InvokeAsync();
         }
     }
 
@@ -140,13 +696,36 @@
             return;
         }
 
-        var id = Guid.Parse(_source[2..]);
         var source = _source;
+        var (kind, id) = Parse(source);
         _draft = null; // never keep the structure of a source that is no longer chosen
         _draftSource = null;
+        if (kind == SourceKind.Design)
+        {
+            // The design already on screen, so the outline and the editor can't show different versions.
+            if (_design?.Info.Id == id)
+            {
+                _draft = StructureDraft.From(_design.Structure);
+                _draftSource = source;
+            }
+
+            return;
+        }
+
+        if (kind == SourceKind.File)
+        {
+            if (_file?.Key == source)
+            {
+                _draft = StructureDraft.From(_file.Structure);
+                _draftSource = source;
+            }
+
+            return;
+        }
+
         _error = await Writes.RunAsync(async () =>
         {
-            var structure = source.StartsWith("t:", StringComparison.Ordinal)
+            var structure = kind == SourceKind.Template
                 ? await Templates.GetStructureAsync(id)
                 : await UniverseService.GetStructureAsync(id);
             _draft = StructureDraft.From(structure);
@@ -158,14 +737,33 @@
     {
         _busy = true;
         UniverseSummary? created = null;
-        var id = Guid.Parse(_source![2..]);
-        var fromTemplate = _source.StartsWith("t:", StringComparison.Ordinal);
-        _error = await Writes.RunAsync(async () => created = (_advanced && _draft is not null && _draftSource == _source)
-            ? await UniverseService.CreateAsync(_name.Trim(), _draft.ToStructure(), _description,
-                fromTemplate ? id : null, fromTemplate ? null : id)
-            : fromTemplate
-                ? await UniverseService.CreateFromTemplateAsync(id, _name.Trim(), _description)
-                : await UniverseService.CreateFromUniverseAsync(id, _name.Trim(), _description));
+        var (kind, id) = Parse(_source!);
+        var edited = _advanced && _draft is not null && _draftSource == _source ? _draft : null;
+        var design = _design;
+        var file = _file;
+        _error = await Writes.RunAsync(async () =>
+        {
+            try
+            {
+                created = kind switch
+                {
+                    SourceKind.Design => await UniverseService.CreateFromDesignAsync(
+                        design!.Info.Id, design.Info.Version, _name.Trim(), _description, edited?.ToStructure()),
+                    SourceKind.File => await UniverseService.CreateAsync(_name.Trim(), edited?.ToStructure() ?? file!.Structure, _description, null, null),
+                    SourceKind.Template => edited is null
+                        ? await UniverseService.CreateFromTemplateAsync(id, _name.Trim(), _description)
+                        : await UniverseService.CreateAsync(_name.Trim(), edited.ToStructure(), _description, id, null),
+                    _ => edited is null
+                        ? await UniverseService.CreateFromUniverseAsync(id, _name.Trim(), _description)
+                        : await UniverseService.CreateAsync(_name.Trim(), edited.ToStructure(), _description, null, id),
+                };
+            }
+            catch (DataException ex) when (kind == SourceKind.Design && ex.Code == DataErrorCode.Conflict)
+            {
+                _stale = true; // the user must see the new version before anything is made from it
+                throw;
+            }
+        });
         if (created is not null && _visibility != Visibility.Private)
         {
             // The universe exists and is private; if sharing fails the creator is told and can share from the settings page.

@@ -39,6 +39,19 @@ public sealed class AccountTests(PostgresServer server) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_name_the_database_cannot_hold_is_refused_with_a_message_W_01_2()
+    {
+        foreach (var (userName, displayName) in new[] { ("ad\0min", "Admin"), ("admin", "Ad\0min"), ("admin", "Ad\ud83dmin") })
+        {
+            var result = await H.Accounts.SetupAsync(H.NewSetupToken(), userName, GoodPassword, displayName);
+            Assert.False(result.Succeeded);
+            Assert.Contains("can't be saved", Assert.Single(result.Errors), StringComparison.Ordinal);
+        }
+
+        Assert.True(await H.Accounts.NeedsSetupAsync());
+    }
+
+    [Fact]
     public async Task A_new_server_waits_for_setup_and_the_wrong_token_does_nothing_W_02_1()
     {
         Assert.True(await H.Accounts.NeedsSetupAsync());

@@ -112,6 +112,14 @@ public static class AccessModel
             e.HasIndex(x => x.UniverseId);
         });
 
+        model.Entity<StructureDesign>(e =>
+        {
+            e.ToTable("StructureDesigns");
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
+            e.HasIndex(x => new { x.UserId, x.UsedAt });
+            e.HasIndex(x => x.ShareHash).IsUnique(); // what a share code is looked up by
+        });
+
         // The same rules as the shared model: app-made IDs (A.1), and no cascades (nothing user-visible is hard-deleted).
         foreach (var entity in model.Model.GetEntityTypes().Where(t => t.ClrType.Namespace == typeof(Group).Namespace && IsAccessEntity(t.ClrType)))
         {
@@ -130,5 +138,6 @@ public static class AccessModel
     private static bool IsAccessEntity(Type type) =>
         type == typeof(Group) || type == typeof(GroupMembership) || type == typeof(UniverseGrant)
         || type == typeof(UniverseAccessRow) || type == typeof(UniverseOwnerChange) || type == typeof(Invite) || type == typeof(ServerSetting)
-        || type == typeof(AgentToken) || type == typeof(UniverseAgentAccess) || type == typeof(AgentPurge);
+        || type == typeof(AgentToken) || type == typeof(UniverseAgentAccess) || type == typeof(AgentPurge)
+        || type == typeof(StructureDesign);
 }

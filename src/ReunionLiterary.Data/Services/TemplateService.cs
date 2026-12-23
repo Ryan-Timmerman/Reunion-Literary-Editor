@@ -240,6 +240,9 @@ public sealed class TemplateService(DataServiceDependencies deps) : DataServiceB
         {
             throw new DataException(DataErrorCode.Invalid, "A template needs a name of 1 to 200 characters.");
         }
+
+        DataException.EnsureStorable(name);
+        DataException.EnsureStorable(description);
     }
 
     private static async Task<UniverseTemplate> FindAsync(ReunionDbContext db, Guid templateId, CancellationToken ct) =>

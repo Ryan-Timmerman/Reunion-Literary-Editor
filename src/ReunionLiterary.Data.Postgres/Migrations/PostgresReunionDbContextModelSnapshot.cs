@@ -17,7 +17,7 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219132733_Initial";
+    public override string LastMigrationId => "20261223205458_StructureDesigns";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -845,6 +845,63 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ServerSettings");
             });
 
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.StructureDesign", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("AgentTokenId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Definition")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("DefinitionVersion")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Description")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("ShareExpiresAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("ShareHash")
+                    .HasColumnType("text");
+
+                b.Property<Guid?>("UniverseId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("UsedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Version")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ShareHash")
+                    .IsUnique();
+
+                b.HasIndex("UserId", "UsedAt");
+
+                b.ToTable("StructureDesigns");
+            });
+
         modelBuilder.Entity("ReunionLiterary.Data.Entities.TagPaletteEntry", b =>
             {
                 b.Property<Guid>("Id")
@@ -1565,6 +1622,15 @@ partial class PostgresReunionDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("ReunionLiterary.Data.Entities.User", null)
                     .WithMany()
                     .HasForeignKey("EditedBy")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ReunionLiterary.Data.Entities.StructureDesign", b =>
+            {
+                b.HasOne("ReunionLiterary.Data.Entities.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

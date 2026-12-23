@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using ReunionLiterary.Core.Text;
 using ReunionLiterary.Core.Time;
 
 namespace ReunionLiterary.Importer.Legacy;
@@ -248,7 +249,8 @@ public sealed class LegacyFile : IDisposable
         ? throw new ImportException("A row has no editTime.")
         : ParseTime(r.GetString(i));
 
-    private static string Text(SqliteDataReader r, int i) => r.IsDBNull(i) ? "" : r.GetString(i);
+    // A stray NUL is dropped: SQLite held it, PostgreSQL can't, and it was never visible.
+    private static string Text(SqliteDataReader r, int i) => r.IsDBNull(i) ? "" : StorableText.Clean(r.GetString(i));
 
     private static long Int64(SqliteDataReader r, int i) => r.IsDBNull(i) ? 0 : r.GetInt64(i);
 

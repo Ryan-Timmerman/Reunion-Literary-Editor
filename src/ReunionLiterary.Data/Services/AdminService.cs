@@ -142,11 +142,25 @@ public sealed class AdminService(DataServiceDependencies deps) : AccessServiceBa
             await CloseAsync(db.Set<UniverseGrant>(), grant.Id, now, ct).ConfigureAwait(false);
         }
 
+        // Held until commit, so a design being saved is either deleted below or sees the account removed (W-14.12).
+        await db.LockDesignsAsync(userId, ct).ConfigureAwait(false);
+
         // Marked removed before the recompute, which then gives them no access even from Everyone (W-02.6).
         await db.Users.Where(u => u.Id == userId)
             .ExecuteUpdateAsync(s => s.SetProperty(u => EF.Property<DateTime?>(u, AccessModel.RetiredAt), (DateTime?)now), ct).ConfigureAwait(false);
+        await db.DeleteRemovedDesignsAsync(userId, ct).ConfigureAwait(false);
         var changes = await Deps.AccessIndex.RecomputeUserAsync(db, userId, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         Deps.AccessEvents.Raise(changes);
+    }
+
+    /// <summary>
+    /// Ends the design share codes of an account being disabled (W-14.12). Its designs stay, since it can be enabled again.
+    /// </summary>
+    public async Task EndDesignSharesAsync(Guid userId, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        await db.EndDesignSharesAsync(userId, ct).ConfigureAwait(false);
     }
 }
