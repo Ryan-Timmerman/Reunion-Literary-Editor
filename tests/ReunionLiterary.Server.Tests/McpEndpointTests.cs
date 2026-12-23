@@ -148,9 +148,9 @@ public sealed partial class McpEndpointTests(PostgresServer server) : IAsyncLife
         await using var client = await ConnectAsync(await NewTokenAsync());
         var names = (await client.ListToolsAsync()).Select(t => t.Name).Order().ToList();
         Assert.Equal(
-            ["add_link", "create_item", "delete_item", "edit_item", "edit_link_period", "get_history", "get_item", "get_structure", "get_tree",
-             "label_version", "list_deleted", "list_links", "list_universes", "move_item", "read_document", "remove_link", "remove_version_label",
-             "restore_document_version", "save_document", "search", "undelete_item"],
+            ["add_link", "create_item", "delete_item", "edit_item", "edit_link_period", "get_history", "get_item", "get_structure", "get_tree", "get_universe_design",
+             "label_version", "list_deleted", "list_links", "list_universe_designs", "list_universes", "move_item", "read_document", "remove_link", "remove_version_label",
+             "restore_document_version", "save_document", "save_universe_design", "search", "start_universe_design", "undelete_item"],
             names);
     }
 

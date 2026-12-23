@@ -27,6 +27,7 @@ public static class AgentServiceCollectionExtensions
             .RequireClaim(AgentClaims.TokenId));
         services.TryAddSingleton<AgentRateLimiter>();
         services.TryAddSingleton<IDocumentPresence, NoDocumentPresence>();
+        services.TryAddScoped<AgentToolRunner>();
         services.AddMcpServer(o =>
             {
                 o.ServerInfo = new ModelContextProtocol.Protocol.Implementation { Name = "Reunion Literary Editor", Version = "1.0" };
@@ -34,10 +35,15 @@ public static class AgentServiceCollectionExtensions
                     "Reunion Literary Editor holds writing projects (universes): trees of items such as books, chapters, scenes and characters, "
                     + "many with a document. Start with list_universes, then get_structure and get_tree. Edits need the revision ID you read "
                     + "(get_item, read_document); if someone changed it meanwhile, read it again. Every change is kept in history and can be undone "
-                    + "by the people you work for.";
+                    + "by the people you work for. To help a person design the structure of a new universe, call start_universe_design first; "
+                    + "you save a design, and only the person can create a universe from it.";
             })
             .WithHttpTransport(o => o.Stateless = true)
-            .WithTools<ReunionMcpTools>();
+            .WithTools<ReunionMcpTools>()
+            .WithTools<UniverseDesignTools>()
+            .WithPrompts<UniverseDesignPrompts>();
+        // The design tools read their own arguments (so bad ones get clear messages), so their input schema is given here.
+        services.AddOptions<ModelContextProtocol.Server.McpServerOptions>().PostConfigure(UniverseDesignTools.DescribeInput);
         return services;
     }
 

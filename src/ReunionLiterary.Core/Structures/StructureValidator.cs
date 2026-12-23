@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using ReunionLiterary.Core.Text;
 
 namespace ReunionLiterary.Core.Structures;
 
@@ -45,6 +46,7 @@ public static partial class StructureValidator
         public const string AutoCreateSize = "auto-create-size";
         public const string NestedWithoutTree = "nested-without-tree";
         public const string MissingText = "missing-text";
+        public const string BadText = "bad-text";
         public const string LabelsDiffer = "labels-differ";
         public const string BadColor = "bad-color";
         public const string Palette = "palette";
@@ -253,6 +255,10 @@ public static partial class StructureValidator
             {
                 error(Codes.MissingText, $"{what} is empty.");
             }
+            else if (!StorableText.IsStorable(value))
+            {
+                error(Codes.BadText, $"{what} contains an invisible character that can't be saved. Type it again.");
+            }
         }
 
         foreach (var v in s.Views)
@@ -416,41 +422,41 @@ public static partial class StructureValidator
             .GroupBy(r => r.ChildKey)
             .ToDictionary(g => g.Key, g => g.Select(r => r.ParentKey).ToList());
         var types = s.NodeTypes.GroupBy(t => t.Key).ToDictionary(g => g.Key, g => g.First());
-        var memo = new Dictionary<string, HashSet<ViewKind>>();
 
-        HashSet<ViewKind> KindsOf(string key, HashSet<string> visiting)
+        // Walked outwards from the types that have a view, until nothing changes: nesting loops need no special case, and the order of
+        // the rules can't matter.
+        var viewed = new HashSet<string>(StringComparer.Ordinal);
+        var inTree = new Stack<string>();
+        foreach (var type in types.Values)
         {
-            if (memo.TryGetValue(key, out var known))
+            if (type.ViewKey is not null && views.TryGetValue(type.ViewKey, out var view))
             {
-                return known;
-            }
-
-            var kinds = new HashSet<ViewKind>();
-            if (!visiting.Add(key))
-            {
-                return kinds; // a nesting loop (e.g. topic under topic) adds nothing new
-            }
-
-            if (types.TryGetValue(key, out var type) && type.ViewKey is not null && views.TryGetValue(type.ViewKey, out var view))
-            {
-                kinds.Add(view.Kind);
-            }
-            else
-            {
-                foreach (var parent in nestedParents.GetValueOrDefault(key) ?? [])
+                viewed.Add(type.Key);
+                if (view.Kind == ViewKind.Tree)
                 {
-                    kinds.UnionWith(KindsOf(parent, visiting));
+                    inTree.Push(type.Key);
                 }
             }
+        }
 
-            visiting.Remove(key);
-            memo[key] = kinds;
-            return kinds;
+        var nestedChildren = nestedParents.SelectMany(p => p.Value.Select(parent => (Parent: parent, Child: p.Key)))
+            .ToLookup(p => p.Parent, p => p.Child);
+        var shownInTree = new HashSet<string>(inTree, StringComparer.Ordinal);
+        while (inTree.TryPop(out var parent))
+        {
+            // A type with a view of its own appears there, whatever it is nested under.
+            foreach (var child in nestedChildren[parent].Where(c => !viewed.Contains(c)))
+            {
+                if (shownInTree.Add(child))
+                {
+                    inTree.Push(child);
+                }
+            }
         }
 
         foreach (var rule in s.ChildRules.Where(r => r.ChildDisplay == ChildDisplay.Nested && r.ParentKey != root?.Key))
         {
-            if (!KindsOf(rule.ParentKey, []).Contains(ViewKind.Tree))
+            if (!shownInTree.Contains(rule.ParentKey))
             {
                 warning(Codes.NestedWithoutTree,
                     $"Child rule '{rule.ParentKey}' → '{rule.ChildKey}' nests children, but '{rule.ParentKey}' isn't shown in a Tree view, so it has no effect.");

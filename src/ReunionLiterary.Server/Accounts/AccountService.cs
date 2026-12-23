@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using ReunionLiterary.Core.Access;
+using ReunionLiterary.Core.Text;
 using ReunionLiterary.Core.Time;
 using ReunionLiterary.Data;
 using ReunionLiterary.Data.Access;
@@ -193,6 +194,7 @@ public sealed class AccountService(
             {
                 // A reset link or invite made before can't be used after (W-02.5).
                 await invites.ExpireLinksOfAsync(userId, ct).ConfigureAwait(false);
+                await admin.EndDesignSharesAsync(userId, ct).ConfigureAwait(false);
             }
 
             return result.Succeeded ? AccountResult.Ok : Describe(result);
@@ -243,8 +245,8 @@ public sealed class AccountService(
     }
 
     /// <summary>
-    /// Removes an account for good (W-02.6): refused while it owns a universe; ends its group memberships and grants; deletes the
-    /// sign-in. The <c>Users</c> row stays, so what they wrote still has a name.
+    /// Removes an account for good (W-02.6): refused while it owns a universe; ends its group memberships and grants; deletes its
+    /// structure designs (W-14.12) and the sign-in. The <c>Users</c> row stays, so what they wrote still has a name.
     /// </summary>
     public async Task<AccountResult> RemoveAsync(Guid userId, CancellationToken ct = default)
     {
@@ -315,6 +317,11 @@ public sealed class AccountService(
         if (userName.Length == 0 || displayName.Length == 0)
         {
             return AccountResult.Fail("A sign-in name and a display name are both needed.");
+        }
+
+        if (!StorableText.IsStorable(userName) || !StorableText.IsStorable(displayName))
+        {
+            return AccountResult.Fail("A name contains an invisible character that can't be saved. Type it again instead of pasting it.");
         }
 
         var account = new ReunionIdentityUser

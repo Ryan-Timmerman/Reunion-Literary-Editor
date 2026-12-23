@@ -41,7 +41,7 @@
 
     @if (_panel == Panel.New)
     {
-        <NewUniversePanel Universes="_universes" OnCancel="() => Show(Panel.None)" />
+        <NewUniversePanel Universes="_universes" OnCancel="() => Show(Panel.None)" DesignLink="@Design" OnLinkedDesignDeleted="ForgetDesignLink" />
     }
     else if (_panel == Panel.Database && _local is not null && LocalDatabase.CanChange)
     {
@@ -50,6 +50,14 @@
     else if (_panel == Panel.Import && User.IsServerAdmin)
     {
         <ImportPanel OnCancel="() => Show(Panel.None)" OnStarted="() => Show(Panel.None)" />
+    }
+
+    @if (Account.IsGuest && !string.IsNullOrEmpty(Design))
+    {
+        <p class="rl-panel">
+            Designs belong to an account.
+            <a class="rl-link" href="@SignInForDesign">Sign in to see this design</a>
+        </p>
     }
 
     @foreach (var job in Jobs.For(User.UserId))
@@ -211,7 +219,30 @@
     private Panel _panel;
     private LocalDatabase? _local;
 
+    private string? _seenDesign;
+
+    /// <summary>A link to a design an agent saved: it opens the New universe panel on it.</summary>
+    [SupplyParameterFromQuery(Name = "design")] public string? Design { get; set; }
+
+    // Built from the one query value, never from the whole address, so it can only lead back to this server's dashboard.
+    private string SignInForDesign => "login?ReturnUrl=" + Uri.EscapeDataString("/?design=" + Uri.EscapeDataString(Design ?? string.Empty));
+
     private DateTime Now => Clock.GetUtcNow().UtcDateTime;
+
+    // Called once the list is loaded, and again when the query changes while the dashboard is open.
+    protected override void OnParametersSet()
+    {
+        if (Design == _seenDesign)
+        {
+            return;
+        }
+
+        _seenDesign = Design;
+        if (!string.IsNullOrEmpty(Design) && !Account.IsGuest)
+        {
+            _panel = Panel.New;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -263,7 +294,23 @@
         return new ContinueTarget(label, href);
     }
 
-    private void Show(Panel panel) => _panel = panel;
+    private void Show(Panel panel)
+    {
+        _panel = panel;
+        if (panel != Panel.New)
+        {
+            ForgetDesignLink();
+        }
+    }
+
+    // So a link isn't reopened by a reload after it was dealt with.
+    private void ForgetDesignLink()
+    {
+        if (Design is not null)
+        {
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("design", (string?)null), replace: true);
+        }
+    }
 
     private void ToggleExpanded(Guid universeId)
     {

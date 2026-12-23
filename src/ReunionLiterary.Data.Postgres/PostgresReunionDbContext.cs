@@ -32,6 +32,25 @@ public class PostgresReunionDbContext(DbContextOptions<PostgresReunionDbContext>
         await Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({name}, 0))", ct).ConfigureAwait(false);
     }
 
+    protected override async Task LockDesignsAsync(Guid userId, CancellationToken ct)
+    {
+        var name = "reunion:designs:" + userId.ToString("N");
+        await Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({name}, 0))", ct).ConfigureAwait(false);
+    }
+
+    protected override async Task EndDesignSharesAsync(Guid userId, CancellationToken ct) =>
+        await Database.ExecuteSqlAsync($"SELECT reunion_end_design_shares({userId})", ct).ConfigureAwait(false);
+
+    protected override async Task DeleteRemovedDesignsAsync(Guid userId, CancellationToken ct) =>
+        await Database.ExecuteSqlAsync($"SELECT reunion_delete_removed_designs({userId})", ct).ConfigureAwait(false);
+
+    /// <summary>Reads through the <c>reunion_redeem_design_code</c> function, which refuses signed-out and guest callers (A.11).</summary>
+    protected override async Task<Services.SharedDesign?> FindSharedDesignAsync(string hash, DateTime now, CancellationToken ct) =>
+        (await Database.SqlQuery<Services.SharedDesign>($"""
+            SELECT out_name AS "Name", out_description AS "Description", out_definition AS "Definition"
+            FROM reunion_redeem_design_code({hash}, {now})
+            """).ToListAsync(ct).ConfigureAwait(false)).SingleOrDefault();
+
     /// <summary>Counts in the <c>reunion_structure_usage</c> function, which checks for itself that the caller administers the server (A.11).</summary>
     protected override async Task<StructureUsage> ReadStructureUsageAsync(Guid universeId, CancellationToken ct)
     {

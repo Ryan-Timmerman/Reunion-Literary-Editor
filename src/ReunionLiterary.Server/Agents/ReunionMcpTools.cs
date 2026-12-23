@@ -90,9 +90,7 @@ public sealed partial class ReunionMcpTools(
     ServerSettingsService serverSettings,
     IDocumentPresence presence,
     IHtmlCleaner cleaner,
-    AgentRateLimiter limiter,
-    ICurrentUser currentUser,
-    IServiceProvider services)
+    AgentToolRunner runner)
 {
     private const string FormatDescription = "\"markdown\" (default), \"html\" or \"text\" (plain text, read only).";
 
@@ -460,37 +458,9 @@ public sealed partial class ReunionMcpTools(
         return await DocumentAsync(itemId, null, null, ct);
     });
 
-    /// <summary>The agent of this request; the endpoint only lets agents in, so this is never null there.</summary>
-    private AgentCurrentUser Agent => AgentCurrentUser.FromRequest(services) ?? throw new McpException("Sign in with an agent token.");
-
-    /// <summary>Runs a tool: counts it against the token's limit and turns refusals into messages the agent can act on.</summary>
-    private async Task<T> RunAsync<T>(Func<Task<T>> tool)
-    {
-        // Fail closed: the data services must act as this request's agent (capped, stamped), never as a person the scope resolved first.
-        var agent = Agent;
-        if (currentUser.AgentTokenId != agent.AgentTokenId || currentUser.UserId != agent.UserId || currentUser.IsServerAdmin)
-        {
-            throw new InvalidOperationException("The data services aren't acting as this request's agent.");
-        }
-
-        if (!await limiter.TryTakeAsync(agent.AgentTokenId!.Value, () => serverSettings.GetNumberAsync(ServerSettingKeys.AgentCallsPerMinute)))
-        {
-            throw new McpException("Too many calls this minute. Wait a moment and try again.");
-        }
-
-        try
-        {
-            return await tool();
-        }
-        catch (UniverseAccessDeniedException)
-        {
-            throw new McpException("You can't do that here: the universe isn't open to agents, or your role there doesn't allow it.");
-        }
-        catch (DataException ex)
-        {
-            throw new McpException(ex.Message);
-        }
-    }
+    /// <summary>Runs a tool through the checks every agent call gets (<see cref="AgentToolRunner"/>).</summary>
+    private Task<T> RunAsync<T>(Func<Task<T>> tool) =>
+        runner.RunAsync(tool, _ => "You can't do that here: the universe isn't open to agents, or your role there doesn't allow it.");
 
     /// <summary>The links from and to the item, those from it first.</summary>
     private async Task<IReadOnlyList<ReferenceSnapshot>> LinksAsync(Guid itemId, DateTime? at, CancellationToken ct) =>

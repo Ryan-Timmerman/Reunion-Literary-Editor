@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using ReunionLiterary.Data.Access;
 using ReunionLiterary.Core.Access;
 using ReunionLiterary.Core.Search;
@@ -29,14 +30,86 @@ public sealed class UniverseService(DataServiceDependencies deps, NodeService no
     {
         ArgumentNullException.ThrowIfNull(name);
         EnsureValid(structure);
+        EnsurePersonCreates();
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        return await CreateInAsync(db, tx, name, structure, description, templateId, fromUniverseId, WriteTime(), alsoWrite: null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Creates a universe from one of the user's structure designs (W-14.12) and marks the design used, in one transaction, so a design
+    /// makes one universe and a failure leaves it unused. <paramref name="expectedVersion"/> is the version the user looked at: if an agent
+    /// revised the design since, it is refused. <paramref name="editedStructure"/> is the design after the user's own changes.
+    /// </summary>
+    public async Task<UniverseSummary> CreateFromDesignAsync(
+        Guid designId,
+        int expectedVersion,
+        string name,
+        string description = "",
+        UniverseStructure? editedStructure = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(description);
+        EnsurePersonCreates();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new DataException(DataErrorCode.Invalid, "A universe needs a name.");
+        }
+
+        var userId = UserId;
+        await using var db = await OpenAsync(ct).ConfigureAwait(false);
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var design = await db.Set<StructureDesign>().AsNoTracking().SingleOrDefaultAsync(d => d.Id == designId && d.UserId == userId, ct).ConfigureAwait(false)
+            ?? throw NotFound("design", designId);
+        StructureDesignService.EnsureUnused(design);
+        if (design.Version != expectedVersion)
+        {
+            throw StructureDesignService.Revised();
+        }
+
+        var structure = editedStructure ?? StructureDesignService.ReadDefinition(design);
+        EnsureValid(structure);
+        var now = WriteTime(design.UpdatedAt);
+        return await CreateInAsync(db, tx, name.Trim(), structure, description, templateId: null, fromUniverseId: null, now, async universeId =>
+        {
+            // The checks above read a snapshot; this one holds, because it locks the row: a second create or a save waits, then finds nothing.
+            var marked = await db.Set<StructureDesign>()
+                .Where(d => d.Id == designId && d.UserId == userId && d.Version == expectedVersion && d.UsedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(d => d.UsedAt, (DateTime?)now).SetProperty(d => d.UniverseId, (Guid?)universeId), ct)
+                .ConfigureAwait(false);
+            if (marked != 1)
+            {
+                throw StructureDesignService.Revised();
+            }
+        }, ct).ConfigureAwait(false);
+    }
+
+    // Only a person creates a universe: never an agent (W-14.4, W-14.12), nor a visitor who hasn't signed in.
+    private void EnsurePersonCreates()
+    {
         if (Deps.User.IsGuest)
         {
             throw new UniverseAccessDeniedException("Sign in to create a universe.");
         }
 
-        await using var db = await OpenAsync(ct).ConfigureAwait(false);
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        var created = AddUniverse(db, name, structure, description, templateId, fromUniverseId, WriteTime());
+        if (Deps.User.AgentTokenId is not null)
+        {
+            throw new UniverseAccessDeniedException("An agent can't create a universe.");
+        }
+    }
+
+    // The body every creation shares, inside the caller's transaction, which it commits.
+    private async Task<UniverseSummary> CreateInAsync(
+        ReunionDbContext db, IDbContextTransaction tx, string name, UniverseStructure structure, string description, Guid? templateId,
+        Guid? fromUniverseId, DateTime now, Func<Guid, Task>? alsoWrite, CancellationToken ct)
+    {
+        var created = AddUniverse(db, name, structure, description, templateId, fromUniverseId, now);
+        if (alsoWrite is not null)
+        {
+            await alsoWrite(created.Summary.Id).ConfigureAwait(false);
+        }
+
         await SaveAsync(db, ct).ConfigureAwait(false);
 
         // The owner's row in UniverseAccess goes in with the universe (A.2: recomputed in the same transaction).

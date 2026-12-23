@@ -189,3 +189,42 @@ public class AgentPurge
     public int LinkCount { get; set; }
     public int LabelCount { get; set; }
 }
+
+/// <summary>
+/// <c>StructureDesigns</c> (W-14.12): a proposed structure saved in one user's account, usually by their agent, for them to review and
+/// create a universe from. Its owner alone reads and writes it, administrators included (A.11). It holds a structure and its name, not
+/// universe content, so it isn't protected like content (A.13), as templates aren't. Not a foreign key to <c>Universes</c>: deleting the
+/// universe it made leaves the record.
+/// </summary>
+public class StructureDesign
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+
+    /// <summary>The agent token that saved it last; null if a person did.</summary>
+    public Guid? AgentTokenId { get; set; }
+
+    public required string Name { get; set; }
+    public required string Description { get; set; }
+
+    /// <summary>A <c>UniverseStructure</c> as JSON.</summary>
+    public required string Definition { get; set; }
+
+    public int DefinitionVersion { get; set; }
+
+    /// <summary>Starts at 1 and is bumped by each save: the conflict check.</summary>
+    public int Version { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    /// <summary>When a universe was created from it; null while unused.</summary>
+    public DateTime? UsedAt { get; set; }
+
+    public Guid? UniverseId { get; set; }
+
+    /// <summary>The hash of the live share code (see <c>InviteService.Hash</c>); null if none. The code itself is never stored.</summary>
+    public string? ShareHash { get; set; }
+
+    public DateTime? ShareExpiresAt { get; set; }
+}

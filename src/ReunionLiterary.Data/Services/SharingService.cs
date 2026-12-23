@@ -244,6 +244,7 @@ public sealed class SharingService(DataServiceDependencies deps, IUniverseCapabi
     {
         await EnsureAsync(universeId, UniverseRole.Owner, ct).ConfigureAwait(false);
         var value = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+        DataException.EnsureStorable(value);
         await using var db = await OpenAsync(ct).ConfigureAwait(false);
         var changed = await db.Universes.Where(u => u.Id == universeId).ExecuteUpdateAsync(s => s.SetProperty(u => u.AdminLabel, value), ct).ConfigureAwait(false);
         if (changed == 0)

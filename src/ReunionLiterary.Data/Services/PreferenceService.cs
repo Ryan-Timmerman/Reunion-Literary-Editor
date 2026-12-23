@@ -74,6 +74,7 @@ public sealed class PreferenceService(DataServiceDependencies deps) : DataServic
             return;
         }
 
+        DataException.EnsureStorable(value);
         var now = UtcTime.Now(Deps.Clock);
         var updated = await db.UserPreferences.Where(p => p.UserId == userId && p.Key == key)
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.Value, value).SetProperty(p => p.UpdatedAt, now), ct).ConfigureAwait(false);

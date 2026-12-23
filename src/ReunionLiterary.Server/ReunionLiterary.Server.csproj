@@ -18,6 +18,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Agents\UniverseDesignGuide.md" LogicalName="ReunionLiterary.Server.Agents.UniverseDesignGuide.md" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="ReunionLiterary.Server.Tests" />
   </ItemGroup>
 </Project>

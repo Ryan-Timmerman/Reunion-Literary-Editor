@@ -163,7 +163,7 @@ Implied web/multi-user capabilities that TRWEdit3 never needed are listed separa
   - **Blank**: the universe root plus planning documents, for building a structure from scratch.
   - **History and Politics**: people, factions and places, with a dated timeline of campaigns and events (A.9).
 - F-110.3 **Advanced settings:** before creating, the creator can modify the chosen structure (views, types, rules, colors). The changes apply only to the new universe and are **never saved back to the template**.
-- F-110.4 **Copy structure from an existing universe** is the other starting point, for any universe the user can at least view. Only the structure is copied, never content.
+- F-110.4 **Copy structure from an existing universe** is the other starting point, for any universe the user can at least view. Only the structure is copied, never content. A saved design or a design file is a further starting point (W-14.12).
 - F-110.5 **No live link:** a universe receives a copy, so later template edits don't change existing universes. `Universes.CreatedFromTemplateId` / `CreatedFromUniverseId` record the origin for information only.
 - F-110.6 **Views** replace TRWEdit3's fixed tabs. Each view is one tab of the universe UI with its own URL (F-103), and has a **kind** that selects its UI:
   - **Tree**: a hierarchy with drag-drop reorder and re-parent, create-child actions, and a side panel for the selected node (F-10, F-13).
@@ -1261,7 +1261,7 @@ AI agents (Claude Code, Claude Desktop, local models) examine, search and modify
 **W-14.4 What an agent can do**
 - An agent acts as the token's user with that user's effective role (W-03.4), **capped at Editor**: an agent never has Manager or Owner rights. A token can be capped lower (Viewer). A read-only universe (`UniverseModel.CanWrite`) stays read-only.
 - **Tools:** list universes; read trees and items; read documents (current and as-of, F-108); search (F-60); history; create items; edit name, description, dates and tag; move and reorder; add, date and remove links; save documents; label versions; the delete log; soft delete, undelete and restore a version (W-10).
-- **Not available** (they need Manager or Owner, or aren't for agents): sharing, ownership, admin tools, structure editing, downloads and exports (W-03.9), imports.
+- **Not available** (they need Manager or Owner, or aren't for agents): sharing, ownership, admin tools, structure editing, downloads and exports (W-03.9), imports. An agent can **propose** the structure of a new universe, which only a person creates (W-14.12).
 - Every tool calls the existing services, so the write rules (A.4), `IUniverseAccess`, RLS, the search index (A.8) and `IContentProtector` (A.13) apply unchanged. No new SQL over content.
 - Agent writes push live updates to open sessions (W-05) like any other write.
 
@@ -1331,6 +1331,19 @@ Found while generating test data: things a person with the Editor role can do th
   - *Purge:* agents' link and label rows are deleted with the unwind rows that put them back, and what an agent ended is live again if nothing replaced it. An agent's re-dating that a person then changed stays. An agent's label no longer keeps its item from being purged; a person's still does. `AgentPurges` counts links and labels.
 - **Not offered, by the W-14.4 role cap:** the tag palette's colors and labels and universe settings (the services require Manager), structure editing, sharing, imports and exports. Adding any of these would **conflict with W-14.4** (never above Editor).
 - The load test tool still puts the year in each event's name and doesn't add dates or links.
+
+**W-14.12 Universe designer — ✅ Built (2026-12-23)**
+
+A user tells their agent what they want to write; the agent interviews them and saves a **design** (a proposed structure) in their account; the user reviews it in the New universe panel and creates the universe. Design and build order: `UniverseDesignerPlan.md`.
+
+- **The agent proposes; only a person creates.** No tool creates a universe or changes a structure, and `UniverseService` refuses agents on create. A design does nothing until a person uses it, so the W-14.4 ban on structure editing stands. The designer and the user are the same person; everyone who can make an agent token may design.
+- **Tools:** `start_universe_design` (the guide, the format, the limits, built-in templates only, since custom ones may hint at private projects), `save_universe_design` (create, or replace with `expectedVersion`; an invalid design saves nothing and returns every problem), `list_universe_designs`, `get_universe_design`, and the prompt `design_universe` (the same guide). They need the server's agent switch on each call and a live token (read-only tokens can't save), count against the call limit, and need no per-universe approval.
+- **Format:** `StructureBlueprint`, smaller than `UniverseStructure` (no system keys, root, palette, settings or sort numbers), with key, length and count limits on top of the A.12 validator. At most 20 unused designs per user. Also refused: under the universe, a type without a view (nothing would ever show it) and any `show` but `nested`; text that can't be stored (control characters except line breaks and tabs in the description; half a surrogate pair); a property given twice. The save tool's input schema lists the choices and required fields. The outline accounts for every type ("Not in any tab" for the rest).
+- **Using a design:** the tool returns `/?design=<id>`; unused designs are also listed under "Start from" (`CreateFromDesignAsync`: the universe is made and the design marked used in one transaction, refused if the design was revised since it was shown). Designs are PostgreSQL-only and their owner's alone under RLS, administrators included. A used design can be deleted where a link to it says it was used.
+- **Share codes** (server only, a person only): `rld_…`, stored as a hash, 14 days, revocable, one per design. A code is for the design as shared: revising the design, deleting it or creating a universe from it ends the code, as does making a new one. Redeeming copies the design into the redeemer's account (version 1, no agent, their 20-design limit, checked again); several people may redeem one code. Wrong, expired, withdrawn and ended codes get one message. No tool makes, shows or takes a code. A code that arrives after another design was chosen in the panel is withdrawn, not shown.
+- **Disabled and removed accounts (decided 2026-12-23):** disabling ends the account's share codes at once and keeps its designs, since it can be enabled again. Removing deletes all its designs, used and unused, in the same transaction as the rest of the removal; universes made from them stay. A session of the removed account still open can't save or redeem a design. (A disabled account's open session lasts up to a minute, W-02.6, and could make a new code in it.)
+- **Ways past the table's policies** (all SECURITY DEFINER): `reunion_redeem_design_code` (name, description and structure of a live code; nothing for signed-out or guest callers), `reunion_end_design_shares` and `reunion_delete_removed_designs` (server administrators only, the second only for an account already marked removed; neither shows anything).
+- **Design files** (`.reunion-structure.json`: `format`, `version`, `design`): saved from a design on a server; opened by every host, local apps included. A file is untrusted: at most 256 KB, read no further than that, blueprint limits and validator, every problem listed, newer versions refused. An opened file is held in memory and saved only as the universe created from it.
 
 ### W-07 Import `.trw3` files — ✅ Required
 - W-07.1 Upload a TRWEdit3 universe file and convert it into a new universe owned by the importing user (private until shared, W-03).
@@ -1677,6 +1690,8 @@ None of these tables exist in the local apps' databases or in universe downloads
 | `UsedAt` | ts ∅ | |
 | `UsedBy` | uuid ∅ FK → `Users` | |
 
+**`StructureDesigns`** (PostgreSQL only, with the access tables; not versioned; W-14.12): `Id`, `UserId`, `AgentTokenId` ∅ (who saved it last), `Name`, `Description`, `Definition` (`UniverseStructure` JSON; structure, not content, so not under A.13), `DefinitionVersion`, `Version` (conflict check), `CreatedAt`, `UpdatedAt`, `UsedAt` ∅, `UniverseId` ∅ (no FK), `ShareHash` ∅ (unique), `ShareExpiresAt` ∅. RLS: the owner only, never the guest.
+
 **`ServerSettings`** (versioned key/value, same shape as `UniverseSettings` without `UniverseId`). Known keys: `AllowEveryoneSharing` (`true`), `AllowExternalAutoProvisioning` (`false`, W-01.3).
 
 Also server only: the ASP.NET Core Identity tables (accounts, passkeys, external logins, the server-admin role), with `Guid` keys equal to `Users.Id`.
@@ -1733,6 +1748,8 @@ Partial/filtered unique indexes are supported by SQLite, PostgreSQL, and SQL Ser
 ## A.4 Write rules (one transaction, one `now`)
 
 "Close" sets `ValidTo = now` on the current row. "Insert revision" copies the current row, applies the change, and sets `ValidFrom = now`, `ValidTo = NULL`. Tree-changing writes take the per-universe write lock first (A.1 "Concurrent writes").
+
+**Text the database can't hold** (decided 2026-12-23): a NUL, which PostgreSQL refuses, and half of a surrogate pair (`StorableText`). Typed text with one is refused with a message on both providers, in `SaveChanges`, so every tracked write is covered; an `ExecuteUpdate` of typed text calls `DataException.EnsureStorable` itself. Documents and imports drop such characters instead, so they never block saving someone's work.
 
 | Action | Rows written |
 |---|---|

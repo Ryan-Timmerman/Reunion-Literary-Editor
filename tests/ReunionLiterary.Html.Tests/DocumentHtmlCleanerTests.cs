@@ -80,4 +80,9 @@ public class DocumentHtmlCleanerTests
         Assert.Equal(once, _cleaner.Clean(once));
         Assert.Equal(WordCounter.CountHtml(html), WordCounter.CountHtml(once));
     }
+
+    /// <summary>Never refused: an invisible character must not stop someone saving their writing.</summary>
+    [Fact]
+    public void Drops_characters_the_database_cannot_hold_F41_3() =>
+        Assert.Equal("<p>abcd 😀</p>", _cleaner.Clean("<p>a\0b\ud83dc\ude00d 😀</p>"));
 }
