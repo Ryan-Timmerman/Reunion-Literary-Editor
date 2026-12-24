@@ -260,6 +260,7 @@ public sealed partial record StructureBlueprint
                 });
             }
 
+            CheckViews(views, types);
             CheckUniverseRules(root.Key, types, rules);
 
             foreach (var type in types.Where(t => t.ViewKey is not null))
@@ -468,6 +469,21 @@ public sealed partial record StructureBlueprint
 
             CheckLength(value, MaxNameLength, what);
             return value.Length <= MaxNameLength ? value : value[..MaxNameLength];
+        }
+
+        // Said here, with what to do about it, rather than by the validator; the type goes on without the view.
+        private void CheckViews(List<ViewDefinition> views, List<NodeTypeDefinition> types)
+        {
+            var known = views.Select(v => v.Key).ToHashSet(StringComparer.Ordinal);
+            for (var i = 0; i < types.Count; i++)
+            {
+                if (types[i].ViewKey is { } view && !known.Contains(view))
+                {
+                    Error(StructureValidator.Codes.UnknownKey, $"Item type '{types[i].Key}' has view '{Short(view)}', which isn't one of this "
+                        + $"design's views ({string.Join(", ", views.Select(v => v.Key))}). Leave view out for types that only sit inside others.");
+                    types[i] = types[i] with { ViewKey = null };
+                }
+            }
         }
 
         // The app lists a top-level item only under its type's view, and shows no documents panel for the universe itself, so anything

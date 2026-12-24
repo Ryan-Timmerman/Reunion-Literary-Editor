@@ -270,7 +270,7 @@ public class StructureBlueprintTests
         var outline = StructureOutline.Write(Small().Build().Structure!);
 
         Assert.Equal(
-            "Tabs:\n- Books (tree)\n  - Case (has a time period)\n    - Text (has a page, opened with the Edit button, created automatically)\n"
+            "Tabs:\n- Books (tree)\n  - Case (has a time period)\n    - Text (has a page, opened with the Edit button, only one per Case, created automatically)\n"
             + "\nPlanning documents can be added to: the universe, Case.\n"
             + "\nLinks:\n- Related (related to): Case <-> Case\n",
             outline);

@@ -9,7 +9,7 @@ change after creation, so take the time to get it right with them first.
 
 - Ask **one or two questions at a time**, in plain words. Don't show JSON or use the words "node type" or "schema".
 - **Skip what they have already told you.** Guess sensibly and confirm rather than asking about every detail.
-- Start from the built-in template nearest to what they describe (start_universe_design lists them as ready-made designs).
+- Start from the built-in template nearest to what they describe (start_universe_design names them; call it with `template` for one as a design).
 - Prefer fewer types and fewer tabs. They can live without a type more easily than with ten they never use.
 - **Never ask for story text**, plot, or character details. You only need to know what kinds of things they keep.
 - Say what the app can't do rather than imitating it: there are **no custom fields** (an item has a name, a description, dates if its
@@ -69,7 +69,7 @@ and to every type that has no document of its own.
 
 A type with a `view` is already at the top level. Each rule is a `parent` key and a `child` key, plus:
 - `show`: `nested` (default: indented in the tree; only works inside a `tree` tab), `documentsPanel` (listed beside the parent),
-  `editButton` (exactly one document opened from the parent's Edit button; the child must have `hasDocument`) or `hidden` (allowed,
+  `editButton` (exactly one document opened from the parent's Edit button, so a parent can never have two; the child must have `hasDocument`) or `hidden` (allowed,
   but the app neither lists it under the parent nor offers to add one there; rarely what you want).
 - `order`: `manual` (default), `alphabetical` or `byDate` (the child type needs dates).
 - `createAutomatically`: true makes one child as soon as the parent is created, such as a scene's story text.

@@ -23,7 +23,7 @@ public static class StructureOutline
 
         void Line(int depth, string line) => text.Append(' ', depth * 2).Append("- ").Append(line).Append('\n');
 
-        void Type(NodeTypeDefinition type, ChildRuleDefinition? rule, int depth)
+        void Type(NodeTypeDefinition type, ChildRuleDefinition? rule, int depth, string? parent = null)
         {
             var notes = new List<string>();
             if (type.HasDocument)
@@ -49,6 +49,11 @@ public static class StructureOutline
                 else if (rule.ChildDisplay == ChildDisplay.Hidden)
                 {
                     notes.Add("hidden");
+                }
+
+                if (rule.Max is { } max && parent is not null)
+                {
+                    notes.Add(max == 1 ? $"only one per {parent}" : $"at most {max} per {parent}");
                 }
 
                 if (rule.AutoCreate && rule.Min > 0)
@@ -80,7 +85,7 @@ public static class StructureOutline
             {
                 if (types.TryGetValue(child.ChildKey, out var childType))
                 {
-                    Type(childType, child, depth + 1);
+                    Type(childType, child, depth + 1, Clean(type.Name));
                 }
             }
         }

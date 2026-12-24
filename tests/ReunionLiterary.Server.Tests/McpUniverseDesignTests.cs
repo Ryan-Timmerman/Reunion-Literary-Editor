@@ -80,9 +80,11 @@ public sealed partial class McpEndpointTests
         Assert.Equal(
             BuiltInTemplates.All.Select(t => t.Name),
             start.GetProperty("templates").EnumerateArray().Select(t => t.GetProperty("name").GetString()!));
-        // Each template can be saved as it was given.
-        foreach (var template in start.GetProperty("templates").EnumerateArray())
+        // Each template, asked for by name, can be saved as it was given.
+        foreach (var name in BuiltInTemplates.All.Select(t => t.Name))
         {
+            var one = await CallAsync(client, "start_universe_design", new() { ["template"] = name });
+            var template = one.GetProperty("templates").EnumerateArray().Single(t => t.GetProperty("name").GetString() == name);
             var saved = await CallAsync(client, "save_universe_design", new() { ["design"] = template.GetProperty("design") });
             Assert.True(saved.GetProperty("saved").GetBoolean(), saved.ToString());
         }
