@@ -19,17 +19,24 @@ public sealed record AgentUniverse(Guid Id, string Name, string Description, str
 
 public sealed record AgentUniverses(IReadOnlyList<AgentUniverse> Universes, bool Truncated);
 
-/// <summary>Dates is "none", "point" (a start only) or "period" (a start and an optional end).</summary>
-public sealed record AgentItemType(Guid Id, string Name, bool HasDocument, IReadOnlyList<Guid> AllowedChildTypeIds, string Dates);
+/// <summary>
+/// Dates is "none", "point" (a start only) or "period" (a start and an optional end). <see cref="Holds"/> and <see cref="GoesUnder"/>
+/// are type keys; <see cref="OnlyOne"/> are those of <see cref="Holds"/> an item can have just one of.
+/// </summary>
+public sealed record AgentItemType(
+    Guid Id, string Key, string Name, bool HasDocument, IReadOnlyList<Guid> AllowedChildTypeIds, IReadOnlyList<string> Holds,
+    IReadOnlyList<string> GoesUnder, IReadOnlyList<string> OnlyOne, string Dates, string? About);
 
 /// <summary>An allowed source and target item type; null means any type.</summary>
 public sealed record AgentLinkRule(Guid? SourceTypeId, Guid? TargetTypeId);
 
 /// <summary>Rules are the pairs allowed; none means any pair. A link type that isn't directional matches them either way round.</summary>
 public sealed record AgentLinkType(
-    Guid Id, string Name, string ForwardLabel, string ReverseLabel, bool Directional, bool Timed, IReadOnlyList<AgentLinkRule> Rules);
+    Guid Id, string Key, string Name, string ForwardLabel, string ReverseLabel, bool Directional, bool Timed, IReadOnlyList<AgentLinkRule> Rules);
 
-public sealed record AgentStructure(Guid UniverseId, IReadOnlyList<AgentItemType> ItemTypes, IReadOnlyList<AgentLinkType> LinkTypes, bool Truncated);
+/// <summary><see cref="Outline"/> is the whole structure in plain words: what goes inside what.</summary>
+public sealed record AgentStructure(
+    Guid UniverseId, string Outline, IReadOnlyList<AgentItemType> ItemTypes, IReadOnlyList<AgentLinkType> LinkTypes, bool Truncated);
 
 /// <summary>A tag's shape and the palette slots of its colors.</summary>
 public sealed record AgentTag(string Shape, int Fill, int Stroke, int Background);
@@ -46,18 +53,18 @@ public sealed record AgentLinks(IReadOnlyList<AgentLink> Links, bool Truncated);
 
 /// <summary>ContainedItems: How many items under it were deleted with it, and come back with it.</summary>
 public sealed record AgentDeletedItem(
-    Guid ItemId, Guid TypeId, string Name, Guid? ParentId, DateTime DeletedAt, bool DeletedByAgent, int ContainedItems);
+    Guid ItemId, Guid TypeId, string TypeName, string Name, Guid? ParentId, DateTime DeletedAt, bool DeletedByAgent, int ContainedItems);
 
 public sealed record AgentDeletedItems(IReadOnlyList<AgentDeletedItem> Items, bool Truncated);
 
-public sealed record AgentTreeItem(Guid Id, Guid? ParentId, Guid TypeId, string Name, int Depth);
+public sealed record AgentTreeItem(Guid Id, Guid? ParentId, Guid TypeId, string TypeName, string Name, int Depth);
 
 public sealed record AgentTree(IReadOnlyList<AgentTreeItem> Items, bool Truncated);
 
 public sealed record AgentItem(
-    Guid Id, Guid UniverseId, Guid? ParentId, Guid TypeId, string Name, string Description, bool IsDeleted, Guid RevisionId,
+    Guid Id, Guid UniverseId, Guid? ParentId, Guid TypeId, string TypeName, string Name, string Description, bool IsDeleted, Guid RevisionId,
     DateTime ChangedAt, bool ChangedByAgent, Guid? DocumentRevisionId, int? DocumentWords, string Start, string End, AgentTag Tag,
-    IReadOnlyList<AgentPaletteSlot> Palette);
+    IReadOnlyList<AgentPaletteSlot> Palette, IReadOnlyList<AgentTreeItem>? AlsoCreated = null, string? Note = null);
 
 public sealed record AgentDocument(Guid ItemId, Guid RevisionId, string Format, string Content, int Words, DateTime SavedAt, bool SavedByAgent);
 
@@ -112,22 +119,27 @@ public sealed partial class ReunionMcpTools(
     });
 
     [McpServerTool(Name = "get_structure", ReadOnly = true),
-     Description("A universe's item types (books, chapters, characters, documents...), which types each may contain and whether they have dates, "
-        + "and its link types with the pairs they allow. Use the type IDs with create_item and add_link.")]
+     Description("A universe's item types (books, chapters, characters, documents...), what each may hold and go under, whether they have "
+        + "dates, and its link types with the pairs they allow. Use a type's key (or ID) with create_item and add_link.")]
     public Task<AgentStructure> GetStructureAsync([Description("The universe.")] Guid universeId, CancellationToken ct = default) => RunAsync(async () =>
     {
         var max = await MaxItemsAsync(ct);
         var rows = await universes.GetStructureRowsAsync(universeId, ct);
-        var live = rows.NodeTypes.Where(t => !t.IsArchived).ToList();
+        var live = rows.LiveTypes();
         var links = rows.ReferenceTypes.Where(t => !t.IsArchived).ToList();
         return new AgentStructure(
             universeId,
+            StructureOutline.Write(await universes.GetStructureAsync(universeId, ct)),
             [.. live.Take(max).Select(t => new AgentItemType(
-                t.Id, t.Name, t.HasDocument,
-                [.. rows.ChildRules.Where(r => r.ParentNodeTypeId == t.Id && !r.IsArchived).Select(r => r.ChildNodeTypeId)],
-                t.DateMode.ToString().ToLowerInvariant()))],
+                t.Id, t.Key, t.Name, t.HasDocument,
+                [.. rows.Holds(t.Id).Select(c => c.Id)],
+                [.. rows.Holds(t.Id).Select(c => c.Key)],
+                [.. rows.GoesUnder(t.Id).Select(u => u.Key)],
+                [.. rows.Holds(t.Id).Where(c => rows.Rule(t.Id, c.Id)!.MaxChildren == 1).Select(c => c.Key)],
+                t.DateMode.ToString().ToLowerInvariant(),
+                AgentStructureText.About(t)))],
             [.. links.Take(max).Select(t => new AgentLinkType(
-                t.Id, t.Name, t.ForwardLabel, t.ReverseLabel, t.IsDirectional, t.IsTimed,
+                t.Id, t.Key, t.Name, t.ForwardLabel, t.ReverseLabel, t.IsDirectional, t.IsTimed,
                 [.. rows.ReferenceRules.Where(r => r.ReferenceTypeId == t.Id && !r.IsArchived).Select(r => new AgentLinkRule(r.SourceNodeTypeId, r.TargetNodeTypeId))]))],
             live.Count > max || links.Count > max);
     });
@@ -144,9 +156,13 @@ public sealed partial class ReunionMcpTools(
         var max = await MaxItemsAsync(ct);
         var rows = (await snapshots.GetSubtreeAsync(itemId, at, ct))
             .Where(t => !t.Node.IsDeleted && (maxDepth is not { } d || t.Depth <= d)).ToList();
-        return new AgentTree(
-            [.. rows.Take(max).Select(t => new AgentTreeItem(t.Node.NodeId, t.Node.ParentNodeId, t.Node.NodeTypeId, t.Node.Name, t.Depth))],
-            rows.Count > max);
+        if (rows.Count == 0)
+        {
+            return new AgentTree([], false);
+        }
+
+        var structure = await universes.GetStructureRowsAsync(rows[0].Node.UniverseId, ct);
+        return new AgentTree([.. rows.Take(max).Select(t => TreeItem(structure, t.Node, t.Depth))], rows.Count > max);
     });
 
     [McpServerTool(Name = "get_item", ReadOnly = true),
@@ -167,7 +183,7 @@ public sealed partial class ReunionMcpTools(
         var rows = await universes.GetStructureRowsAsync(node.UniverseId, ct);
         var mode = rows.NodeTypes.FirstOrDefault(t => t.Id == node.NodeTypeId)?.DateMode ?? NodeDateMode.None;
         return new AgentItem(
-            node.NodeId, node.UniverseId, node.ParentNodeId, node.NodeTypeId, node.Name, node.Description, node.IsDeleted, node.RevisionId,
+            node.NodeId, node.UniverseId, node.ParentNodeId, node.NodeTypeId, rows.TypeName(node.NodeTypeId), node.Name, node.Description, node.IsDeleted, node.RevisionId,
             node.ValidFrom, node.AgentTokenId is not null, document?.RevisionId, document?.WordCount,
             mode == NodeDateMode.None ? "" : node.Start, mode == NodeDateMode.Period ? node.End : "",
             new AgentTag(node.Tag.Shape.ToString(), node.Tag.Fill, node.Tag.Stroke, node.Tag.Background),
@@ -228,10 +244,11 @@ public sealed partial class ReunionMcpTools(
 
     [McpServerTool(Name = "create_item", Destructive = false),
      Description("Adds an item (a chapter, a character, a document...) under a parent item, at the end unless a position is given. get_structure "
-        + "says which types a parent may hold. " + PositionDescription)]
+        + "says which types a parent may hold. Check typeName in the answer. Items listed in alsoCreated were made with it: don't add them again. "
+        + PositionDescription)]
     public Task<AgentItem> CreateItemAsync(
         [Description("The parent item.")] Guid parentItemId,
-        [Description("The item type, from get_structure.")] Guid typeId,
+        [Description("The item type: its key (such as \"book\") or ID, from get_structure.")] string typeId,
         [Description("Its name.")] string name,
         [Description("Its description (optional).")] string? description = null,
         [Description("Its date, or the start of its period (optional). " + DateDescription)] string? start = null,
@@ -243,8 +260,11 @@ public sealed partial class ReunionMcpTools(
     {
         var position = ParsePosition(first, beforeItemId, afterItemId);
         var parent = await RequireWritableAsync(parentItemId, null, ct);
-        var created = await nodes.CreateAsync(parent.NodeId, typeId, name, position, new NodeDetails(description ?? "", start ?? "", end ?? ""), ct);
-        return await ItemAsync(created.NodeId, null, ct);
+        var rows = await universes.GetStructureRowsAsync(parent.UniverseId, ct);
+        var type = rows.ResolveType(typeId);
+        RequirePlace(rows, type, parent);
+        var created = await nodes.CreateAsync(parent.NodeId, type, name, position, new NodeDetails(description ?? "", start ?? "", end ?? ""), ct);
+        return await CreatedAsync(rows, created, ct);
     });
 
     [McpServerTool(Name = "edit_item", Destructive = false),
@@ -279,7 +299,13 @@ public sealed partial class ReunionMcpTools(
         CancellationToken ct = default) => RunAsync(async () =>
     {
         var position = ParsePosition(first, beforeItemId, afterItemId);
-        await RequireWritableAsync(itemId, expectedRevisionId, ct);
+        var moving = await RequireWritableAsync(itemId, expectedRevisionId, ct);
+        if (newParentItemId != moving.ParentNodeId && await snapshots.GetNodeAsync(newParentItemId, null, ct) is { } target
+            && target.UniverseId == moving.UniverseId)
+        {
+            RequirePlace(await universes.GetStructureRowsAsync(moving.UniverseId, ct), moving.NodeTypeId, target);
+        }
+
         await nodes.MoveAsync(expectedRevisionId, newParentItemId, position, ct);
         return await ItemAsync(itemId, null, ct);
     });
@@ -309,14 +335,15 @@ public sealed partial class ReunionMcpTools(
     public Task<AgentLink> AddLinkAsync(
         [Description("The item the link is from.")] Guid sourceItemId,
         [Description("The item the link is to.")] Guid targetItemId,
-        [Description("The link type, from get_structure.")] Guid linkTypeId,
+        [Description("The link type: its key or ID, from get_structure.")] string linkTypeId,
         [Description("When it starts, on timed link types only (optional). A year, month or day.")] string? start = null,
         [Description("When it ends, on timed link types only (optional).")] string? end = null,
         CancellationToken ct = default) => RunAsync(async () =>
     {
         // Both ends are in one universe (the service refuses otherwise), so the source's protection is the link's.
-        await RequireWritableAsync(sourceItemId, null, ct);
-        return await LinkAsync(await references.AddAsync(sourceItemId, targetItemId, linkTypeId, start, end, ct), null, ct);
+        var source = await RequireWritableAsync(sourceItemId, null, ct);
+        var type = (await universes.GetStructureRowsAsync(source.UniverseId, ct)).ResolveLinkType(linkTypeId);
+        return await LinkAsync(await references.AddAsync(sourceItemId, targetItemId, type, start, end, ct), null, ct);
     });
 
     [McpServerTool(Name = "edit_link_period", Destructive = false),
@@ -383,9 +410,10 @@ public sealed partial class ReunionMcpTools(
     {
         var max = await MaxItemsAsync(ct);
         var deleted = (await snapshots.GetDeleteActionsAsync(universeId, ct)).Where(a => !a.IsRestored).ToList();
+        var rows = await universes.GetStructureRowsAsync(universeId, ct);
         return new AgentDeletedItems(
             [.. deleted.Take(max).Select(a => new AgentDeletedItem(
-                a.NodeId, a.NodeTypeId, a.Name, a.ParentNodeId, a.DeletedAt, a.DeletedByAgent is not null, a.Items.Count))],
+                a.NodeId, a.NodeTypeId, rows.TypeName(a.NodeTypeId), a.Name, a.ParentNodeId, a.DeletedAt, a.DeletedByAgent is not null, a.Items.Count))],
             deleted.Count > max);
     });
 
@@ -457,6 +485,36 @@ public sealed partial class ReunionMcpTools(
         await documents.RestoreRevisionAsync(revisionId, expectedRevisionId, ct);
         return await DocumentAsync(itemId, null, null, ct);
     });
+
+    private static AgentTreeItem TreeItem(UniverseStructureRows rows, NodeSnapshot node, int depth) =>
+        new(node.NodeId, node.ParentNodeId, node.NodeTypeId, rows.TypeName(node.NodeTypeId), node.Name, depth);
+
+    // The data services refuse this too; asked first so the refusal can name the item and say what would work.
+    private static void RequirePlace(UniverseStructureRows rows, Guid typeId, NodeSnapshot parent)
+    {
+        if (rows.NodeTypes.Any(t => t.Id == typeId && !t.IsArchived) && rows.Rule(parent.NodeTypeId, typeId) is null)
+        {
+            throw rows.Refusal(typeId, parent);
+        }
+    }
+
+    // The new item, with what was made along with it and whether it looks like a repeat: what a model needs to notice a mistake.
+    private async Task<AgentItem> CreatedAsync(UniverseStructureRows rows, NodeSnapshot created, CancellationToken ct)
+    {
+        var item = await ItemAsync(created.NodeId, null, ct);
+        var also = (await snapshots.GetSubtreeAsync(created.NodeId, null, ct))
+            .Where(t => t.Depth > 0 && !t.Node.IsDeleted)
+            .Select(t => TreeItem(rows, t.Node, t.Depth)).ToList();
+        var twin = (await snapshots.GetChildrenAsync(created.ParentNodeId!.Value, null, ct)).FirstOrDefault(n =>
+            !n.IsDeleted && n.NodeId != created.NodeId && n.NodeTypeId == created.NodeTypeId
+            && string.Equals(n.Name, created.Name, StringComparison.OrdinalIgnoreCase));
+        return item with
+        {
+            AlsoCreated = also.Count > 0 ? also : null,
+            Note = twin is null ? null
+                : $"There was already a {item.TypeName} named '{twin.Name}' here (item {twin.NodeId}). If you didn't mean to add a second, delete this one.",
+        };
+    }
 
     /// <summary>Runs a tool through the checks every agent call gets (<see cref="AgentToolRunner"/>).</summary>
     private Task<T> RunAsync<T>(Func<Task<T>> tool) =>

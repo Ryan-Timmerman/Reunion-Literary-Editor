@@ -12,7 +12,8 @@ using ReunionLiterary.Data.Services;
 
 namespace ReunionLiterary.Server.Agents;
 
-public sealed record AgentDesignTemplate(string Name, string Description, StructureBlueprint Design);
+/// <summary>A built-in template; <see cref="Design"/> is given only for the one asked for, so the answer stays short.</summary>
+public sealed record AgentDesignTemplate(string Name, string Description, JsonElement? Design);
 
 public sealed record AgentDesignStart(string Guide, IReadOnlyList<AgentDesignTemplate> Templates);
 
@@ -26,7 +27,7 @@ public sealed record AgentDesignSummary(Guid DesignId, string Name, string Descr
 public sealed record AgentDesigns(IReadOnlyList<AgentDesignSummary> Designs, bool Truncated);
 
 public sealed record AgentDesign(
-    Guid DesignId, int Version, bool Used, StructureBlueprint Design, string Outline, string Link, string WhereToFind);
+    Guid DesignId, int Version, bool Used, JsonElement Design, string Outline, string Link, string WhereToFind);
 
 /// <summary>
 /// The tools that design a universe's structure with a person (W-14.12). They save proposals in the person's own account and never
@@ -51,12 +52,23 @@ public sealed class UniverseDesignTools(
 
     [McpServerTool(Name = "start_universe_design", ReadOnly = true),
      Description("Call this first when a person wants help designing a new universe: how to interview them, the design format, and the "
-        + "built-in templates as ready-made designs to start from.")]
-    public Task<AgentDesignStart> StartAsync(CancellationToken ct = default) => RunAsync(async () =>
-        new AgentDesignStart(
+        + "names of the built-in templates. Call it again with a template's name to get that one as a ready-made design.")]
+    public Task<AgentDesignStart> StartAsync(
+        [Description("A built-in template's name, to get its design.")] string? template = null,
+        CancellationToken ct = default) => RunAsync(() =>
+    {
+        var chosen = string.IsNullOrWhiteSpace(template) ? null
+            : BuiltInTemplates.All.FirstOrDefault(t => string.Equals(t.Name, template.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? throw new McpException($"There is no such template. They are: {string.Join(", ", BuiltInTemplates.All.Select(t => t.Name))}.");
+        return Task.FromResult(new AgentDesignStart(
             UniverseDesignPrompts.Guide,
             [.. BuiltInTemplates.All.Select(t => new AgentDesignTemplate(
-                t.Name, t.Description, StructureBlueprint.FromStructure(t.Structure, t.Name, t.Description)))]), ct);
+                t.Name, t.Description,
+                t == chosen ? Json(StructureBlueprint.FromStructure(t.Structure, t.Name, t.Description)) : null))]));
+    }, ct);
+
+    // As the design format itself writes it, with no null fields: a model copies what it is shown.
+    private static JsonElement Json(StructureBlueprint design) => JsonElement.Parse(StructureJson.Serialize(design));
 
     [McpServerTool(Name = SaveTool, Destructive = true),
      Description("Saves a design for the person to review and create a universe from (only they can). Show them the outline and get a yes "
@@ -85,12 +97,26 @@ public sealed class UniverseDesignTools(
         }
 
         var warnings = result.Issues.Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Message).ToList();
+        if (result.Design is { } accepted)
+        {
+            warnings.AddRange(OneChildNotes(accepted.Structure));
+        }
+
         var problems = result.Issues.Where(i => i.Severity == IssueSeverity.Error).Select(i => i.Message).ToList();
         return result.Design is { } saved
             ? new AgentDesignSave(true, saved.Info.Id, saved.Info.Version, StructureOutline.Write(saved.Structure), warnings, problems,
                 Link(saved.Info.Id), WhereToFind)
             : new AgentDesignSave(false, null, null, null, warnings, problems, null, null);
     }, ct);
+
+    // Valid, but easy to choose without meaning it: the Edit button allows exactly one child.
+    private static IEnumerable<string> OneChildNotes(UniverseStructure structure)
+    {
+        var names = structure.NodeTypes.ToDictionary(t => t.Key, t => t.Name);
+        return structure.ChildRules.Where(r => r.ChildDisplay == ChildDisplay.EditButton).Select(r =>
+            $"Each {names[r.ParentKey]} holds only one {names[r.ChildKey]}, because it is opened with the Edit button (show editButton). "
+            + "If there should be several, set its show to nested.");
+    }
 
     [McpServerTool(Name = "list_universe_designs", ReadOnly = true),
      Description("The person's saved designs, newest first, and whether a universe has been made from each. \"truncated\" is true if there are more.")]
@@ -113,7 +139,7 @@ public sealed class UniverseDesignTools(
         var found = await designs.GetAsync(id, ct);
         return new AgentDesign(
             found.Info.Id, found.Info.Version, found.Info.UsedAt is not null,
-            StructureBlueprint.FromStructure(found.Structure, found.Info.Name, found.Info.Description),
+            Json(StructureBlueprint.FromStructure(found.Structure, found.Info.Name, found.Info.Description)),
             StructureOutline.Write(found.Structure), Link(found.Info.Id), WhereToFind);
     }, ct);
 
@@ -130,6 +156,7 @@ public sealed class UniverseDesignTools(
 
         var blueprint = JsonNode.Parse(AIJsonUtilities.CreateJsonSchema(typeof(StructureBlueprint), serializerOptions: StructureJson.Options).GetRawText())!;
         Annotate(blueprint.AsObject());
+        SingleTypes(blueprint);
         blueprint["description"] = "The design (format: start_universe_design).";
         var schema = new JsonObject
         {
@@ -175,6 +202,34 @@ public sealed class UniverseDesignTools(
         Describe(link, "reverse", "Required unless directional is false.");
     }
 
+    // Some local model runtimes can't follow ["string", "null"]; a field that may be left out needs no null.
+    private static void SingleTypes(JsonNode? node)
+    {
+        if (node is JsonArray list)
+        {
+            foreach (var item in list)
+            {
+                SingleTypes(item);
+            }
+        }
+        else if (node is JsonObject schema)
+        {
+            if (schema["type"] is JsonArray types)
+            {
+                var named = types.Select(t => t!.GetValue<string>()).Where(t => t != "null").ToList();
+                if (named.Count == 1)
+                {
+                    schema["type"] = named[0];
+                }
+            }
+
+            foreach (var (_, child) in schema)
+            {
+                SingleTypes(child);
+            }
+        }
+    }
+
     private static JsonObject Entry(JsonObject schema, string list) => schema["properties"]![list]!["items"]!.AsObject();
 
     private static JsonObject Field(JsonObject schema, string name) => schema["properties"]![name]!.AsObject();
@@ -214,17 +269,9 @@ public sealed class UniverseDesignTools(
             throw new McpException($"The design is too large: at most {MaxDesignLength} characters of JSON.");
         }
 
-        try
-        {
-            return StructureJson.DeserializeBlueprint(json);
-        }
-        catch (JsonException ex)
-        {
-            // Its message names .NET types; the path is what the agent needs.
-            throw new McpException(
-                $"The design isn't in the expected format at {ex.Path ?? "$"}: there is a field that isn't part of the format, or a value "
-                + "of the wrong JSON type. See start_universe_design.");
-        }
+        var (blueprint, problems) = BlueprintInput.Read(json);
+        return blueprint ?? throw new McpException(
+            $"The design isn't in the expected format at {string.Join(" Also at ", problems)} Fix all of these, then save again.");
     }
 
     private static Guid? ReadId(JsonElement? value) => value switch
