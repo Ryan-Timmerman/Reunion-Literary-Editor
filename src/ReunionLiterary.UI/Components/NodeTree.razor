@@ -82,7 +82,7 @@
     private RenderFragment RenderNode(NodeSnapshot node, int depth) => __builder =>
     {
         var children = Model.ChildrenShown(node, ChildDisplay.Nested);
-        var writable = Model.ChildrenShown(node, ChildDisplay.EditButton).FirstOrDefault();
+        var writable = Model.WriteTarget(node);
 
         // Leaves get no ChildContent, otherwise RadzenTreeItem shows an expander on them.
         <RadzenTreeItem @key="node.NodeId" Value="node.NodeId" HasChildren="children.Count > 0"

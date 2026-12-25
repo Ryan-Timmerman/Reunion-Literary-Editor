@@ -53,6 +53,12 @@
         </nav>
     }
 
+    @if (Model.IsDocument(Node))
+    {
+        <DocumentLink UniverseId="Model.Universe.Id" DocumentNodeId="Node.NodeId" Class="rl-write-button" Title="@($"Write {Node.Name}")">
+            <RadzenIcon Icon="edit" /> Write @Node.Name.ToLower(CultureInfo.CurrentCulture)
+        </DocumentLink>
+    }
     @foreach (var write in Model.ChildrenShown(Node, ChildDisplay.EditButton))
     {
         <DocumentLink UniverseId="Model.Universe.Id" DocumentNodeId="write.NodeId" Class="rl-write-button" Title="@($"Write {write.Name}")">

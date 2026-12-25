@@ -195,6 +195,28 @@ public sealed partial class McpEndpointTests(PostgresServer server) : IAsyncLife
     }
 
     [Fact]
+    public async Task A_universe_ID_given_where_an_item_ID_is_wanted_means_its_root_item_W_14_13()
+    {
+        await using var client = await ConnectAsync(await NewTokenAsync());
+        var structure = await CallAsync(client, "get_structure", new() { ["universeId"] = _universeId });
+        Assert.Equal(_rootId, structure.GetProperty("rootItemId").GetGuid());
+        var topicType = structure.GetProperty("itemTypes").EnumerateArray().First(t => t.GetProperty("name").GetString() == "Topic").GetProperty("id").GetGuid();
+
+        var topic = await CallAsync(client, "create_item", new() { ["parentItemId"] = _universeId, ["typeId"] = topicType, ["name"] = "Dragons" });
+        Assert.Equal(_rootId, topic.GetProperty("parentId").GetGuid());
+
+        var tree = await CallAsync(client, "get_tree", new() { ["itemId"] = _universeId });
+        Assert.Equal(_rootId, tree.GetProperty("items")[0].GetProperty("id").GetGuid());
+        Assert.Contains(tree.GetProperty("items").EnumerateArray(), i => i.GetProperty("name").GetString() == "Dragons");
+
+        // The root keeps its protections: it can't be deleted, whichever ID names it.
+        var root = await CallAsync(client, "get_item", new() { ["itemId"] = _universeId });
+        Assert.Equal(_rootId, root.GetProperty("id").GetGuid());
+        await FailsAsync(client, "delete_item", new() { ["itemId"] = _universeId, ["expectedRevisionId"] = root.GetProperty("revisionId").GetGuid() });
+        Assert.False((await NodeAsync(_rootId)).IsDeleted);
+    }
+
+    [Fact]
     public async Task A_read_only_token_reads_but_cannot_write_W_14_4()
     {
         await using var client = await ConnectAsync(await NewTokenAsync(UniverseRole.Viewer));

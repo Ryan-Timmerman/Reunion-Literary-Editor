@@ -194,6 +194,22 @@ public sealed class DocumentComponentTests : BunitContext, IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task An_item_whose_type_is_a_document_can_be_written_from_its_own_panel_and_tree_row_F40()
+    {
+        // The Outline is a planning document, so its own page is the thing to write (no Edit-button child to open).
+        var model = await ModelAsync();
+        var node = model.Node(_outline.NodeId)!;
+        var editor = new NodeEditor();
+        editor.Load(node);
+
+        var panel = Render<SidePanel>(p => p.Add(c => c.Model, model).Add(c => c.Node, node).Add(c => c.Editor, editor));
+
+        Assert.Equal("Write Outline", panel.Find(".rl-write-button").GetAttribute("title")); // a button here (the web host draws a link)
+        Assert.Equal(_outline.NodeId, model.WriteTarget(node)!.NodeId);
+        Assert.Null(model.WriteTarget(model.Node(_person.NodeId)!)); // a person has no document of its own and no Edit-button child
+    }
+
     private async Task<IRenderedComponent<ReferencesPanel>> RenderPanelAsync(NodeSnapshot document, string text = "")
     {
         var model = await ModelAsync();

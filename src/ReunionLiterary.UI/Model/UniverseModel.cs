@@ -730,6 +730,13 @@ public sealed class UniverseModel
     public bool IsDocument(NodeSnapshot node) => TypeOf(node).HasDocument;
 
     /// <summary>
+    /// The document that a tree row's ✏ and the side panel's "Write" open: the node itself when its type is a document
+    /// (its own page, such as a Journal Entry), otherwise its one Edit-button child (Story Text). Null when neither.
+    /// </summary>
+    public NodeSnapshot? WriteTarget(NodeSnapshot node) =>
+        IsDocument(node) ? node : ChildrenShown(node, ChildDisplay.EditButton) is [var write, ..] ? write : null;
+
+    /// <summary>
     /// How a node is named in pickers and Quick Open (F-48.2): a document as "&lt;owner type&gt; &lt;owner name&gt; - &lt;document name&gt;"
     /// ("Series Stormlight - Outline"), anything else as "&lt;type&gt; &lt;name&gt;" ("Person Ada").
     /// </summary>
