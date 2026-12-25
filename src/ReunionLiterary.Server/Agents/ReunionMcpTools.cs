@@ -36,7 +36,7 @@ public sealed record AgentLinkType(
 
 /// <summary><see cref="Outline"/> is the whole structure in plain words: what goes inside what.</summary>
 public sealed record AgentStructure(
-    Guid UniverseId, string Outline, IReadOnlyList<AgentItemType> ItemTypes, IReadOnlyList<AgentLinkType> LinkTypes, bool Truncated);
+    Guid UniverseId, Guid RootItemId, string Outline, IReadOnlyList<AgentItemType> ItemTypes, IReadOnlyList<AgentLinkType> LinkTypes, bool Truncated);
 
 /// <summary>A tag's shape and the palette slots of its colors.</summary>
 public sealed record AgentTag(string Shape, int Fill, int Stroke, int Background);
@@ -129,6 +129,7 @@ public sealed partial class ReunionMcpTools(
         var links = rows.ReferenceTypes.Where(t => !t.IsArchived).ToList();
         return new AgentStructure(
             universeId,
+            (await universes.GetAsync(universeId, ct)).RootNodeId,
             StructureOutline.Write(await universes.GetStructureAsync(universeId, ct)),
             [.. live.Take(max).Select(t => new AgentItemType(
                 t.Id, t.Key, t.Name, t.HasDocument,
@@ -154,7 +155,7 @@ public sealed partial class ReunionMcpTools(
     {
         var at = ParseAsOf(asOf);
         var max = await MaxItemsAsync(ct);
-        var rows = (await snapshots.GetSubtreeAsync(itemId, at, ct))
+        var rows = (await snapshots.GetSubtreeAsync(await ItemIdAsync(itemId, ct), at, ct))
             .Where(t => !t.Node.IsDeleted && (maxDepth is not { } d || t.Depth <= d)).ToList();
         if (rows.Count == 0)
         {
@@ -171,7 +172,7 @@ public sealed partial class ReunionMcpTools(
     public Task<AgentItem> GetItemAsync(
         [Description("The item.")] Guid itemId,
         [Description(AsOfDescription)] string? asOf = null,
-        CancellationToken ct = default) => RunAsync(() => ItemAsync(itemId, ParseAsOf(asOf), ct));
+        CancellationToken ct = default) => RunAsync(async () => await ItemAsync(await ItemIdAsync(itemId, ct), ParseAsOf(asOf), ct));
 
     private async Task<AgentItem> ItemAsync(Guid itemId, DateTime? at, CancellationToken ct)
     {
@@ -196,7 +197,7 @@ public sealed partial class ReunionMcpTools(
         [Description("The item whose document to read.")] Guid itemId,
         [Description(FormatDescription)] string? format = null,
         [Description(AsOfDescription)] string? asOf = null,
-        CancellationToken ct = default) => RunAsync(() => DocumentAsync(itemId, format, ParseAsOf(asOf), ct));
+        CancellationToken ct = default) => RunAsync(async () => await DocumentAsync(await ItemIdAsync(itemId, ct), format, ParseAsOf(asOf), ct));
 
     private async Task<AgentDocument> DocumentAsync(Guid itemId, string? format, DateTime? at, CancellationToken ct)
     {
@@ -231,6 +232,7 @@ public sealed partial class ReunionMcpTools(
     public Task<IReadOnlyList<AgentRevision>> GetHistoryAsync([Description("The item.")] Guid itemId, CancellationToken ct = default) => RunAsync<IReadOnlyList<AgentRevision>>(async () =>
     {
         var max = await MaxItemsAsync(ct);
+        itemId = await ItemIdAsync(itemId, ct);
         var item = (await snapshots.GetHistoryAsync(itemId, ct))
             .Select(n => new AgentRevision(n.RevisionId, n.IsDeleted ? "deleted" : "item", n.ValidFrom, n.EditedBy, n.AgentTokenId is not null, n.Name, null));
 
@@ -259,7 +261,7 @@ public sealed partial class ReunionMcpTools(
         CancellationToken ct = default) => RunAsync(async () =>
     {
         var position = ParsePosition(first, beforeItemId, afterItemId);
-        var parent = await RequireWritableAsync(parentItemId, null, ct);
+        var parent = await RequireWritableAsync(await ItemIdAsync(parentItemId, ct), null, ct);
         var rows = await universes.GetStructureRowsAsync(parent.UniverseId, ct);
         var type = rows.ResolveType(typeId);
         RequirePlace(rows, type, parent);
@@ -281,6 +283,7 @@ public sealed partial class ReunionMcpTools(
             + "slots 0-9 (get_item gives the palette; background 0 is no highlight). Omit what stays.")] AgentTagChange? tag = null,
         CancellationToken ct = default) => RunAsync(async () =>
     {
+        itemId = await ItemIdAsync(itemId, ct);
         var current = await RequireWritableAsync(itemId, expectedRevisionId, ct);
         var newTag = tag is null ? current.Tag : ParseTag(current.Tag, tag);
         await nodes.EditAsync(expectedRevisionId, new NodeEdit(name ?? current.Name, description ?? current.Description, newTag, start, end), ct);
@@ -299,6 +302,8 @@ public sealed partial class ReunionMcpTools(
         CancellationToken ct = default) => RunAsync(async () =>
     {
         var position = ParsePosition(first, beforeItemId, afterItemId);
+        itemId = await ItemIdAsync(itemId, ct);
+        newParentItemId = await ItemIdAsync(newParentItemId, ct);
         var moving = await RequireWritableAsync(itemId, expectedRevisionId, ct);
         if (newParentItemId != moving.ParentNodeId && await snapshots.GetNodeAsync(newParentItemId, null, ct) is { } target
             && target.UniverseId == moving.UniverseId)
@@ -319,7 +324,7 @@ public sealed partial class ReunionMcpTools(
     {
         var at = ParseAsOf(asOf);
         var max = await MaxItemsAsync(ct);
-        var links = await LinksAsync(itemId, at, ct);
+        var links = await LinksAsync(await ItemIdAsync(itemId, ct), at, ct);
         var listed = new List<AgentLink>();
         foreach (var link in links.Take(max))
         {
@@ -341,6 +346,8 @@ public sealed partial class ReunionMcpTools(
         CancellationToken ct = default) => RunAsync(async () =>
     {
         // Both ends are in one universe (the service refuses otherwise), so the source's protection is the link's.
+        sourceItemId = await ItemIdAsync(sourceItemId, ct);
+        targetItemId = await ItemIdAsync(targetItemId, ct);
         var source = await RequireWritableAsync(sourceItemId, null, ct);
         var type = (await universes.GetStructureRowsAsync(source.UniverseId, ct)).ResolveLinkType(linkTypeId);
         return await LinkAsync(await references.AddAsync(sourceItemId, targetItemId, type, start, end, ct), null, ct);
@@ -355,6 +362,7 @@ public sealed partial class ReunionMcpTools(
         [Description("The end; \"\" for none.")] string end,
         CancellationToken ct = default) => RunAsync(async () =>
     {
+        itemId = await ItemIdAsync(itemId, ct);
         await RequireWritableAsync(itemId, null, ct);
         await RequireLinkAsync(itemId, linkId, ct);
         return await LinkAsync(await references.UpdatePeriodAsync(linkId, start, end, ct), null, ct);
@@ -366,6 +374,7 @@ public sealed partial class ReunionMcpTools(
         [Description("The link ID list_links gave.")] Guid linkId,
         CancellationToken ct = default) => RunAsync(async () =>
     {
+        itemId = await ItemIdAsync(itemId, ct);
         await RequireWritableAsync(itemId, null, ct);
         await RequireLinkAsync(itemId, linkId, ct);
         await references.RemoveAsync(linkId, ct);
@@ -386,6 +395,7 @@ public sealed partial class ReunionMcpTools(
             throw new McpException("Give a label, or use remove_version_label.");
         }
 
+        itemId = await ItemIdAsync(itemId, ct);
         await RequireWritableAsync(itemId, null, ct);
         await RequireDocumentRevisionAsync(itemId, revisionId, ct);
         await documents.LabelAsync(revisionId, text, ct);
@@ -398,6 +408,7 @@ public sealed partial class ReunionMcpTools(
         [Description("The document revision whose name to remove.")] Guid revisionId,
         CancellationToken ct = default) => RunAsync(async () =>
     {
+        itemId = await ItemIdAsync(itemId, ct);
         await RequireWritableAsync(itemId, null, ct);
         await RequireDocumentRevisionAsync(itemId, revisionId, ct);
         await documents.RemoveLabelAsync(revisionId, ct);
@@ -429,6 +440,7 @@ public sealed partial class ReunionMcpTools(
         CancellationToken ct = default) => RunAsync(async () =>
     {
         var kind = ParseFormat(format, allowText: false);
+        itemId = await ItemIdAsync(itemId, ct);
         await RequireWritableAsync(itemId, null, ct);
         var expected = await RequireDocumentRevisionAsync(itemId, expectedRevisionId, ct);
         if (kind == "markdown" && !DocumentMarkdown.RoundTrips(expected.ContentHtml, cleaner))
@@ -452,6 +464,7 @@ public sealed partial class ReunionMcpTools(
         [Description("The revision ID get_item gave.")] Guid expectedRevisionId,
         CancellationToken ct = default) => RunAsync(async () =>
     {
+        itemId = await ItemIdAsync(itemId, ct);
         await RequireWritableAsync(itemId, expectedRevisionId, ct);
         var subtree = await snapshots.GetSubtreeAsync(itemId, null, ct);
         if (subtree.Any(t => presence.IsBeingEdited(t.Node.NodeId)))
@@ -466,6 +479,7 @@ public sealed partial class ReunionMcpTools(
     [McpServerTool(Name = "undelete_item", Destructive = false), Description("Brings back a deleted item.")]
     public Task<AgentItem> UndeleteItemAsync([Description("The item.")] Guid itemId, CancellationToken ct = default) => RunAsync(async () =>
     {
+        itemId = await ItemIdAsync(itemId, ct);
         await RequireWritableAsync(itemId, null, ct);
         await nodes.UndeleteAsync(itemId, ct: ct);
         return await ItemAsync(itemId, null, ct);
@@ -478,6 +492,7 @@ public sealed partial class ReunionMcpTools(
         [Description("The current revision ID read_document gave.")] Guid expectedRevisionId,
         CancellationToken ct = default) => RunAsync(async () =>
     {
+        itemId = await ItemIdAsync(itemId, ct);
         await RequireWritableAsync(itemId, null, ct);
         await RequireDocumentRevisionAsync(itemId, expectedRevisionId, ct);
         await RequireNoDraftAsync(itemId, ct);
@@ -571,6 +586,28 @@ public sealed partial class ReunionMcpTools(
     }
 
     private Task<int> MaxItemsAsync(CancellationToken ct = default) => serverSettings.GetNumberAsync(ServerSettingKeys.AgentMaxItems, ct);
+
+    /// <summary>
+    /// The item an agent meant by an ID. A small model often passes a universe's ID where an item's is wanted (W-14.13): when the ID is
+    /// no item but one of the universes the agent can use, that universe's root item is meant. The root keeps its protections, so this
+    /// only saves the agent a wrong "no such item" answer. Any other ID is returned as it is, for the tool's own checks to refuse.
+    /// </summary>
+    private async Task<Guid> ItemIdAsync(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            if (await snapshots.GetNodeAsync(id, null, ct) is not null)
+            {
+                return id;
+            }
+        }
+        catch (DataException e) when (e.Code == DataErrorCode.NotFound)
+        {
+            // No item has this ID: it may be a universe's.
+        }
+
+        return (await universes.ListAsync(ct: ct)).FirstOrDefault(u => u.Id == id) is { } universe ? universe.RootNodeId : id;
+    }
 
     /// <summary>
     /// The item, if agents may write to its universe now: refused while the universe is protected (F-05), which only a person can unlock.
