@@ -1355,6 +1355,7 @@ A locally run model needed five attempts to save a design, then made "series" th
 - **Design input** (`BlueprintInput`): `typeId` is read as `key`, and `"null"` or `""` as a field left out where that can't change the meaning (an empty link end stays refused: it would mean "any type"). Unknown fields and wrong kinds of value are all reported at once, with where a misplaced field belongs. An unknown view is answered with the views there are.
 - **One per parent:** the outline says so, and `save_universe_design` warns for every `editButton` rule, since a model chose it without meaning to limit a chapter to one scene. Not guessed from type names.
 - **Less to read and copy:** `start_universe_design` gives template names, and one template's design when `template` names it; designs are written without null fields; the save tool's input schema has no `["string", "null"]` types.
+- ⏳ **Deferred (backlog): a universe ID given as an item ID.** A small model passed a universe's ID to `get_tree` and `create_item` and, told only that the node doesn't exist, reported the universe as broken (the two IDs can differ by a few characters). To do: every tool that takes an item ID also takes a universe ID as its root item (the root keeps its protections), and `get_structure` gives `rootItemId`. Conflicts with nothing.
 
 ### W-07 Import `.trw3` files — ✅ Required
 - W-07.1 Upload a TRWEdit3 universe file and convert it into a new universe owned by the importing user (private until shared, W-03).
